@@ -877,6 +877,8 @@ export interface ItemSuggestion {
   reason: string;
   /** the members it ties to, in list order */
   linked: string[];
+  /** those of `linked` the item cites */
+  cited: string[];
 }
 
 export interface RelatedItem {

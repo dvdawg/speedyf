@@ -7822,6 +7822,24 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   stroke-dasharray: 3 3;
 }
 
+/* An item suggested for the project: a real item, so a dot, but outlined
+   and dashed like a ghost, and its lines dashed longer than cited-with's. */
+.graph-node.is-suggested .graph-node-dot {
+  fill: var(--bg-elev);
+  stroke: var(--text-dim);
+  stroke-opacity: 0.75;
+  stroke-dasharray: 3 2;
+}
+
+.graph-node.is-suggested.is-selected .graph-node-dot {
+  stroke: var(--accent);
+  stroke-opacity: 1;
+}
+
+.graph-edge.is-suggested {
+  stroke-dasharray: 5 3;
+}
+
 /* Find in graph: what does not match steps back as it does around a
    selection; the matches, and edges between two of them, stay. */
 .graph-node.is-faded:not(.is-selected, .is-hover) {

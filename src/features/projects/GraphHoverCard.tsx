@@ -39,6 +39,9 @@ export default function GraphHoverCard(props: {
   paper: Paper | null | undefined;
   cites: number;
   citedBy: number;
+  /** For an item suggested for the project, why: replaces the counts,
+   * which are this view's and so say nothing about it. */
+  suggested?: string | undefined;
   left: number;
   top: number;
   width: number;
@@ -94,9 +97,16 @@ export default function GraphHoverCard(props: {
         )}
       </Show>
       <div class="graph-card-foot">
-        <span>
-          cites {props.cites}, cited by {props.citedBy} in this view
-        </span>
+        <Show
+          when={props.suggested}
+          fallback={
+            <span>
+              cites {props.cites}, cited by {props.citedBy} in this view
+            </span>
+          }
+        >
+          {(why) => <span>Suggested: {why()}</span>}
+        </Show>
         <Show when={props.row.missing}>
           <span class="graph-card-missing">File missing</span>
         </Show>

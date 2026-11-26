@@ -87,6 +87,7 @@ import { createStore, reconcile, unwrap } from 'solid-js/store';
 import { engine } from '../../lib/transport/engine';
 import type {
   CoCitedWork,
+  ItemSuggestion,
   Graph,
   GraphEdge,
   MissingWork,
@@ -453,7 +454,7 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
   });
   const allEdges = createMemo(() => [...edges(), ...ghostEdges()]);
   /** What is drawn and lit: the laid-out edges and the cited-with ones. */
-  const drawnEdges = () => [...allEdges(), ...withEdges()];
+  const drawnEdges = () => [...allEdges(), ...withEdges(), ...suggestedEdges()];
   const shown = createMemo(() => {
     const linked = new Set<string>();
     for (const e of allEdges()) {
@@ -476,13 +477,40 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
   const drawnNodes = createMemo(() => (loose().length === 0 ? shown() : [...shown(), ...loose()]));
   const isolatedCount = () => allNodes().length - drawnNodes().length;
   const rowOf = createMemo(() => new Map(drawnNodes().map((n) => [n.id, n] as const)));
+  /** Items outside the project the citation graph suggests for it, with
+   * a member they tie to drawn: faint, beside those members, never laid
+   * out. A project's whole graph only; around a focus every item may be a
+   * node already. Drawn under the item's own id, so the card, the
+   * selection and opening treat it as the item it is. */
+  const suggested = createMemo<ItemSuggestion[]>(() => {
+    if (!store.state.suggestedOn || projectId() === null || focus()) return [];
+    const drawn = rowOf();
+    return store
+      .visibleSuggestions()
+      .filter((s) => !drawn.has(s.row.id) && s.linked.some((id) => drawn.has(id)));
+  });
+  const suggestedOf = createMemo(() => new Map(suggested().map((s) => [s.row.id, s] as const)));
+  /** Member to suggestion, or suggestion to the member it cites. */
+  const suggestedEdges = createMemo<GraphEdge[]>(() => {
+    const drawn = rowOf();
+    return suggested().flatMap((s) =>
+      s.linked
+        .filter((id) => drawn.has(id))
+        .map((id) =>
+          s.cited.includes(id) ? { from: s.row.id, to: id } : { from: id, to: s.row.id }
+        )
+    );
+  });
   /** Works cited with the project's members, with a member drawn; an item
-   * already drawn (around a focus) is not drawn twice. */
+   * already drawn (around a focus, or as a suggestion) is not drawn twice. */
   const withGhosts = createMemo<CoCitedWork[]>(() => {
     if (!store.state.citedWith.on) return [];
     const drawn = rowOf();
+    const asked = suggestedOf();
     return store.state.coCited.filter(
-      (w) => w.members.some((id) => drawn.has(id)) && !(w.paperId && drawn.has(w.paperId))
+      (w) =>
+        w.members.some((id) => drawn.has(id)) &&
+        !(w.paperId && (drawn.has(w.paperId) || asked.has(w.paperId)))
     );
   });
   const withOf = createMemo(
@@ -516,6 +544,8 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     if (ghost) return ghostLabel(ghost);
     const work = withOf().get(id);
     if (work) return citedWithLabel(work);
+    const s = suggestedOf().get(id);
+    if (s) return nodeLabel(s.row);
     return labelText().get(id) ?? '';
   };
   const degrees = createMemo(() => {
@@ -594,6 +624,7 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     ...ghosts().map((w) => ghostId(w.key)),
     ...loose().map((n) => n.id),
     ...withGhosts().map((w) => withGhostId(w.key)),
+    ...suggested().map((s) => s.row.id),
   ]);
   /** The loose items per row under the layout, at its unspread width. */
   const loosePerRow = () =>
@@ -653,8 +684,18 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
    * are dragged. */
   const withPlace = (id: string): Point => {
     const work = withOf().get(id);
+    return nearMembers(work?.members ?? [], withGhosts().indexOf(work!));
+  };
+  /** A suggested item sits like a cited-with ghost, on the far side. */
+  const suggestedPlace = (id: string): Point => {
+    const s = suggestedOf().get(id);
+    return nearMembers(s?.linked ?? [], suggested().indexOf(s!), Math.PI);
+  };
+  /** Near the middle of the drawn `members`, turned by `rank` (and `turn`)
+   * so two never land on one spot. */
+  const nearMembers = (all: readonly string[], rank: number, turn = 0): Point => {
     const drawn = rowOf();
-    const members = work ? work.members.filter((m) => drawn.has(m)) : [];
+    const members = all.filter((m) => drawn.has(m));
     if (members.length === 0) return { x: 0, y: 0 };
     let x = 0;
     let y = 0;
@@ -663,16 +704,19 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
       x += p.x;
       y += p.y;
     }
-    const rank = withGhosts().indexOf(work!);
-    const angle = rank * GOLDEN_ANGLE + Math.PI / 2;
+    const angle = rank * GOLDEN_ANGLE + Math.PI / 2 + turn;
     return {
       x: x / members.length + Math.cos(angle) * WITH_REACH,
       y: y / members.length + Math.sin(angle) * WITH_REACH,
     };
   };
   /** Where a node rests, spread, before zoom and pan. */
-  const positionOf = (id: string): Point =>
-    withOf().has(id) && !moved[id] ? withPlace(id) : basePosition(id);
+  const positionOf = (id: string): Point => {
+    if (moved[id]) return basePosition(id);
+    if (withOf().has(id)) return withPlace(id);
+    if (suggestedOf().has(id)) return suggestedPlace(id);
+    return basePosition(id);
+  };
   /** A spread position before zoom and pan; `s` < 1 draws the arrival's
    * compact start, gathered toward the middle of the drawing. */
   const toPixels = (u: Point, s = 1): Point => {
@@ -756,6 +800,7 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     for (const w of withGhosts()) {
       map.set(withGhostId(w.key), fold(`${citedWithText(w)} ${ids(w)}`));
     }
+    for (const s of suggested()) map.set(s.row.id, rowSearchText(s.row, nodeLabel(s.row)));
     return map;
   });
   /** What the query matches among the drawn; null without a query. Never
@@ -844,6 +889,7 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
   const restEdges = createMemo(() => touching(edges()));
   const restGhostEdges = createMemo(() => touching(ghostEdges()));
   const restWithEdges = createMemo(() => touching(withEdges()));
+  const restSuggestedEdges = createMemo(() => touching(suggestedEdges()));
 
   /** Cited ones first, most cited first, by position in the set on ties. */
   const ranked = createMemo(() => {
@@ -961,7 +1007,7 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
   const cardBox = createMemo(() => {
     const id = cardId();
     if (!id) return null;
-    const row = rowOf().get(id) ?? null;
+    const row = rowOf().get(id) ?? suggestedOf().get(id)?.row ?? null;
     const ghost = ghostOf().get(id) ?? null;
     const p = screen().get(id);
     // A cited-with ghost speaks through its label; the panel says the rest.
@@ -1140,10 +1186,20 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
       ? `Nothing is often cited with $\\geq ${min}$ of these`
       : `${plural(n, 'work')} cited with $\\geq ${min}$ of these`;
   };
+  const suggestedNote = () => {
+    if (!store.state.suggestedOn || projectId() === null || focus()) return null;
+    const n = suggested().length;
+    return n === 0 ? 'Nothing to suggest' : `${plural(n, 'suggested item')}, dashed`;
+  };
   const notes = createMemo(() =>
-    [emptyNote(), externalNote(), unindexedNote(), missingNote(), withNote()].filter(
-      (t): t is string => t !== null
-    )
+    [
+      emptyNote(),
+      externalNote(),
+      unindexedNote(),
+      missingNote(),
+      withNote(),
+      suggestedNote(),
+    ].filter((t): t is string => t !== null)
   );
 
   const ariaLabel = (node: PaperRow) => {
@@ -1548,6 +1604,17 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
                     />
                   )}
                 </For>
+                <For each={restSuggestedEdges()}>
+                  {(edge) => (
+                    <path
+                      class="graph-edge is-ghost is-suggested"
+                      classList={{ 'is-faded': edgeFaded(edge) }}
+                      d={edgePath(edge, false)}
+                      data-from={edge.from}
+                      data-to={edge.to}
+                    />
+                  )}
+                </For>
                 <For each={restWithEdges()}>
                   {(edge) => (
                     <path
@@ -1709,6 +1776,50 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
                     );
                   }}
                 </For>
+                <For each={suggested()}>
+                  {(s) => {
+                    const id = s.row.id;
+                    const at = () => screen().get(id) ?? { x: 0, y: 0 };
+                    return (
+                      <g
+                        class="graph-node is-suggested"
+                        classList={{
+                          'is-selected': isSelected(id) && ghostPicked() === null,
+                          'is-hover': isHot(id),
+                          'is-neighbour': neighbourFlag[id] === true,
+                          'is-label-on': labelOn[id] === true,
+                          'is-dragged': isDragged(id),
+                          'is-match': findFlag[id] === 'match',
+                          'is-faded': findFlag[id] === 'faded',
+                          'is-stepped': isStepped(id),
+                        }}
+                        role="button"
+                        tabindex={0}
+                        aria-label={`Suggested: ${s.row.title}, ${s.reason}`}
+                        aria-pressed={isSelected(id) && ghostPicked() === null}
+                        aria-describedby={hasCard(id) ? cardDomId : undefined}
+                        data-id={id}
+                        data-suggested={id}
+                        transform={`translate(${at().x} ${at().y})`}
+                        onPointerDown={(e) => onNodePointerDown(s.row, e)}
+                        onPointerEnter={() => onNodeEnter(s.row)}
+                        onPointerLeave={() => onNodeLeave(s.row)}
+                        onFocus={() => onNodeFocus(s.row)}
+                        onBlur={() => onNodeLeave(s.row)}
+                        onClick={() => onNodeClick(s.row)}
+                        onDblClick={() => onNodeDblClick(s.row)}
+                        onKeyDown={(e) => onNodeKeyDown(s.row, e)}
+                      >
+                        <circle class="graph-node-hit" r={HIT_RADIUS} />
+                        <circle class="graph-node-halo" r={RADIUS_MIN + 4} />
+                        <circle class="graph-node-dot" r={RADIUS_MIN} />
+                        <text class="graph-node-label" x={RADIUS_MIN + LABEL_GAP} dy="0.35em">
+                          {nodeLabel(s.row)}
+                        </text>
+                      </g>
+                    );
+                  }}
+                </For>
               </g>
             </g>
           </svg>
@@ -1806,6 +1917,7 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
                       paper={papers().get(row().id)}
                       cites={degrees().out.get(row().id) ?? 0}
                       citedBy={degrees().into.get(row().id) ?? 0}
+                      suggested={suggestedOf().get(row().id)?.reason}
                       left={box().left}
                       top={box().top}
                       width={box().width}

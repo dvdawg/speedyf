@@ -3,6 +3,8 @@
  * The project list's Suggested section: absent with nothing to suggest,
  * folded until opened, Add files the item in the project shown, and a
  * dismissal hides the item for that project only and outlives the session.
+ * In the graph, behind the View toggle: dashed nodes beside the members
+ * they tie to, arrows the way the citations run, no item moved.
  */
 import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +27,7 @@ vi.mock('../home/HomeScreen', () => ({
 }));
 
 const { default: PaperList } = await import('./PaperList');
+const { default: GraphView } = await import('./GraphView');
 const { projectsStore } = await import('./projectsStore');
 const { engine } = await import('../../lib/transport/engine');
 const { fixture, resetFixture, memoryStorage, EVANS } = await import('./testFixtures');
@@ -45,6 +48,7 @@ function suggest() {
       sharedRefs: 1,
       reason: 'cites 2 members, shares 1 reference',
       linked: ['a', 'b'],
+      cited: ['a', 'b'],
     },
   ];
 }
@@ -62,6 +66,9 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
+  projectsStore.setSuggestedOn(false);
+  projectsStore.setCitedWith(false);
 });
 
 const showProject = async () => {
@@ -131,5 +138,94 @@ describe('Suggested items under a project', () => {
     localStorage.setItem(DISMISSED_KEY, '{not json');
     reloadItemDismissals();
     expect(itemSuggestionDismissed('p1', 's1')).toBe(false);
+  });
+});
+
+describe('Suggested items in the graph', () => {
+  const nodeFor = (root: HTMLElement, id: string) =>
+    root.querySelector<SVGGElement>(`.graph-node[data-id="${id}"]`);
+  const suggestedNodes = (root: HTMLElement) =>
+    Array.from(root.querySelectorAll('.graph-node.is-suggested'));
+
+  async function graph() {
+    vi.spyOn(window, 'matchMedia').mockImplementation(
+      (query: string) =>
+        ({
+          matches: query.includes('reduce'),
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList
+    );
+    const view = render(() => <GraphView />);
+    await waitFor(() =>
+      expect(view.container.querySelectorAll('.graph-node:not(.is-suggested)')).toHaveLength(3)
+    );
+    return view;
+  }
+
+  it('draws only while toggled on, arrows as the citations run, moving no item', async () => {
+    fixture.suggestedItems = [
+      {
+        row: SUGGESTED,
+        score: 4,
+        cites: 1,
+        citedBy: 1,
+        sharedRefs: 0,
+        reason: 'cites 1 member, cited by 1 member',
+        linked: ['a', 'b'],
+        cited: ['a'],
+      },
+    ];
+    await showProject();
+    const { container } = await graph();
+    const before = ['a', 'b', 'g'].map((id) => nodeFor(container, id)!.getAttribute('transform'));
+    expect(suggestedNodes(container)).toHaveLength(0);
+
+    projectsStore.setSuggestedOn(true);
+    await waitFor(() => expect(suggestedNodes(container)).toHaveLength(1));
+    const after = ['a', 'b', 'g'].map((id) => nodeFor(container, id)!.getAttribute('transform'));
+    expect(after).toEqual(before);
+    const edges = Array.from(container.querySelectorAll('.graph-edge.is-suggested')).map(
+      (e) => `${e.getAttribute('data-from')}>${e.getAttribute('data-to')}`
+    );
+    expect(edges).toEqual(['s1>a', 'b>s1']);
+    expect(nodeFor(container, 's1')!.getAttribute('aria-label')).toBe(
+      `Suggested: ${SUGGESTED.title}, cites 1 member, cited by 1 member`
+    );
+
+    // A click selects the item itself.
+    fireEvent.click(nodeFor(container, 's1')!);
+    expect(projectsStore.state.selectedId).toBe('s1');
+
+    projectsStore.setSuggestedOn(false);
+    await waitFor(() => expect(suggestedNodes(container)).toHaveLength(0));
+  });
+
+  it('never draws a dismissed item, nor one item twice as a cited-with ghost', async () => {
+    fixture.suggestedItems = [
+      {
+        row: { ...SUGGESTED, id: 'e', title: 'A cited-with item outside the project' },
+        score: 3,
+        cites: 0,
+        citedBy: 0,
+        sharedRefs: 3,
+        reason: 'shares 3 references',
+        linked: ['a'],
+        cited: [],
+      },
+    ];
+    await showProject();
+    const { container } = await graph();
+    projectsStore.setSuggestedOn(true);
+    projectsStore.setCitedWith(true);
+    await waitFor(() => expect(suggestedNodes(container)).toHaveLength(1));
+    // The cited-with ghost for the same item steps aside; the other stays.
+    expect(container.querySelectorAll('.graph-node.is-with')).toHaveLength(1);
+
+    const { dismissItemSuggestion } = await import('./itemSuggestionDismissals');
+    dismissItemSuggestion('p1', 'e');
+    await waitFor(() => expect(suggestedNodes(container)).toHaveLength(0));
+    expect(container.querySelectorAll('.graph-node.is-with')).toHaveLength(2);
   });
 });
