@@ -79,6 +79,7 @@ const h = vi.hoisted(() => {
     cite: { rows: [] as Any[] },
     positions: {} as Record<string, unknown>,
     clearPositions: vi.fn(),
+    keepInPlace: vi.fn(async (..._args: unknown[]) => undefined),
   };
 });
 
@@ -103,6 +104,9 @@ vi.mock('./activePaper', () => ({
   refreshActivePaper: () => h.refreshActivePaper(),
   rememberPaper: (...args: unknown[]) => h.rememberPaper(...args),
   forgetPapers: vi.fn(),
+}));
+vi.mock('./fileInPlace', () => ({
+  keepInPlace: (...args: unknown[]) => h.keepInPlace(...args),
 }));
 vi.mock('./bibActions', () => ({
   exportBib: (p: Project) => h.exportBib(p),
@@ -503,6 +507,26 @@ describe('items', () => {
     // Every project holds it: no rows.
     h.active.paper = paper({ id: 'r', projectIds: ['p1', 'p2'] });
     expect(titles(readerCtx()).some((t) => t.startsWith('Add to Project'))).toBe(false);
+  });
+
+  it('offers Add to Project for an open PDF outside the library, kept in place', () => {
+    // Not asked yet: nothing, so a library file never flashes these rows.
+    expect(titles(readerCtx('/talk/slides.pdf')).some((t) => t.startsWith('Add to'))).toBe(false);
+    h.active.known = true;
+    const rows = projectPaletteRows(readerCtx('/talk/slides.pdf')).filter((r) =>
+      r.title.startsWith('Add to Project')
+    );
+    expect(rows.map((r) => r.title)).toEqual([
+      'Add to Project: Noneq stat mech',
+      'Add to Project: Active matter',
+    ]);
+    expect(rows[0]!.context).toBe('kept where it is');
+    rows[1]!.run();
+    expect(h.keepInPlace).toHaveBeenCalledWith(
+      '/talk/slides.pdf',
+      expect.objectContaining({ id: 'p2' })
+    );
+    expect(h.store.setMembership).not.toHaveBeenCalled();
   });
 
   it("opens the item's other PDFs, never the one already open or a missing one", () => {

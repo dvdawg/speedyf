@@ -67,6 +67,7 @@ const paper: Paper = {
 /** The same file as the scan sees a manual: in the library, not a paper. */
 const manual: Paper = {
   ...paper,
+  projectIds: [],
   citeKey: 'toastermanual',
   isPaper: false,
   paperReason: 'no identifier, abstract or venue on the first page',
@@ -120,6 +121,7 @@ const engine = {
   librarySuggestProjects: vi.fn(async (_id: string): Promise<ProjectSuggestion[]> => []),
   libraryRelatedItems: vi.fn(async (_id: string): Promise<RelatedItem[]> => []),
   libraryFileIntoInbox: vi.fn(async (_path: string, _inbox: string) => paper),
+  libraryAddFile: vi.fn(async (_path: string) => paper),
   libraryPaper: vi.fn(async (_id: string) => paper),
   libraryLookup: vi.fn(async () => ({ kind: 'applied' as const, paper })),
   libraryUpdatePaper: vi.fn(async (_id: string, patch: MetaPatch): Promise<Paper> => ({
@@ -354,6 +356,18 @@ describe('PaperPanel', () => {
       expect(screen.getByRole('button', { name: 'Show in Projects' })).toBeTruthy();
     });
 
+    it('shows its projects when it was filed in one, to untick', async () => {
+      engine.libraryPaperForPath.mockImplementation(async () => ({
+        ...manual,
+        projectIds: ['p1'],
+      }));
+      mount();
+      expect(await screen.findByText('Projects')).toBeTruthy();
+      const box = screen.getByRole('checkbox', { name: 'Noneq' }) as HTMLInputElement;
+      expect(box.checked).toBe(true);
+      expect(screen.queryByText('toastermanual')).toBeNull();
+    });
+
     it('becomes a paper on Mark as item, without waiting for the change event', async () => {
       mount();
       fireEvent.click(await screen.findByRole('button', { name: 'Mark as item' }));
@@ -442,6 +456,18 @@ describe('PaperPanel', () => {
       expect(screen.getByText('Copied into /lib/inbox')).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Open the library copy' }));
       expect(openInNewTabOrFocus).toHaveBeenCalledWith('/lib/noneq/jarzynski1997.pdf');
+    });
+
+    it('keeps the file in place on request: no copy, no inbox asked for', async () => {
+      mount('/Users/someone/talk/slides.pdf');
+      fireEvent.click(await screen.findByRole('button', { name: 'Keep in place' }));
+      await waitFor(() =>
+        expect(engine.libraryAddFile).toHaveBeenCalledWith('/Users/someone/talk/slides.pdf')
+      );
+      expect(await screen.findByText('jarzynski1997nonequilibrium')).toBeTruthy();
+      expect(openDialog).not.toHaveBeenCalled();
+      expect(engine.libraryFileIntoInbox).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Copied into/)).toBeNull();
     });
 
     it('uses the inbox already chosen without asking again', async () => {

@@ -28,6 +28,7 @@ import { projectsStore } from './projectsStore';
 import { AuthorsInline } from './PersonScope';
 import { forgetPapers, rememberPaper } from './activePaper';
 import { chooseInbox } from './fileDrop';
+import { keepInPlace } from './fileInPlace';
 import { settings, updateSettings } from '../../stores/settings';
 import { goHome, openInNewTabOrFocus } from '../document/tabsController';
 import type { Author, CitationLinks, Paper, Paperness, PaperRow } from '../../types/engine';
@@ -77,7 +78,9 @@ export default function PaperPanel() {
   const [error, setError] = createSignal<string | null>(null);
   const [links, setLinks] = createSignal<CitationLinks | null>(null);
   const [linksError, setLinksError] = createSignal<string | null>(null);
-  const [busy, setBusy] = createSignal<'bibtex' | 'lookup' | 'filing' | 'marking' | null>(null);
+  const [busy, setBusy] = createSignal<
+    'bibtex' | 'lookup' | 'filing' | 'keeping' | 'marking' | null
+  >(null);
   const [copied, setCopied] = createSignal<'key' | 'bibtex' | null>(null);
 
   /** The entry once the engine has built it. The clipboard is only writable
@@ -296,6 +299,40 @@ export default function PaperPanel() {
     }
   };
 
+  /** Make a record for the open file where it is: no copy, and its folder
+   * stays out of the library. Rebuilt in place, it stays the same item. */
+  const keepFile = async () => {
+    const path = doc.path;
+    if (!path) return;
+    setBusy('keeping');
+    setError(null);
+    const kept = await keepInPlace(path);
+    setBusy(null);
+    if (!kept) {
+      setError(projectsStore.state.error ?? 'Could not add the file.');
+      return;
+    }
+    if (doc.path !== path) return;
+    rememberPaper(path, kept);
+    setPaper(kept);
+  };
+
+  /** One checkbox per project, for the shown record. */
+  const projectChecks = (current: Paper) => (
+    <For each={projectsStore.state.projects}>
+      {(project) => (
+        <label class="paper-panel-check">
+          <input
+            type="checkbox"
+            checked={current.projectIds.includes(project.id)}
+            onInput={(e) => void setMember(current, project.id, e.currentTarget.checked)}
+          />
+          <span>{project.name}</span>
+        </label>
+      )}
+    </For>
+  );
+
   const openRow = async (row: PaperRow) => {
     setError(null);
     try {
@@ -383,7 +420,8 @@ export default function PaperPanel() {
                 >
                   <div class="panel-note">
                     This looks like a {looksLikeNoun()} ({paperness()!.reason}) and is not in your
-                    library yet. Adding it copies the file into your inbox folder.
+                    library yet. Adding it copies the file into your inbox folder; keeping it in
+                    place leaves it where it is.
                   </div>
                 </Show>
               </Show>
@@ -401,10 +439,19 @@ export default function PaperPanel() {
                       'primary-btn': looksLikePaper(),
                       'secondary-btn': !looksLikePaper(),
                     }}
-                    disabled={busy() === 'filing'}
+                    disabled={busy() === 'filing' || busy() === 'keeping'}
                     onClick={() => void addToLibrary()}
                   >
                     {busy() === 'filing' ? 'Copying...' : 'Add to library'}
+                  </button>
+                  <button
+                    type="button"
+                    class="secondary-btn paper-panel-btn"
+                    title="Add this file where it is, without copying it"
+                    disabled={busy() === 'filing' || busy() === 'keeping'}
+                    onClick={() => void keepFile()}
+                  >
+                    {busy() === 'keeping' ? 'Adding...' : 'Keep in place'}
                   </button>
                 </div>
               </Show>
@@ -487,6 +534,14 @@ export default function PaperPanel() {
                         {busy() === 'marking' ? 'Marking...' : 'Mark as item'}
                       </button>
                     </div>
+                    {/* Filed in a project on purpose (slides kept in
+                        place): its projects show, to untick. */}
+                    <Show when={current().projectIds.length > 0}>
+                      <div class="paper-panel-section">
+                        <div class="paper-panel-section-title">Projects</div>
+                        {projectChecks(current())}
+                      </div>
+                    </Show>
                     <Show when={error()}>
                       <div class="paper-panel-error" role="alert">
                         {error()}
@@ -527,20 +582,7 @@ export default function PaperPanel() {
                     when={projectsStore.state.projects.length > 0}
                     fallback={<div class="paper-panel-dim">No projects yet.</div>}
                   >
-                    <For each={projectsStore.state.projects}>
-                      {(project) => (
-                        <label class="paper-panel-check">
-                          <input
-                            type="checkbox"
-                            checked={current().projectIds.includes(project.id)}
-                            onInput={(e) =>
-                              void setMember(current(), project.id, e.currentTarget.checked)
-                            }
-                          />
-                          <span>{project.name}</span>
-                        </label>
-                      )}
-                    </For>
+                    {projectChecks(current())}
                   </Show>
                   <ProjectSuggestionLine paperId={current().id} />
                 </div>

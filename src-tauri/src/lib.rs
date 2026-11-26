@@ -502,6 +502,7 @@ pub fn run() {
             commands::library::library_preview,
             commands::library::library_classify_document,
             commands::library::library_file_into_inbox,
+            commands::library::library_add_file,
             commands::library::library_set_project_bib,
             commands::library::library_set_lookup,
             commands::library::library_data_dir,

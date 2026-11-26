@@ -287,10 +287,10 @@ pub fn rescan_diff(
     (changed, gone)
 }
 
-/// Whether a root can be watched now: an existing folder, not on a
-/// `/Volumes` volume that is unmounted.
+/// Whether a root can be watched now: an existing folder, or a single
+/// file the library keeps, not on a `/Volumes` volume that is unmounted.
 pub fn root_mounted(root: &Path) -> bool {
-    root.is_dir()
+    (root.is_dir() || root.is_file())
         && !root
             .to_str()
             .is_some_and(super::papers::on_unmounted_volume)

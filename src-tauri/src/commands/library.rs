@@ -433,6 +433,26 @@ pub async fn library_file_into_inbox(
         .await
 }
 
+/// Keep a PDF from outside the library folders where it is - no copy, and
+/// its folder does not join the library - scan it and return its item. A
+/// file rebuilt in place (slides compiled again) stays the same item.
+#[tauri::command]
+pub async fn library_add_file(
+    state: tauri::State<'_, EngineState>,
+    path: String,
+) -> AppResult<PaperDto> {
+    let engine = state.0.clone();
+    let file = engine.add_library_file(&PathBuf::from(path))?;
+    engine
+        .call_async(Priority::HoverPreview, 0, move |respond| {
+            Work::LibraryScanFile {
+                path: file,
+                respond,
+            }
+        })
+        .await
+}
+
 /// Sync to a .bib...: record the path, and write the file now - the save
 /// behind `write_store` is what writes every synced `.bib`. With no path
 /// the project just stops syncing; the file it wrote stays as it is.
