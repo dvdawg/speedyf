@@ -697,6 +697,7 @@ export function fakeEngine() {
     librarySetMembership: vi.fn(async () => {}),
     libraryPreview: vi.fn(async () => null),
     libraryFileIntoInbox: vi.fn(async (): Promise<Paper> => paperFor('a')),
+    libraryAddFile: vi.fn(async (): Promise<Paper> => paperFor('a')),
     libraryBibtex: vi.fn(async () => '@article{jarzynski1997nonequilibrium,}'),
     libraryPinKeys: vi.fn(async (_ids: string[]): Promise<void> => undefined),
     librarySuggestProjects: vi.fn(

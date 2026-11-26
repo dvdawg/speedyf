@@ -21,6 +21,7 @@ import { openInNewWindow } from '../windows/windowController';
 import type { Candidate } from '../palette/paletteItems';
 import { activePaper, activePaperKnown, refreshActivePaper, rememberPaper } from './activePaper';
 import { exportBib, exportBundle, importBundle, stopSyncingBib, syncBib } from './bibActions';
+import { keepInPlace } from './fileInPlace';
 import { citeSelection } from './citeSelection';
 import { searchFullText } from './fullTextHandoff';
 import { clearPositions, loadPositions, positionsKey } from './graphPositions';
@@ -75,6 +76,24 @@ function graphable(): boolean {
 
 function graphShowing(ctx: CommandCtx): boolean {
   return projectsShowing(ctx) && graphable() && store.state.view === 'graph';
+}
+
+/** For an open PDF the library has said it does not hold: Add to Project,
+ * keeping the file where it is (fileInPlace.ts). Nothing until the answer
+ * is in, so a library file never shows these for a moment. */
+function outsideRows(ctx: CommandCtx): Candidate[] {
+  const doc = ctx.tab?.documentStore.state;
+  const path = doc?.loaded ? doc.path : null;
+  if (!path || !activePaperKnown()) return [];
+  return store.state.projects.map((project) => ({
+    key: `project:keep:${project.id}`,
+    title: `Add to Project: ${project.name}`,
+    group: 'Projects',
+    keywords: ['file', 'membership', 'put', 'library', 'in place'],
+    context: 'kept where it is',
+    enabled: true,
+    run: () => void keepInPlace(path, project),
+  }));
 }
 
 /** The Projects screen, in the graph. Not filed and Other PDFs have none,
@@ -563,7 +582,10 @@ export function projectPaletteRows(ctx: CommandCtx): Candidate[] {
   }
 
   const item = currentItem(ctx);
-  if (!item) return rows;
+  if (!item) {
+    rows.push(...outsideRows(ctx));
+    return rows;
+  }
   for (const project of store.state.projects) {
     if (item.projectIds.includes(project.id)) continue;
     rows.push({
