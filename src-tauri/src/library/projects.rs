@@ -48,7 +48,7 @@ fn clean_name(name: &str) -> AppResult<String> {
 }
 
 impl PaperStore {
-    fn project_index(&self, id: &str) -> AppResult<usize> {
+    pub(super) fn project_index(&self, id: &str) -> AppResult<usize> {
         self.projects
             .iter()
             .position(|project| project.id == id)

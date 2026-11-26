@@ -60,6 +60,7 @@ import { backToProjectPane, shownProjectPane } from './ProjectPane';
 import { projectPane } from '../extensions/surfaces';
 import ViewToggle, { currentView } from './ViewToggle';
 import { gapsText } from './bibGaps';
+import SuggestedItems from './SuggestedItems';
 
 /** The group every paper with no project falls into under All papers. Not a
  * project id, so `collapsed` can hold it beside the real ones. */
@@ -942,6 +943,9 @@ export default function PaperList(props: { onMoveFocus: (dir: -1 | 1) => void })
                 );
               }}
             </Index>
+          </Show>
+          <Show when={!hasQuery() && !skeleton() && !incompleteOnly() && !store.state.person}>
+            <SuggestedItems />
           </Show>
           <Show when={hasQuery()}>
             <button

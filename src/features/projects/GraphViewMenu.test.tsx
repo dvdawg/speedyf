@@ -64,6 +64,7 @@ beforeEach(async () => {
   store.setUnlinkedMode('hide');
   store.setMissing(false);
   store.setCitedWith(false);
+  store.setSuggestedOn(false);
   store.select(null);
   storage.clear();
   await store.initialize();
@@ -101,9 +102,10 @@ describe('the View popover', () => {
     expect(checked('Unlinked items')).toEqual(['Hide']);
     expect(checked('Missing works')).toEqual(['Off']);
     expect(checked('Cited with')).toEqual(['Off']);
+    expect(checked('Suggested')).toEqual(['Off']);
     // Every row is the same kind of control: a segmented choice, no toggles.
     const dialog = screen.getByRole('dialog', { name: 'Graph view' });
-    expect(dialog.querySelectorAll('[role="radiogroup"]')).toHaveLength(5);
+    expect(dialog.querySelectorAll('[role="radiogroup"]')).toHaveLength(6);
     expect(dialog.querySelectorAll('[aria-pressed]')).toHaveLength(0);
     expect(restEdges(container)).toHaveLength(4);
     expect(labelled(container)).toHaveLength(3);
@@ -191,12 +193,14 @@ describe('the View popover', () => {
     fireEvent.click(radioIn('Missing works', 'On'));
     fireEvent.click(radioIn('Cited with', 'On'));
     fireEvent.click(screen.getByRole('button', { name: 'More members' }));
+    fireEvent.click(radioIn('Suggested', 'On'));
     expect(loadPrefs()).toEqual({
       edges: 'selected',
       labels: 'hover',
       unlinked: 'show',
       missing: { on: true, min: 2 },
       citedWith: { on: true, min: 3 },
+      suggested: true,
     });
     expect(engine.libraryCocitedWorks).toHaveBeenLastCalledWith('p1', 3, 2);
 

@@ -19,6 +19,7 @@ import type {
   PaperFilter,
   PaperRow,
   Project,
+  ItemSuggestion,
   ProjectSuggestion,
   RelatedItem,
 } from '../../types/engine';
@@ -306,6 +307,8 @@ export const fixture = {
   suggestions: [] as ProjectSuggestion[],
   /** What `libraryRelatedItems` answers, for any item. */
   related: [] as RelatedItem[],
+  /** What `librarySuggestItems` answers, for any project. */
+  suggestedItems: [] as ItemSuggestion[],
   /** What `libraryCocitedWorks` answers for p1. */
   cocited: COCITED as CoCitedWork[],
   /** What `libraryHealth` answers; none by default, so the row is hidden. */
@@ -320,6 +323,7 @@ export function resetFixture(): void {
   fixture.duplicates = [];
   fixture.suggestions = [];
   fixture.related = [];
+  fixture.suggestedItems = [];
   fixture.cocited = COCITED;
   fixture.health = [];
   fixture.newItems = [];
@@ -704,6 +708,9 @@ export function fakeEngine() {
       async (_id: string): Promise<ProjectSuggestion[]> => fixture.suggestions
     ),
     libraryRelatedItems: vi.fn(async (_id: string): Promise<RelatedItem[]> => fixture.related),
+    librarySuggestItems: vi.fn(
+      async (_id: string): Promise<ItemSuggestion[]> => fixture.suggestedItems
+    ),
     libraryExportBib: vi.fn(async () => {}),
     librarySetProjectBib: vi.fn(async () => {}),
     librarySetProjectFolder: vi.fn(async (): Promise<number> => 2),

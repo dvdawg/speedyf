@@ -60,6 +60,7 @@ import type {
   Paperness,
   PersonItems,
   Project,
+  ItemSuggestion,
   ProjectSuggestion,
   RelatedItem,
 } from '../../types/engine';
@@ -296,6 +297,9 @@ export interface EngineApi {
   /** The items most related to this one by the citation graph, offline: at
    * most five, strongest first. Empty for an id that names no item. */
   libraryRelatedItems(paperId: string): Promise<RelatedItem[]>;
+  /** Items outside the project that the citation graph ties to its
+   * members, at most eight, strongest first. Rejects for an unknown id. */
+  librarySuggestItems(projectId: string): Promise<ItemSuggestion[]>;
   /** Groups of records the engine suspects are one work. */
   libraryDuplicates(): Promise<DuplicateGroup[]>;
   /** Merges `mergeIds` into `keepId`: files, memberships, identifiers, best
@@ -462,6 +466,7 @@ export const engine: EngineApi = {
     }),
   librarySuggestProjects: (paperId) => invoke('library_suggest_projects', { paperId }),
   libraryRelatedItems: (paperId) => invoke('library_related_items', { paperId }),
+  librarySuggestItems: (projectId) => invoke('library_suggest_items', { projectId }),
   libraryDuplicates: () => invoke('library_duplicates'),
   libraryMergePapers: (keepId, mergeIds) => invoke('library_merge_papers', { keepId, mergeIds }),
   libraryUnmerge: (paperId) => invoke('library_unmerge', { paperId }),
