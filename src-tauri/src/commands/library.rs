@@ -30,7 +30,8 @@ use crate::library::papers::{LookupPlan, LookupTarget};
 use crate::library::store::now_unix_secs;
 use crate::library::store::PaperStore;
 use crate::library::types::{
-    CitationLinksDto, DuplicateGroupDto, GraphDto, LibraryCountsDto, LibraryDataInfoDto,
+    CitationLinksDto, DuplicateGroupDto, GraphDto, ItemSuggestionDto, LibraryCountsDto,
+    LibraryDataInfoDto,
     LookupBatchDto, LookupCandidateDto, LookupMode, LookupResultDto, MetaPatchDto, MissingWorkDto,
     PaperDto, PaperFilterDto, PaperListDto, PapernessDto, ProjectDto, ProjectSuggestionDto,
 };
@@ -1193,6 +1194,24 @@ pub async fn library_suggest_projects(
         let (entries, refs, network) = citation_inputs(&engine);
         let store = engine.0.papers.lock();
         Ok(store.suggest_projects(&paper_id, &entries, &refs, &network))
+    })
+    .await
+    .map_err(|error| AppError::Internal(format!("library task failed: {error}")))?
+}
+
+/// Items outside the project that the citation graph ties to its members,
+/// at most eight, strongest first (`PaperStore::suggest_items`). Read-only,
+/// against the same snapshots as `library_suggest_projects`.
+#[tauri::command]
+pub async fn library_suggest_items(
+    state: tauri::State<'_, EngineState>,
+    project_id: String,
+) -> AppResult<Vec<ItemSuggestionDto>> {
+    let engine = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (entries, refs, network) = citation_inputs(&engine);
+        let store = engine.0.papers.lock();
+        store.suggest_items(&project_id, &entries, &refs, &network)
     })
     .await
     .map_err(|error| AppError::Internal(format!("library task failed: {error}")))?

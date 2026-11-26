@@ -576,6 +576,27 @@ pub struct ProjectSuggestionDto {
     pub reason: String,
 }
 
+/// An item outside a project that the citation graph ties to its members
+/// (`PaperStore::suggest_items`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemSuggestionDto {
+    pub row: PaperRowDto,
+    /// Higher is a stronger suggestion.
+    pub score: f32,
+    /// Members the item cites.
+    pub cites: u32,
+    /// Members citing the item.
+    pub cited_by: u32,
+    /// Works the item and at least one member both cite.
+    pub shared_refs: u32,
+    /// In plain words: "cites 2 members, shares 4 references".
+    pub reason: String,
+    /// The members it ties to, in list order: those it cites or that cite
+    /// it, else the few it shares the most references with.
+    pub linked: Vec<String>,
+}
+
 /// Another item the citation graph ties to one through the works both cite
 /// and the items citing both (`PaperStore::related_items`).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

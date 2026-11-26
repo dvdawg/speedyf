@@ -522,6 +522,7 @@ pub fn run() {
             commands::library::library_paper_references,
             commands::library::library_cocited_works,
             commands::library::library_suggest_projects,
+            commands::library::library_suggest_items,
             commands::library::library_related_items,
             commands::library::library_duplicates,
             commands::health::library_health,
