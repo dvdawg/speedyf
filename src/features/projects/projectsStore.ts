@@ -23,11 +23,13 @@ import {
   savePrefs,
 } from './graphViewPrefs';
 import type { EdgeMode, LabelMode, UnlinkedMode } from './graphViewPrefs';
+import { itemSuggestionDismissed } from './itemSuggestionDismissals';
 import { loadSort, saveSort } from './listSortPrefs';
 import type { ListSort } from './listSortPrefs';
 import type {
   BundleReport,
   CoCitedWork,
+  ItemSuggestion,
   DuplicateGroup,
   HealthGroup,
   LibraryCounts,
@@ -170,6 +172,12 @@ interface State {
   viewPrefs: { edges: EdgeMode; labels: LabelMode; unlinked: UnlinkedMode };
   /** Works often cited with the project's members; empty outside a project. */
   coCited: CoCitedWork[];
+  /** Items outside the project the citation graph ties to its members,
+   * strongest first; empty outside a project. Dismissed ones included:
+   * `visibleSuggestions` leaves them out. */
+  suggested: ItemSuggestion[];
+  /** The graph draws the suggested items, faint. Kept with the View choices. */
+  suggestedOn: boolean;
   /** Which works the missing-works list shows. */
   missingMode: MissingMode;
   missingWorks: MissingWork[];
@@ -221,10 +229,12 @@ const [state, setState] = createStore<State>({
     return {
       missing: prefs.missing,
       citedWith: prefs.citedWith,
+      suggestedOn: prefs.suggested,
       viewPrefs: { edges: prefs.edges, labels: prefs.labels, unlinked: prefs.unlinked },
     };
   })(),
   coCited: [],
+  suggested: [],
   missingMode: 'by',
   missingWorks: [],
   missingList: false,
@@ -243,6 +253,7 @@ let rowsSeq = 0;
 let detailSeq = 0;
 let missingSeq = 0;
 let coCitedSeq = 0;
+let suggestedSeq = 0;
 let citedSeq = 0;
 
 /** How many findings the health list holds. */
@@ -256,6 +267,7 @@ function persistPrefs(): void {
     ...state.viewPrefs,
     missing: { ...state.missing },
     citedWith: { ...state.citedWith },
+    suggested: state.suggestedOn,
   });
 }
 let queryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -325,6 +337,7 @@ export const projectsStore = {
       projectsStore.loadDuplicates(),
       projectsStore.loadMissing(),
       projectsStore.loadCoCited(),
+      projectsStore.loadSuggested(),
       projectsStore.loadHealth(),
       projectsStore.loadNew(),
       projectsStore.loadCitedHere(),
@@ -565,6 +578,46 @@ export const projectsStore = {
     }
   },
 
+  /** Reads the items suggested for the project shown; outside a project
+   * there are none. Quiet on failure: a suggestion is a nicety. */
+  async loadSuggested(): Promise<void> {
+    const seq = ++suggestedSeq;
+    const projectId = state.scope.kind === 'project' ? state.scope.id : null;
+    if (projectId === null) {
+      setState('suggested', []);
+      return;
+    }
+    let items: ItemSuggestion[];
+    try {
+      items = await engine.librarySuggestItems(projectId);
+    } catch {
+      items = [];
+    }
+    if (seq !== suggestedSeq) return;
+    setState('suggested', items);
+  },
+
+  /** The project's suggestions less the ones the user dismissed. */
+  visibleSuggestions(): ItemSuggestion[] {
+    const scope = state.scope;
+    if (scope.kind !== 'project') return [];
+    return state.suggested.filter((s) => !itemSuggestionDismissed(scope.id, s.row.id));
+  },
+
+  /** File a suggested item in the project shown. */
+  async addSuggested(paperId: string): Promise<void> {
+    const scope = state.scope;
+    if (scope.kind !== 'project') return;
+    setState('suggested', (list) => list.filter((s) => s.row.id !== paperId));
+    await projectsStore.setMembership(paperId, scope.id, true);
+  },
+
+  setSuggestedOn(on: boolean): void {
+    if (on === state.suggestedOn) return;
+    setState('suggestedOn', on);
+    persistPrefs();
+  },
+
   setMissing(on: boolean): void {
     if (on === state.missing.on) return;
     setState('missing', 'on', on);
@@ -676,6 +729,7 @@ export const projectsStore = {
     void projectsStore.loadRows();
     void projectsStore.loadMissing();
     void projectsStore.loadCoCited();
+    void projectsStore.loadSuggested();
     void projectsStore.loadCitedHere();
   },
 

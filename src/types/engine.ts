@@ -862,6 +862,23 @@ export interface ProjectSuggestion {
 
 /** Another item the citation graph ties to one: works both cite, items
  * citing both. */
+/** An item outside a project that the citation graph ties to its members. */
+export interface ItemSuggestion {
+  row: PaperRow;
+  /** higher is stronger */
+  score: number;
+  /** members the item cites */
+  cites: number;
+  /** members citing the item */
+  citedBy: number;
+  /** works the item and at least one member both cite */
+  sharedRefs: number;
+  /** in plain words: "cites 2 members, shares 4 references" */
+  reason: string;
+  /** the members it ties to, in list order */
+  linked: string[];
+}
+
 export interface RelatedItem {
   row: PaperRow;
   /** higher is more related; normalized so size alone does not win */
