@@ -64,7 +64,7 @@ use crate::search::gramindex::GramIndex;
 use crate::search::{query_pages, SearchStore, TextLayoutCache};
 use parking_lot::Mutex;
 use queue::{GenerationMap, JobMeta, PrioQueue};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use types::*;
@@ -531,7 +531,7 @@ struct EngineWatchSink(std::sync::Weak<EngineShared>);
 
 impl crate::library::watch::WatchSink for EngineWatchSink {
     fn roots(&self) -> Option<Vec<PathBuf>> {
-        Some(self.0.upgrade()?.library.lock().roots())
+        Some(self.0.upgrade()?.library.lock().scan_roots())
     }
 
     fn skip_dirs(&self) -> Vec<PathBuf> {
@@ -677,7 +677,7 @@ impl EngineHandle {
         if !lookup_cache.is_empty() {
             log::debug!("{} cached metadata lookups", lookup_cache.len());
         }
-        let resolver: Option<Box<dyn CitationResolver>> = (!library.lock().roots().is_empty())
+        let resolver: Option<Box<dyn CitationResolver>> = (!library.lock().scan_roots().is_empty())
             .then(|| Box::new(LocalLibraryResolver::new(Arc::clone(&library))) as Box<_>);
         let shared = Arc::new(EngineShared {
             queue: PrioQueue::new(),
@@ -899,7 +899,7 @@ impl EngineHandle {
                 library.remove_root(&path)?
             }
         };
-        let enabled = !self.0.library.lock().roots().is_empty();
+        let enabled = !self.0.library.lock().scan_roots().is_empty();
         *self.0.citation_resolver.lock() = enabled.then(|| {
             Box::new(LocalLibraryResolver::new(Arc::clone(&self.0.library)))
                 as Box<dyn CitationResolver>
@@ -916,6 +916,24 @@ impl EngineHandle {
             watch.rearm();
         }
         Ok(())
+    }
+
+    /// Keep one PDF in the library where it is (`LibraryState::add_file`):
+    /// watched from now on, with the resolver on if this is the library's
+    /// first file. Answers with its canonical path, for the caller to scan.
+    pub fn add_library_file(&self, path: &Path) -> AppResult<PathBuf> {
+        let file = self.0.library.lock().add_file(path)?;
+        let mut resolver = self.0.citation_resolver.lock();
+        if resolver.is_none() {
+            *resolver = Some(Box::new(LocalLibraryResolver::new(Arc::clone(
+                &self.0.library,
+            ))));
+        }
+        drop(resolver);
+        if let Some(watch) = self.0.library_watch.lock().as_ref() {
+            watch.rearm();
+        }
+        Ok(file)
     }
 
     /// Watch the library roots for PDFs that arrive, change, move or go

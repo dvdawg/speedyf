@@ -231,6 +231,9 @@ struct RootConfig {
     /// written.
     #[serde(default)]
     root: Option<PathBuf>,
+    /// Single PDFs kept where they are, outside every folder (`add_file`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    files: Vec<PathBuf>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -253,6 +256,11 @@ pub struct ScanCandidate {
 pub struct LibraryState {
     app_data_dir: PathBuf,
     roots: Vec<PathBuf>,
+    /// Single PDFs the library holds where they are, without their folder:
+    /// a talk's slides filed in a project from beside its .tex. Scanned,
+    /// watched and kept like a root that is one file. Kept while the file
+    /// is gone, so a file rebuilt in place comes back as the same item.
+    files: Vec<PathBuf>,
     /// Keyed by path. Was a `Vec` with a linear containment check per scanned
     /// file, which is O(n²) across a scan - tolerable for one folder, not for
     /// several.
@@ -288,9 +296,14 @@ impl LibraryState {
         if let Err(error) = fs::create_dir_all(&app_data_dir) {
             log::warn!("cannot create app-data directory for citation library: {error}");
         }
-        let configured: Vec<PathBuf> = fs::read(app_data_dir.join(ROOT_FILE))
+        let config = fs::read(app_data_dir.join(ROOT_FILE))
             .ok()
-            .and_then(|bytes| serde_json::from_slice::<RootConfig>(&bytes).ok())
+            .and_then(|bytes| serde_json::from_slice::<RootConfig>(&bytes).ok());
+        let files: Vec<PathBuf> = config
+            .as_ref()
+            .map(|config| config.files.clone())
+            .unwrap_or_default();
+        let configured: Vec<PathBuf> = config
             .map(|config| {
                 // A v1 file names a single root; carry it forward rather than
                 // making the user pick their folder again.
@@ -306,6 +319,7 @@ impl LibraryState {
             .iter()
             .filter_map(|root| canonical_directory(root).ok())
             .collect();
+        let scanned: Vec<PathBuf> = configured.iter().chain(&files).cloned().collect();
 
         let stored = match fs::read(app_data_dir.join(INDEX_FILE)) {
             Ok(bytes) => read_index(&bytes),
@@ -320,7 +334,7 @@ impl LibraryState {
         let entries: HashMap<PathBuf, LibraryEntry> = stored
             .into_iter()
             .filter(|entry| {
-                contained_in_any(&configured, &entry.path)
+                contained_in_any(&scanned, &entry.path)
                     .and_then(|path| file_stamp(&path).map(|fingerprint| (path, fingerprint)))
                     .is_some_and(|(path, (mtime_ms, size))| {
                         path == entry.path
@@ -329,7 +343,7 @@ impl LibraryState {
                             // Indexed before hidden folders (a Trash) and
                             // partial downloads were skipped: not the
                             // library's, so its paper file goes missing.
-                            && !watch::is_ignored(&path, &configured, &[])
+                            && !watch::is_ignored(&path, &scanned, &[])
                     })
             })
             .map(|entry| (entry.path.clone(), entry))
@@ -338,6 +352,7 @@ impl LibraryState {
         let mut state = Self {
             app_data_dir,
             roots: configured,
+            files,
             entries,
             pending: VecDeque::new(),
             processed: 0,
@@ -384,11 +399,38 @@ impl LibraryState {
         self.roots.clone()
     }
 
-    /// The canonical form of `path` if it lies inside any root, else None.
-    /// Re-checked at use time, not only at scan time, so an entry that has
-    /// since moved outside the library cannot be opened through it.
+    /// The folders and the single files: everything the scan lists and the
+    /// watcher watches.
+    pub fn scan_roots(&self) -> Vec<PathBuf> {
+        self.roots.iter().chain(&self.files).cloned().collect()
+    }
+
+    /// The canonical form of `path` if it lies inside any root or is one of
+    /// the single files, else None. Re-checked at use time, not only at
+    /// scan time, so an entry that has since moved outside the library
+    /// cannot be opened through it.
     pub fn contains(&self, path: &Path) -> Option<PathBuf> {
-        contained_in_any(&self.roots, path)
+        contained_in_any(&self.scan_roots(), path)
+    }
+
+    /// Keep one PDF in the library where it is, without its folder. A file
+    /// already in a root is left to that root. Answers with its canonical
+    /// path; the caller scans it.
+    pub fn add_file(&mut self, path: &Path) -> AppResult<PathBuf> {
+        let file = path
+            .canonicalize()
+            .map_err(|error| AppError::Io(format!("cannot read {}: {error}", path.display())))?;
+        let is_pdf = file
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"));
+        if !file.is_file() || !is_pdf {
+            return Err(AppError::Io(format!("not a PDF: {}", path.display())));
+        }
+        if contained_in_any(&self.roots, &file).is_none() && !self.files.contains(&file) {
+            self.files.push(file.clone());
+            self.persist_root();
+        }
+        Ok(file)
     }
 
     /// Add a folder to the library. Re-adding one already present just
@@ -412,7 +454,7 @@ impl LibraryState {
         let dropped: Vec<PathBuf> = self
             .entries
             .keys()
-            .filter(|entry| contained_in_any(&self.roots, entry).is_none())
+            .filter(|entry| contained_in_any(&self.scan_roots(), entry).is_none())
             .cloned()
             .collect();
         for path in dropped {
@@ -444,7 +486,7 @@ impl LibraryState {
             return None;
         }
         self.needs_listing = false;
-        Some((self.scan_epoch, self.roots.clone()))
+        Some((self.scan_epoch, self.scan_roots()))
     }
 
     /// The files under the roots of scan `epoch`. Dropped when another scan
@@ -670,7 +712,7 @@ impl LibraryState {
     pub fn next_watched(&mut self) -> Option<ScanCandidate> {
         while let Some(path) = self.watch_files.pop_front() {
             self.watch_queued.remove(&path);
-            let Some(path) = contained_in_any(&self.roots, &path) else {
+            let Some(path) = contained_in_any(&self.scan_roots(), &path) else {
                 continue;
             };
             let Some((mtime_ms, size)) = file_stamp(&path) else {
@@ -757,6 +799,7 @@ impl LibraryState {
             version: FORMAT_VERSION,
             roots: self.roots.clone(),
             root: None,
+            files: self.files.clone(),
         };
         match serde_json::to_vec_pretty(&data) {
             Ok(bytes) => {
@@ -1692,6 +1735,10 @@ fn fnv1a(mut hash: u64, bytes: &[u8]) -> u64 {
 }
 
 fn collect_pdfs(root: &Path) -> Vec<PathBuf> {
+    // A single file the library keeps where it is.
+    if root.is_file() {
+        return contained_canonical_path(root, root).into_iter().collect();
+    }
     let mut directories = vec![root.to_path_buf()];
     let mut files = Vec::new();
     while let Some(directory) = directories.pop() {
@@ -2587,6 +2634,57 @@ mod tests {
         assert!(state.status().scanning);
         assert_eq!(state.status().total, 1);
         assert!(state.entries.is_empty());
+    }
+
+    #[test]
+    fn a_single_file_is_kept_where_it_is_without_its_folder() {
+        let app_data = tempfile::tempdir().expect("app data");
+        let root = tempfile::tempdir().expect("library root");
+        let talk = tempfile::tempdir().expect("talk folder");
+        let slides = talk.path().join("talk.pdf");
+        fs::write(&slides, b"%PDF-1.4 slides").unwrap();
+        fs::write(talk.path().join("figure.pdf"), b"%PDF-1.4 figure").unwrap();
+        fs::write(talk.path().join("talk.tex"), b"tex").unwrap();
+        fs::write(
+            app_data.path().join(ROOT_FILE),
+            serde_json::json!({ "version": FORMAT_VERSION, "roots": [root.path()] }).to_string(),
+        )
+        .unwrap();
+
+        let mut state = LibraryState::load(app_data.path().to_path_buf());
+        let file = state.add_file(&slides).expect("add");
+        assert_eq!(file, slides.canonicalize().unwrap());
+        // Its folder does not join: the figure beside it is not listed.
+        assert_eq!(state.roots().len(), 1);
+        assert_eq!(list_roots(&state.scan_roots()), std::slice::from_ref(&file));
+        assert_eq!(state.contains(&slides), Some(file.clone()));
+        assert!(state.contains(&talk.path().join("figure.pdf")).is_none());
+        assert!(!watch::is_ignored(&file, &state.scan_roots(), &[]));
+        assert!(state.add_file(&talk.path().join("talk.tex")).is_err());
+
+        // Kept across a restart, with its entry.
+        let (mtime_ms, size) = file_stamp(&file).unwrap();
+        state.upsert_entry(indexed_entry(&file, mtime_ms, size));
+        drop(state);
+        let state = LibraryState::load(app_data.path().to_path_buf());
+        assert_eq!(state.scan_roots().len(), 2);
+        assert!(state.entry_for_path(&file).is_some());
+
+        // Rebuilt in place: the safety net sees the new stamp, and the
+        // watcher's arming takes a file root as present.
+        fs::write(&slides, b"%PDF-1.4 slides, compiled again").unwrap();
+        assert!(watch::root_mounted(&file));
+        let known: HashMap<PathBuf, (u64, u64)> = [(file.clone(), (mtime_ms, size))].into();
+        let (changed, gone) = watch::rescan_diff(&state.scan_roots(), &[], &known);
+        assert_eq!(changed, std::slice::from_ref(&file));
+        assert!(gone.is_empty());
+
+        // A file already in a root is that root's.
+        let inside = root.path().join("paper.pdf");
+        fs::write(&inside, b"%PDF-1.4 paper").unwrap();
+        let mut state = state;
+        state.add_file(&inside).expect("inside");
+        assert_eq!(state.scan_roots().len(), 2);
     }
 
     #[test]
