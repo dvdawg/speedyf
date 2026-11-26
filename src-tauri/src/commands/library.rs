@@ -31,9 +31,9 @@ use crate::library::store::now_unix_secs;
 use crate::library::store::PaperStore;
 use crate::library::types::{
     CitationLinksDto, DuplicateGroupDto, GraphDto, ItemSuggestionDto, LibraryCountsDto,
-    LibraryDataInfoDto,
-    LookupBatchDto, LookupCandidateDto, LookupMode, LookupResultDto, MetaPatchDto, MissingWorkDto,
-    PaperDto, PaperFilterDto, PaperListDto, PapernessDto, ProjectDto, ProjectSuggestionDto,
+    LibraryDataInfoDto, LookupBatchDto, LookupCandidateDto, LookupMode, LookupResultDto,
+    MetaPatchDto, MissingWorkDto, PaperDto, PaperFilterDto, PaperListDto, PapernessDto, ProjectDto,
+    ProjectSuggestionDto,
 };
 use std::collections::HashMap;
 use std::future::Future;

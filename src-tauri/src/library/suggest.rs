@@ -322,13 +322,17 @@ impl PaperStore {
             cited_by: u32,
             shared: u32,
             linked: Vec<usize>,
+            cited: Vec<usize>,
         }
         let mut found: Vec<Found> = Vec::new();
         for (index, paper) in self.papers.iter().enumerate() {
             if members.contains(&index) || !paper.is_paper() {
                 continue;
             }
-            let same_work = paper.citation_ids().iter().any(|id| member_ids.contains(id))
+            let same_work = paper
+                .citation_ids()
+                .iter()
+                .any(|id| member_ids.contains(id))
                 || paper
                     .files
                     .iter()
@@ -375,6 +379,7 @@ impl PaperStore {
             if !ties(n_cites, n_cited_by, shared) {
                 continue;
             }
+            let cited = cites.clone();
             let mut linked: Vec<usize> = cites.into_iter().chain(cited_by).collect();
             if linked.is_empty() {
                 let mut most: Vec<(usize, u32)> = shared_with.into_iter().collect();
@@ -389,6 +394,7 @@ impl PaperStore {
                 cited_by: n_cited_by,
                 shared,
                 linked,
+                cited,
             });
         }
         let score = |f: &Found| strength(f.cites, f.cited_by, f.shared);
@@ -402,11 +408,12 @@ impl PaperStore {
             .iter()
             .filter_map(|f| {
                 let row = self.rows_in_list_order(vec![&self.papers[f.index]]).pop()?;
-                let linked = self
-                    .in_list_order(f.linked.iter().map(|&m| &self.papers[m]).collect())
-                    .into_iter()
-                    .map(|paper| paper.id.clone())
-                    .collect();
+                let ids = |list: &[usize]| -> Vec<String> {
+                    self.in_list_order(list.iter().map(|&m| &self.papers[m]).collect())
+                        .into_iter()
+                        .map(|paper| paper.id.clone())
+                        .collect()
+                };
                 Some(ItemSuggestionDto {
                     row,
                     score: score(f) as f32,
@@ -414,7 +421,8 @@ impl PaperStore {
                     cited_by: f.cited_by,
                     shared_refs: f.shared,
                     reason: item_reason(f.cites, f.cited_by, f.shared),
-                    linked,
+                    linked: ids(&f.linked),
+                    cited: ids(&f.cited),
                 })
             })
             .collect())
@@ -624,14 +632,19 @@ mod tests {
         assert!(!ids.contains(&other.as_str()));
         assert!(!ids.contains(&v.as_str()));
 
-        assert_eq!((got[0].cites, got[0].cited_by, got[0].shared_refs), (2, 0, 1));
+        assert_eq!(
+            (got[0].cites, got[0].cited_by, got[0].shared_refs),
+            (2, 0, 1)
+        );
         assert_eq!(got[0].reason, "cites 2 members, shares 1 reference");
         assert_eq!(got[0].linked, [m1.clone(), m2.clone()]);
+        assert_eq!(got[0].cited, [m1.clone(), m2.clone()]);
         assert!((got[0].score - 5.0).abs() < 1e-4);
         assert_eq!(got[1].reason, "shares 3 references");
-        assert_eq!(got[1].linked, [m2.clone()], "the member it shares with");
+        assert_eq!(got[1].linked, [m2.as_str()], "the member it shares with");
         assert_eq!(got[2].reason, "cited by 1 member");
-        assert_eq!(got[2].linked, [m1.clone()]);
+        assert_eq!(got[2].linked, [m1.as_str()]);
+        assert!(got[2].cited.is_empty(), "m1 cites it, not the other way");
 
         // Filed, it is no longer offered.
         store.set_membership(&x, &p, true).unwrap();
@@ -645,7 +658,9 @@ mod tests {
             .suggest_items(&empty, &entries, &refs, &network)
             .unwrap()
             .is_empty());
-        assert!(store.suggest_items("nope", &entries, &refs, &network).is_err());
+        assert!(store
+            .suggest_items("nope", &entries, &refs, &network)
+            .is_err());
     }
 
     #[test]

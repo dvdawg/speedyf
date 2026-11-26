@@ -595,6 +595,8 @@ pub struct ItemSuggestionDto {
     /// The members it ties to, in list order: those it cites or that cite
     /// it, else the few it shares the most references with.
     pub linked: Vec<String>,
+    /// Those of `linked` the item cites; the rest cite it or share with it.
+    pub cited: Vec<String>,
 }
 
 /// Another item the citation graph ties to one through the works both cite
