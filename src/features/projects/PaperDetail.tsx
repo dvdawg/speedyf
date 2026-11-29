@@ -102,6 +102,16 @@ function candidateMeta(candidate: LookupCandidate): string {
     .join(', ');
 }
 
+/** How far a value from this source can be trusted, for its chip: yours,
+ * a registry or the publisher's own metadata, read from the file, or a
+ * guess from the first page or the file name. */
+function sourceStrength(source: MetaSource): 'user' | 'strong' | 'weak' | undefined {
+  if (source === 'user') return 'user';
+  if (source === 'first-page' || source === 'filename') return 'weak';
+  if (source === 'identifier' || source === 'pdf-info' || source === 'citations') return undefined;
+  return 'strong';
+}
+
 function SourceTag(props: {
   source: MetaSource | null | undefined;
   /** citing papers that vouched, for a 'citations' value */
@@ -118,7 +128,11 @@ function SourceTag(props: {
         </Show>
       }
     >
-      {(source) => <span class="paper-field-source">{sourceText(source(), props.vouched)}</span>}
+      {(source) => (
+        <span class="paper-field-source" data-strength={sourceStrength(source())}>
+          {sourceText(source(), props.vouched)}
+        </span>
+      )}
     </Show>
   );
 }

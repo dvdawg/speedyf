@@ -44,12 +44,12 @@ describe('layout rules', () => {
   });
 
   it('keeps the list head row at one control height', () => {
-    expect(rule('.paper-search')['height']).toBe('var(--control-h)');
+    expect(rule('.paper-search')['height']).toBe('var(--control-md)');
   });
 
   it('sizes the View popover controls to their content', () => {
     expect(rule('.graph-view-menu')['justify-items']).toBe('start');
     // The threshold stepper matches the segmented control's outer height.
-    expect(rule('.graph-stepper')['height']).toBe('var(--control-h)');
+    expect(rule('.graph-stepper')['height']).toBe('var(--control-md)');
   });
 });

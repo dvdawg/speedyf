@@ -1,6 +1,6 @@
 /** The colour of each kind of comment, from the app's own tokens (their
  * light-theme values, since an exported page is white paper): comments
- * --accent, questions --warn, typos --text-dim. On screen the marks use
+ * --accent, questions --warn, typos --ink-muted. On screen the marks use
  * the tokens themselves (global.css, `.mk-mark`). */
 import type { CommentKind } from './types';
 

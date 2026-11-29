@@ -181,16 +181,6 @@ function ExtensionRow(props: { ext: ExtensionRecord }) {
         <div class="ext-actions">
           <button
             type="button"
-            class="ext-action ext-toggle-btn"
-            classList={{ 'is-on': ext().enabled }}
-            aria-pressed={ext().enabled}
-            title={ext().enabled ? 'Disable this extension' : 'Enable this extension'}
-            onClick={() => void setExtensionEnabled(ext().id, !ext().enabled)}
-          >
-            {ext().enabled ? 'Enabled' : 'Disabled'}
-          </button>
-          <button
-            type="button"
             class="ext-action"
             title="Restart with the current files"
             onClick={() => void reloadExtension(ext().id)}
@@ -221,6 +211,15 @@ function ExtensionRow(props: { ext: ExtensionRecord }) {
               </button>
             </Show>
           </Show>
+          <input
+            type="checkbox"
+            role="switch"
+            class="ext-switch"
+            checked={ext().enabled}
+            aria-label={`Enable ${ext().name}`}
+            title={ext().enabled ? 'Disable this extension' : 'Enable this extension'}
+            onChange={(e) => void setExtensionEnabled(ext().id, e.currentTarget.checked)}
+          />
         </div>
       </div>
 
