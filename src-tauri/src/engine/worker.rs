@@ -64,6 +64,9 @@ struct DocState {
     /// Printed-form blanks found per page (`blanks::detect`), by page in the
     /// file: found once, the first time the Fill tool looks at a page.
     blanks: HashMap<u32, Vec<BlankDto>>,
+    /// Bubbles drawn as paths rather than glyphs (`bubbles::drawn`), by page
+    /// in the file: found once, the first time the bubble tool looks.
+    drawn_bubbles: HashMap<u32, Vec<BubbleDto>>,
     /// Pages rendered for layout analysis (`vision`), a few at a time.
     rasters: HashMap<u32, std::sync::Arc<vision::PageRaster>>,
 }
@@ -367,6 +370,7 @@ fn fail_work(work: Work, err: impl Fn() -> AppError) {
         Work::LibraryPreview { respond, .. } => respond(Err(err())),
         Work::ClassifyDocument { respond, .. } => respond(Err(err())),
         Work::LibraryScanFile { respond, .. } => respond(Err(err())),
+        Work::LibraryScanEntry { respond, .. } => respond(Err(err())),
         Work::MatchRects { respond, .. } => respond(Err(err())),
         Work::Save { respond, .. } => respond(Err(err())),
         Work::UnlockPermissions { respond, .. } => respond(Err(err())),
@@ -491,6 +495,11 @@ fn handle_work(state: &mut WorkerState, shared: &EngineShared, meta: JobMeta, wo
         Work::LibraryScanFile { path, respond } => {
             respond(do_library_scan_file(state, shared, &path))
         }
+        Work::LibraryScanEntry {
+            path,
+            app_data_dir,
+            respond,
+        } => respond(do_library_scan_entry(state, &path, &app_data_dir)),
         Work::StartIndexing { doc } => state.request_indexing(doc, shared),
         Work::IndexNext { doc, chain } => do_index_next(state, shared, meta, doc, chain),
         Work::LibraryScanNext => do_library_scan_next(state, shared),
@@ -650,6 +659,7 @@ fn do_open(
             ocr_cache: None,
             equation_blocks: HashMap::new(),
             blanks: HashMap::new(),
+            drawn_bubbles: HashMap::new(),
             rasters: HashMap::new(),
         },
     );
@@ -891,10 +901,21 @@ fn do_page_bubbles(
     src: u32,
 ) -> AppResult<PageBubblesDto> {
     let layout = ensure_text_layout(state, shared, doc, src)?;
-    Ok(PageBubblesDto {
-        src,
-        bubbles: layout.bubbles.as_ref().clone(),
-    })
+    let mut bubbles = layout.bubbles.as_ref().clone();
+    // Figures draw their bubbles as paths, which the text layer never sees.
+    let drawn = match state.doc(doc)?.drawn_bubbles.get(&src) {
+        Some(cached) => cached.clone(),
+        None => {
+            let [w, h] = state.display_size(doc, src)?;
+            let page = state.page_handle(doc, src)?;
+            let input = blanks::collect(state.bindings, page, w, h);
+            let found = bubbles::drawn(&input, layout.char_count);
+            state.doc(doc)?.drawn_bubbles.insert(src, found.clone());
+            found
+        }
+    };
+    bubbles.extend(drawn);
+    Ok(PageBubblesDto { src, bubbles })
 }
 
 /// Every printed-form blank on one page, for the Fill tool.
@@ -2346,6 +2367,25 @@ fn do_library_scan_file(
     Ok(paper)
 }
 
+/// Scan one file and return the entry alone, as the inbox scan reads it:
+/// no OCR, and nothing put in the index or the paper records.
+fn do_library_scan_entry(
+    state: &mut WorkerState,
+    path: &Path,
+    app_data_dir: &Path,
+) -> AppResult<LibraryEntry> {
+    let (mtime_ms, size) = library::file_stamp(path)
+        .ok_or_else(|| AppError::Io(format!("cannot read {}", path.display())))?;
+    let candidate = library::ScanCandidate {
+        path: path.to_path_buf(),
+        mtime_ms,
+        size,
+        epoch: 0,
+        unchanged: false,
+    };
+    Ok(scan_library_candidate(state, &candidate, app_data_dir, false).0)
+}
+
 fn open_library_document(
     state: &mut WorkerState,
     shared: &EngineShared,
@@ -2409,6 +2449,7 @@ fn open_library_document(
             ocr_cache: None,
             equation_blocks: HashMap::new(),
             blanks: HashMap::new(),
+            drawn_bubbles: HashMap::new(),
             rasters: HashMap::new(),
         },
     );
@@ -2823,6 +2864,7 @@ fn do_save(
                                 ocr_cache: None,
                                 equation_blocks: HashMap::new(),
                                 blanks: HashMap::new(),
+                                drawn_bubbles: HashMap::new(),
                                 rasters: HashMap::new(),
                             },
                         );

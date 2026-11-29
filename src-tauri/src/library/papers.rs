@@ -19,8 +19,8 @@ use super::references::{DocRefs, StoredRef, TitleIndex};
 use super::store::{format_rfc3339, now_rfc3339, parse_rfc3339, PaperStore};
 use super::types::{
     Author, CitationLinksDto, GraphDto, GraphEdgeDto, LibraryCountsDto, LookupCandidateDto,
-    MetaField, MetaPatchDto, MetaSource, PaperDto, PaperFile, PaperFilterDto, PaperListDto,
-    PaperMeta, PaperRowDto, PapernessVerdict,
+    MetaField, MetaPatchDto, MetaSource, PaperDto, PaperFile, PaperFilterDto, PaperKind,
+    PaperListDto, PaperMeta, PaperRowDto, PapernessVerdict,
 };
 use super::{bibtex, citekey, identifiers, mainfile, titlematch};
 use super::{normalize_isbn, plausible_info_title, LibraryEntry};
@@ -264,6 +264,50 @@ pub fn offer<T: PartialEq>(field: &mut Option<MetaField<T>>, value: T, source: M
     true
 }
 
+/// An identifier and where it was read.
+type SourcedId = (String, MetaSource);
+
+/// The DOI and arXiv id a scanned file stands for, each with where the scan
+/// read it, and whether the DOI is only the XMP packet's say.
+fn entry_identifiers(entry: &LibraryEntry) -> (Option<SourcedId>, bool, Option<SourcedId>) {
+    let page_doi = entry
+        .doi
+        .as_deref()
+        .and_then(normalize_doi)
+        .map(|doi| (doi, entry.doi_source.unwrap_or(MetaSource::FirstPage)));
+    let xmp_doi = entry
+        .xmp
+        .as_ref()
+        .and_then(|xmp| {
+            xmp.doi.clone().or_else(|| {
+                xmp.pii
+                    .as_deref()
+                    .filter(|pii| identifiers::pii_has_valid_issn(pii))
+                    .map(identifiers::doi_from_pii)
+            })
+        })
+        .as_deref()
+        .and_then(normalize_doi)
+        .map(|doi| (doi, MetaSource::Xmp));
+    let xmp_only = page_doi.is_none() && xmp_doi.is_some();
+    let doi = page_doi.or(xmp_doi);
+    let arxiv = entry
+        .arxiv
+        .as_deref()
+        .and_then(normalize_arxiv)
+        .map(|arxiv| (arxiv, entry.arxiv_source.unwrap_or(MetaSource::FirstPage)));
+    (doi, xmp_only, arxiv)
+}
+
+/// The record a file the library has never seen would get from its scan
+/// alone, before any lookup: what `reconcile_file` makes of a new file.
+pub fn scanned_record(entry: &LibraryEntry) -> PaperRecord {
+    let (doi, _, arxiv) = entry_identifiers(entry);
+    let mut paper = PaperRecord::new();
+    paper.offer_entry(entry, doi, arxiv);
+    paper
+}
+
 /// Whether an identifier with this source is the scan's to re-derive:
 /// read off the file - the page, the file name, a PII, the XMP packet -
 /// or of unknown origin, a record from before sources were kept, which is
@@ -417,18 +461,70 @@ fn is_initials(piece: &str) -> bool {
     })
 }
 
+/// Whether a metadata title is a damaged copy of the printed one: cut off
+/// partway (an Info field's length limit, a packet written from the first
+/// line), which any reading of the page that runs on from it shows; or
+/// with its formula replaced by a placeholder, which only a page title the
+/// layout was sure of may stand in for. Compared folded, letters and digits
+/// only.
+fn title_superseded_by(title: &str, printed: &str, printed_sure: bool) -> bool {
+    if title.contains("[formula omitted]") {
+        return printed_sure;
+    }
+    let key =
+        |text: &str| -> String { fold(text).chars().filter(|c| c.is_alphanumeric()).collect() };
+    let (title, printed) = (key(title), key(printed));
+    // Long enough that a short running title is not mistaken for a cut one.
+    title.chars().count() >= 20 && printed.len() > title.len() && printed.starts_with(&title)
+}
+
+/// "D.L.", "F.-J.": initials with their dots, which no family name has.
+fn is_dotted_initials(word: &str) -> bool {
+    let letters = word.chars().filter(|c| c.is_alphabetic()).count();
+    word.contains('.')
+        && (1..=4).contains(&letters)
+        && word
+            .chars()
+            .all(|c| c.is_uppercase() || c == '.' || c == '-')
+}
+
 /// "Given Family" -> family is the last word. Good for the two forms Info
 /// strings actually use; "van der Waals" becomes family "Waals", which the
 /// cite key would have reduced to anyway.
 fn author_from_name(name: &str) -> Option<Author> {
     let words: Vec<&str> = name.split_whitespace().collect();
-    let (family, given) = words.split_last()?;
-    if !family.chars().any(char::is_alphabetic) {
+    // "Duke D.L.": family first, initials after, as some publishers'
+    // Author strings run.
+    if let [family @ .., initials] = words.as_slice() {
+        if !family.is_empty() && is_dotted_initials(initials) && !is_dotted_initials(family[0]) {
+            return Some(Author {
+                family: family.join(" "),
+                given: (*initials).to_owned(),
+            });
+        }
+    }
+    // "vogt2": a login, not a name.
+    if name.chars().any(|c| c.is_ascii_digit()) {
         return None;
     }
+    let (last, _) = words.split_last()?;
+    if !last.chars().any(char::is_alphabetic) {
+        return None;
+    }
+    // "L. Le Meur", "S.C. van der Marck": the particles before the last
+    // word are the family's, so long as a given name is left before them.
+    // A capital single letter is an initial ("Ming Y Li"), not "y".
+    let particle = |word: &str| {
+        (word.chars().count() > 1 || word.chars().all(char::is_lowercase))
+            && super::firstpage::is_particle(&word.to_lowercase())
+    };
+    let mut split = words.len() - 1;
+    while split > 1 && particle(words[split - 1]) {
+        split -= 1;
+    }
     Some(Author {
-        family: (*family).to_owned(),
-        given: given.join(" "),
+        family: words[split..].join(" "),
+        given: words[..split].join(" "),
     })
 }
 
@@ -627,8 +723,13 @@ impl PaperRecord {
         }
     }
 
-    /// What a BibTeX entry needs and this paper lacks. A venue is not asked
-    /// of an arXiv-only work: it goes out as `@misc` with an eprint.
+    /// What a BibTeX entry needs and this paper lacks, by the type it will
+    /// go out as (`bibtex::entry_type`): an article its journal and a
+    /// conference paper its proceedings (both `venue`), a book its
+    /// publisher, a thesis its school (kept as `publisher`), `@misc`
+    /// nothing more. A paper of no known kind is asked for a venue - it is
+    /// most likely an article whose journal is unknown - unless it is an
+    /// arXiv-only work, which goes out as `@misc` with an eprint.
     pub fn incomplete(&self) -> Vec<String> {
         let mut missing = Vec::new();
         if self.authors().is_empty() {
@@ -640,8 +741,19 @@ impl PaperRecord {
         if self.title().is_none() {
             missing.push("title".to_owned());
         }
-        if self.venue().is_none() && self.ids.arxiv.is_none() {
-            missing.push("venue".to_owned());
+        let has = |field: &Option<MetaField<String>>| {
+            field.as_ref().is_some_and(|f| !f.value.trim().is_empty())
+        };
+        let wants = match self.meta.kind.as_ref().map(|kind| kind.value) {
+            Some(PaperKind::Article | PaperKind::Inproceedings) => Some("venue"),
+            Some(PaperKind::Book | PaperKind::Thesis) => Some("publisher"),
+            Some(PaperKind::Misc) => None,
+            None => self.ids.arxiv.is_none().then_some("venue"),
+        };
+        match wants {
+            Some("venue") if !has(&self.meta.venue) => missing.push("venue".to_owned()),
+            Some("publisher") if !has(&self.meta.publisher) => missing.push("publisher".to_owned()),
+            _ => {}
         }
         missing
     }
@@ -806,11 +918,16 @@ impl PaperRecord {
         // What the file's own identifiers say about its year, before they
         // are moved into the record: the arXiv id's submission year, else
         // the year a DOI of a known family carries (a PII's included).
+        // A DOI's year is when the article was registered, often the year
+        // before its issue; a masthead's year of record beats it.
+        let page_year = entry.page_year;
+        let printed_of_record = page_year.is_some_and(|printed| printed.strong);
         let identifier_year = arxiv
             .as_ref()
             .and_then(|(id, _)| identifiers::year_from_arxiv(id))
             .or_else(|| {
                 doi.as_ref()
+                    .filter(|_| !printed_of_record)
                     .and_then(|(id, _)| identifiers::year_from_doi(id))
             });
         changed |= offer_identifier(
@@ -864,9 +981,18 @@ impl PaperRecord {
         // What the XMP packet offers, filtered the way the Info dictionary
         // is: a Title that is a file name is no title whoever wrote it.
         let xmp = entry.xmp.as_ref();
+        // The title the page prints, which a metadata title cut short or
+        // with its formula dropped gives way to: a page title that runs on
+        // from the metadata's is evidence enough, sure or not.
+        let page_read = non_empty(entry.title.as_deref());
+        let superseded = |title: &str| {
+            page_read.as_deref().is_some_and(|page| {
+                title_superseded_by(title, page, entry.first_page_title_confident)
+            })
+        };
         let xmp_title = xmp
             .and_then(|xmp| xmp.title.as_deref())
-            .filter(|title| plausible_info_title(title))
+            .filter(|title| plausible_info_title(title) && !superseded(title))
             .and_then(|title| non_empty(Some(title)));
         let xmp_authors = xmp
             .map(|xmp| parse_xmp_creators(&xmp.creators))
@@ -878,7 +1004,7 @@ impl PaperRecord {
         let xmp_pages = xmp.and_then(|xmp| xmp.pages());
         let xmp_publisher = xmp.and_then(|xmp| non_empty(xmp.publisher.as_deref()));
 
-        let info_title = non_empty(entry.info_title.as_deref());
+        let info_title = non_empty(entry.info_title.as_deref()).filter(|title| !superseded(title));
         let info_authors = entry
             .info_author
             .as_deref()
@@ -918,10 +1044,19 @@ impl PaperRecord {
             MetaSource::PdfInfo,
             info_authors.is_empty(),
         );
+        // CreationDate is when the file was made: a back issue's scan, a
+        // publisher's re-render. The year the page prints, when it prints
+        // one, is the paper's.
+        let info_year = entry.info_year.filter(|_| page_year.is_none());
         changed |= retract(
             &mut self.meta.year,
             MetaSource::PdfInfo,
-            entry.info_year.is_none(),
+            info_year.is_none(),
+        );
+        changed |= retract(
+            &mut self.meta.year,
+            MetaSource::FirstPage,
+            page_year.is_none(),
         );
         changed |= retract(
             &mut self.meta.year,
@@ -979,7 +1114,10 @@ impl PaperRecord {
         if !info_authors.is_empty() {
             changed |= offer(&mut self.meta.authors, info_authors, MetaSource::PdfInfo);
         }
-        if let Some(year) = entry.info_year {
+        if let Some(printed) = page_year {
+            changed |= offer(&mut self.meta.year, printed.year, MetaSource::FirstPage);
+        }
+        if let Some(year) = info_year {
             changed |= offer(&mut self.meta.year, year, MetaSource::PdfInfo);
         }
         if let Some(year) = identifier_year {
@@ -1211,32 +1349,8 @@ impl PaperStore {
         // Each identifier carries where the scan read it, for the record to
         // keep beside the value; an entry from before the scan recorded
         // sources is taken for the page's.
-        let page_doi = entry
-            .doi
-            .as_deref()
-            .and_then(normalize_doi)
-            .map(|doi| (doi, entry.doi_source.unwrap_or(MetaSource::FirstPage)));
-        let xmp_doi = entry
-            .xmp
-            .as_ref()
-            .and_then(|xmp| {
-                xmp.doi.clone().or_else(|| {
-                    xmp.pii
-                        .as_deref()
-                        .filter(|pii| identifiers::pii_has_valid_issn(pii))
-                        .map(identifiers::doi_from_pii)
-                })
-            })
-            .as_deref()
-            .and_then(normalize_doi)
-            .map(|doi| (doi, MetaSource::Xmp));
-        let xmp_only = page_doi.is_none() && xmp_doi.is_some();
-        let mut doi = page_doi.or(xmp_doi);
-        let arxiv = entry
-            .arxiv
-            .as_deref()
-            .and_then(normalize_arxiv)
-            .map(|arxiv| (arxiv, entry.arxiv_source.unwrap_or(MetaSource::FirstPage)));
+        let (doi, xmp_only, arxiv) = entry_identifiers(entry);
+        let mut doi = doi;
         let path = entry.path.to_string_lossy().into_owned();
         let file = PaperFile {
             name: entry
@@ -1351,10 +1465,14 @@ impl PaperStore {
             self.papers[index].set_cite_key(key);
             changed = true;
         }
+        let id = self.papers[index].id.clone();
+        if self.join_folder_projects(&id, &path) {
+            self.mark_dirty();
+            changed = true;
+        }
         if changed {
             self.papers[index].touch();
             self.mark_dirty();
-            let id = self.papers[index].id.clone();
             self.auto_merge_around(&id);
         }
         changed
@@ -1559,6 +1677,7 @@ impl PaperStore {
             added_at: paper.added_at.clone(),
             updated_at: paper.updated_at.clone(),
             incomplete: paper.incomplete(),
+            looked_up_at: paper.looked_up_at.clone(),
             is_paper: paper.is_paper(),
             paper_reason: paper.paper_reason(),
             paper_override: paper.paper_override,
@@ -1675,6 +1794,7 @@ impl PaperStore {
         paper: &PaperRecord,
         memberships: &HashMap<&str, Vec<String>>,
     ) -> PaperRowDto {
+        let incomplete = paper.incomplete();
         PaperRowDto {
             id: paper.id.clone(),
             title: paper.display_title(),
@@ -1693,7 +1813,8 @@ impl PaperStore {
                 .unwrap_or_default(),
             missing: paper.is_missing(),
             has_identifier: paper.has_identifier(),
-            incomplete_count: paper.incomplete().len() as u32,
+            incomplete_count: incomplete.len() as u32,
+            incomplete,
             is_paper: paper.is_paper(),
             candidate_count: paper.candidates.len().min(u32::MAX as usize) as u32,
             file_count: mainfile::distinct_present(&paper.files).min(u32::MAX as usize) as u32,
@@ -2191,8 +2312,19 @@ impl PaperStore {
 
     /// Which of a project's papers a project-wide lookup asks about, and
     /// how (`PaperRecord::batch_chain`), in list order.
-    pub fn plan_project_lookup(&self, project_id: &str, now: u64) -> AppResult<LookupPlan> {
-        Ok(plan_lookup(self.project_members(project_id)?, now))
+    /// With `incomplete_only`, just the members whose BibTeX entry has a
+    /// gap: what the project's incomplete filter shows.
+    pub fn plan_project_lookup(
+        &self,
+        project_id: &str,
+        now: u64,
+        incomplete_only: bool,
+    ) -> AppResult<LookupPlan> {
+        let mut members = self.project_members(project_id)?;
+        if incomplete_only {
+            members.retain(|paper| !paper.incomplete().is_empty());
+        }
+        Ok(plan_lookup(members, now))
     }
 
     /// The same over the whole library.
@@ -2650,6 +2782,127 @@ impl SortKey {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn author_names(authors: &[Author]) -> Vec<(&str, &str)> {
+        authors
+            .iter()
+            .map(|a| (a.given.as_str(), a.family.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn a_projects_folder_files_what_is_in_it_and_only_ever_adds() {
+        let mut store = new_store();
+        store.reconcile_file(&entry("/lit/FREYA_lit/a.pdf", Some("fa")));
+        store.reconcile_file(&entry("/lit/FREYA_lit2/b.pdf", Some("fb")));
+        store.reconcile_file(&entry("/lit/other/c.pdf", Some("fc")));
+        let project = store.create_project("FREYA").unwrap().id;
+        let id = |store: &PaperStore, path: &str| store.paper_for_path(Path::new(path)).unwrap().id;
+        let members = |store: &PaperStore| store.projects[0].paper_ids.clone();
+
+        // Linking files what is already there, and not a folder that only
+        // shares the name's start.
+        let joined = store
+            .set_project_folder(&project, Some("/lit/FREYA_lit".into()))
+            .unwrap();
+        assert_eq!(joined, 1);
+        assert_eq!(members(&store), [id(&store, "/lit/FREYA_lit/a.pdf")]);
+
+        // A file the scan finds there later joins, subfolders included.
+        store.reconcile_file(&entry("/lit/FREYA_lit/reviews/d.pdf", Some("fd")));
+        assert!(members(&store).contains(&id(&store, "/lit/FREYA_lit/reviews/d.pdf")));
+
+        // Unlinking stops new joins and takes nobody out.
+        store.set_project_folder(&project, None).unwrap();
+        store.reconcile_file(&entry("/lit/FREYA_lit/e.pdf", Some("fe")));
+        assert_eq!(members(&store).len(), 2);
+        assert_eq!(store.projects[0].folder, None);
+    }
+
+    #[test]
+    fn incomplete_follows_the_entry_type() {
+        let field = |value: &str| {
+            Some(MetaField {
+                value: value.to_owned(),
+                source: MetaSource::User,
+            })
+        };
+        let mut paper = PaperRecord::new();
+        paper.meta.title = field("A Thesis");
+        paper.meta.authors = Some(MetaField {
+            value: vec![Author {
+                family: "Moitra".into(),
+                given: "Ankur".into(),
+            }],
+            source: MetaSource::User,
+        });
+        paper.meta.year = Some(MetaField {
+            value: 2011,
+            source: MetaSource::User,
+        });
+        let kind = |paper: &mut PaperRecord, kind: PaperKind| {
+            paper.meta.kind = Some(MetaField {
+                value: kind,
+                source: MetaSource::User,
+            });
+        };
+        // No kind and no venue: most likely an article without its journal.
+        assert_eq!(paper.incomplete(), ["venue"]);
+        // A thesis wants its school, not a venue.
+        kind(&mut paper, PaperKind::Thesis);
+        assert_eq!(paper.incomplete(), ["publisher"]);
+        paper.meta.publisher = field("MIT");
+        assert!(paper.incomplete().is_empty());
+        kind(&mut paper, PaperKind::Article);
+        assert_eq!(paper.incomplete(), ["venue"]);
+        kind(&mut paper, PaperKind::Misc);
+        assert!(paper.incomplete().is_empty());
+    }
+
+    #[test]
+    fn info_and_xmp_names_keep_particles_and_read_inverted_initials() {
+        assert_eq!(
+            author_names(&parse_info_authors("Duke D.L.; Hambsch F.-J.; Tovesson F.")),
+            [("D.L.", "Duke"), ("F.-J.", "Hambsch"), ("F.", "Tovesson")]
+        );
+        assert_eq!(
+            author_names(&parse_xmp_creators(&[
+                "S.C. van der Marck".into(),
+                "L. Le Meur".into(),
+                "Ming Y Li".into(),
+            ])),
+            [
+                ("S.C.", "van der Marck"),
+                ("L.", "Le Meur"),
+                ("Ming Y", "Li")
+            ]
+        );
+        // A login where the name should be.
+        assert!(parse_xmp_creators(&["vogt2".into()]).is_empty());
+    }
+
+    #[test]
+    fn a_metadata_title_cut_short_gives_way_to_the_printed_one() {
+        let printed = "Transporting Baguettes With Minimal Action: The Geometry of Optimal Nonequilibrium Processes";
+        assert!(title_superseded_by(
+            "Transporting Baguettes With Minimal Action: The Geometry of Optimal",
+            printed,
+            false
+        ));
+        assert!(!title_superseded_by(printed, printed, true));
+        // A short running title is not taken for a cut one.
+        assert!(!title_superseded_by("Transporting", printed, true));
+        assert!(title_superseded_by(
+            "Modeling of ([formula omitted], n) sources",
+            "Modeling of (α, n) sources",
+            true
+        ));
+        assert!(!title_superseded_by(
+            "Modeling of ([formula omitted], n) sources",
+            "Contents lists available",
+            false
+        ));
+    }
     use crate::library::types::PaperKind;
 
     fn entry(path: &str, fingerprint: Option<&str>) -> LibraryEntry {
@@ -2665,6 +2918,7 @@ mod tests {
             info_title: None,
             info_author: None,
             info_year: None,
+            page_year: None,
             cites: None,
             paper_verdict: None,
             paper_reason: None,
@@ -3594,7 +3848,7 @@ mod tests {
         }
 
         let now = crate::library::store::parse_rfc3339(&now_rfc3339()).unwrap();
-        let plan = store.plan_project_lookup(&project, now).unwrap();
+        let plan = store.plan_project_lookup(&project, now, false).unwrap();
         assert_eq!(plan.skipped, 1);
         let mut planned: Vec<(ChainKind, &str)> = plan
             .targets
@@ -3609,13 +3863,24 @@ mod tests {
         ];
         expected.sort_by_key(|(_, id)| id.to_string());
         assert_eq!(planned, expected);
-        assert!(store.plan_project_lookup("nope", now).is_err());
+        assert!(store.plan_project_lookup("nope", now, false).is_err());
         // The whole library: the same, with nobody left out.
         assert_eq!(store.plan_library_lookup(now).targets.len(), 3);
         assert_eq!(store.plan_library_lookup(now).skipped, 1);
         // A month on, the finished one is asked again.
         let later = now + LOOKUP_FRESH.as_secs();
         assert_eq!(store.plan_library_lookup(later).skipped, 0);
+        // Asked for the incomplete only, the complete one stays out even then.
+        let incomplete = store.plan_project_lookup(&project, later, true).unwrap();
+        assert!(!incomplete.targets.is_empty());
+        for (_, target) in &incomplete.targets {
+            let paper = store
+                .papers
+                .iter()
+                .find(|p| p.id == target.paper_id)
+                .unwrap();
+            assert!(target.paper_id != done_id && !paper.incomplete().is_empty());
+        }
 
         // What a target carries: the title, or the file's stem, and what
         // the paper already has.

@@ -251,11 +251,15 @@ export interface EngineApi {
   /** The project's .bib and each item's main PDF, as one .zip at `path`. */
   libraryExportBundle(projectId: string, path: string): Promise<BundleReport>;
   librarySetProjectBib(projectId: string, path: string | null): Promise<void>;
+  /** Links the project to a folder, or unlinks it; answers how many items
+   * joined now. */
+  librarySetProjectFolder(projectId: string, folder: string | null): Promise<number>;
   libraryLookup(paperId: string, mode: LookupMode): Promise<LookupResult>;
   libraryApplyCandidate(paperId: string, candidate: LookupCandidate): Promise<Paper>;
   /** Looks up every paper in the project that has an identifier, by
    * identifier only, applying each result. Sequential and cache-first. */
-  libraryLookupProject(projectId: string): Promise<LookupBatch>;
+  /** With `incompleteOnly`, just the items whose BibTeX entry has a gap. */
+  libraryLookupProject(projectId: string, incompleteOnly?: boolean): Promise<LookupBatch>;
   /** Tells the engine whether online lookup is allowed and whom to identify
    * as. Called at startup and whenever the setting changes, like low memory. */
   librarySetLookup(enabled: boolean, contact: string, s2Key: string): Promise<void>;
@@ -425,10 +429,13 @@ export const engine: EngineApi = {
   libraryExportBib: (projectId, path) => invoke('library_export_bib', { projectId, path }),
   libraryExportBundle: (projectId, path) => invoke('library_export_bundle', { projectId, path }),
   librarySetProjectBib: (projectId, path) => invoke('library_set_project_bib', { projectId, path }),
+  librarySetProjectFolder: (projectId, folder) =>
+    invoke('library_set_project_folder', { projectId, folder }),
   libraryLookup: (paperId, mode) => invoke('library_lookup', { paperId, mode }),
   libraryApplyCandidate: (paperId, candidate) =>
     invoke('library_apply_candidate', { paperId, candidate }),
-  libraryLookupProject: (projectId) => invoke('library_lookup_project', { projectId }),
+  libraryLookupProject: (projectId, incompleteOnly = false) =>
+    invoke('library_lookup_project', { projectId, incompleteOnly }),
   librarySetLookup: (enabled, contact, s2Key) =>
     invoke('library_set_lookup', { enabled, contact, s2Key }),
   libraryLookupAll: () => invoke('library_lookup_all'),
