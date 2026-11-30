@@ -5,9 +5,9 @@
  * a page breaks where it will print. CSS px == pt.
  *
  * Everything hangs off .mk-sheet so nothing leaks anywhere else. Colours
- * are the app's tokens at their light values (white paper): --text
- * #1c2127, --text-dim #5c6570, --border #d5d9df, --bg-inset #eceef1, --bg
- * #f6f7f9; the kinds use --danger, --accent, --warn and --text-dim. Blocks
+ * are the app's tokens at their light values (white paper): --ink
+ * #1c2127, --ink-muted #5c6570, --line #d5d9df, --surface-sunken #eceef1, --surface
+ * #f6f7f9; the kinds use --danger, --accent, --warn and --ink-muted. Blocks
  * are spaced with padding, never margin, so measured heights add up. */
 
 /* The print page itself: one sheet at a time at its top-left corner. */

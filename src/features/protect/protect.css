@@ -21,7 +21,7 @@
 .protect-strength {
   display: block;
   font-size: var(--fs-sm);
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .protect-strength[data-strength='weak'] {
@@ -38,7 +38,7 @@
   padding: 0;
   margin-bottom: 8px;
   font-size: var(--fs-sm);
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .protect-perms .modal-check {
@@ -52,16 +52,16 @@
   gap: 8px;
   margin-bottom: 8px;
   font-size: var(--fs-md);
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .protect-print select {
   height: 26px;
   padding: 0 4px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   font: inherit;
 }
 
@@ -92,12 +92,12 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   cursor: default;
 }
 
 .sb-lock:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .sb-lock.is-pending {

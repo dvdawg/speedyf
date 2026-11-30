@@ -8,27 +8,27 @@
     Roboto,
     'Helvetica Neue',
     sans-serif;
-  --bg: #f6f7f9;
-  --bg-elev: #ffffff;
-  --bg-inset: #eceef1;
-  --viewer-bg: #e2e5e9;
-  --border: #d5d9df;
-  --text: #1c2127;
-  --text-dim: #5c6570;
+  --surface: #f6f7f9;
+  --surface-raised: #ffffff;
+  --surface-sunken: #eceef1;
+  --desk: #e2e5e9;
+  --line: #d5d9df;
+  --ink: #1c2127;
+  --ink-muted: #5c6570;
   --accent: #694fe3;
   --accent-soft: rgba(105, 79, 227, 0.12);
-  --accent-text: #ffffff;
+  --on-accent: #ffffff;
   --warn: #a15c00;
   --danger: #c62828;
-  --shadow: 0 1px 3px rgba(15, 20, 26, 0.14), 0 4px 14px rgba(15, 20, 26, 0.08);
+  --shadow-popover: 0 1px 3px rgba(15, 20, 26, 0.14), 0 4px 14px rgba(15, 20, 26, 0.08);
   /* A sheet on the desk: the popover shadow's colours, nearer and softer,
    * so a page never looks lifted the way a menu does. */
-  --page-shadow: 0 1px 2px rgba(15, 20, 26, 0.1), 0 2px 8px rgba(15, 20, 26, 0.05);
-  --focus-ring: 0 0 0 2px var(--bg-elev), 0 0 0 4px var(--accent);
+  --shadow-page: 0 1px 2px rgba(15, 20, 26, 0.1), 0 2px 8px rgba(15, 20, 26, 0.05);
+  --focus-ring: 0 0 0 2px var(--surface-raised), 0 0 0 4px var(--accent);
   /* Whatever the shell paints behind a rendered page: the sheet itself before
    * its raster arrives, the letterboxing around a thumbnail, a blank page.
    * Normally the paper the author intended; see [data-invert-pages='on']. */
-  --page-bg: #ffffff;
+  --page: #ffffff;
   /* search hits sit on the page, which is white in either theme */
   --hit: color-mix(in srgb, var(--accent) 22%, transparent);
   --hit-current: color-mix(in srgb, var(--accent) 42%, transparent);
@@ -39,35 +39,32 @@
    * where boxed content (the graph canvas) starts. Row lists sit at half of
    * it, so a row's text lands on the gutter and its hover fill in the half. */
   --col-gutter: 16px;
-  /* Height of a standard control: buttons, the segmented toggles (24px
-   * segments + 2px padding + 1px border) and fields that share their rows. */
-  --control-h: 30px;
   /* The tab strip's row. On macOS it is also the title bar, and the traffic
      lights are centred on it: keep trafficLightPosition.y in
      tauri.conf.json at 2 + half of this. */
-  --tabstrip-h: 38px;
+  --bar-tabs: 38px;
   /* Where a sheet hangs from; see .sheet-backdrop. */
   --sheet-top: 0px;
   /* Room the macOS traffic lights take at the start of that row. */
   --traffic-light-inset: 84px;
   /* Screen heads (Home panels, Projects): 30px of content between these
-   * paddings, so a 20px title, a count and a --control-h control share it. */
+   * paddings, so a 20px title, a count and a --control-md control share it. */
   --screen-head-pad: 22px 28px 10px;
   /* Motion: short and quiet, colour and opacity rather than movement. Every
    * use sits under prefers-reduced-motion: no-preference (see the polish
    * block below). */
   --ease-quick: 120ms ease-out;
   /* The sheen across a placeholder, as the notepad's skeleton draws it. */
-  --skeleton-sheen: color-mix(in srgb, var(--text) 6%, transparent);
+  --skeleton-sheen: color-mix(in srgb, var(--ink) 6%, transparent);
   /* Scrollbar thumbs in the columns: between a rule and dim text. */
-  --scrollbar-thumb: color-mix(in srgb, var(--border) 60%, var(--text-dim));
-  --scrollbar-thumb-hover: color-mix(in srgb, var(--border) 25%, var(--text-dim));
+  --scrollbar-thumb: color-mix(in srgb, var(--line) 60%, var(--ink-muted));
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--line) 25%, var(--ink-muted));
   /* One hover and selection for every list-like row. The hover is a wash of
    * the text colour rather than an opaque fill, so it reads on whatever
    * surface the row sits on, in either theme. */
-  --row-hover: color-mix(in srgb, var(--text) 6%, transparent);
+  --row-hover: color-mix(in srgb, var(--ink) 6%, transparent);
   --row-selected: var(--accent-soft);
-  --row-selected-text: var(--text);
+  --row-selected-text: var(--ink);
   --row-radius: var(--radius-m);
   /* Type scale: the five sizes macOS itself uses for interface text. Every
      font-size outside this block is one of these, or an em of its context
@@ -91,21 +88,21 @@
 }
 
 :root[data-theme='dark'] {
-  --bg: #17191c;
-  --bg-elev: #212429;
-  --bg-inset: #1b1e22;
-  /* A shade under --bg: the desk the pages sit on. */
-  --viewer-bg: #0c0d0f;
-  --border: #33383f;
-  --text: #e8eaed;
-  --text-dim: #9aa3ad;
+  --surface: #17191c;
+  --surface-raised: #212429;
+  --surface-sunken: #1b1e22;
+  /* A shade under --surface: the desk the pages sit on. */
+  --desk: #0c0d0f;
+  --line: #33383f;
+  --ink: #e8eaed;
+  --ink-muted: #9aa3ad;
   --accent: #8f7cff;
   --accent-soft: rgba(143, 124, 255, 0.16);
-  --accent-text: #10131a;
+  --on-accent: #10131a;
   --warn: #e0a24a;
   --danger: #ef6f6c;
-  --shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 4px 16px rgba(0, 0, 0, 0.35);
-  --page-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 10px rgba(0, 0, 0, 0.25);
+  --shadow-popover: 0 1px 3px rgba(0, 0, 0, 0.5), 0 4px 16px rgba(0, 0, 0, 0.35);
+  --shadow-page: 0 1px 2px rgba(0, 0, 0, 0.4), 0 2px 10px rgba(0, 0, 0, 0.25);
   --hit: color-mix(in srgb, var(--accent) 30%, transparent);
   --hit-current: color-mix(in srgb, var(--accent) 52%, transparent);
   --hit-current-edge: color-mix(in srgb, var(--accent) 90%, transparent);
@@ -119,7 +116,7 @@
 :root[data-invert-pages='on'] {
   /* Exactly where engine::invert maps pure white; a mismatch shows as a rim
    * of the wrong grey around every page. */
-  --page-bg: #1d1d1d;
+  --page: #1d1d1d;
   --hit: color-mix(in srgb, var(--accent) 38%, transparent);
   --hit-current: color-mix(in srgb, var(--accent) 62%, transparent);
   --hit-current-edge: color-mix(in srgb, var(--accent) 95%, transparent);
@@ -140,8 +137,8 @@ body,
 }
 
 body {
-  background: var(--bg);
-  color: var(--text);
+  background: var(--surface);
+  color: var(--ink);
   font-size: var(--fs-md);
   -webkit-font-smoothing: antialiased;
   -webkit-user-select: none;
@@ -279,14 +276,14 @@ svg {
   display: inline-block;
   height: 0.6em;
   border-radius: var(--radius-s);
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
   vertical-align: middle;
 }
 
 @media (prefers-reduced-motion: no-preference) {
   .skeleton-bar {
     background: linear-gradient(100deg, transparent 30%, var(--skeleton-sheen) 50%, transparent 70%)
-      var(--bg-inset);
+      var(--surface-sunken);
     background-size: 300% 100%;
     animation: shimmer 1.8s infinite linear;
   }
@@ -439,16 +436,16 @@ svg {
 
 /* The shell: the dark theme, warmer, its text and accent quieter. */
 :root[data-sleepy='on'] {
-  --bg: #1a1816;
-  --bg-elev: #23201d;
-  --bg-inset: #1d1b19;
-  --viewer-bg: #0e0d0c;
-  --border: #38332e;
-  --text: #d8d1c6;
-  --text-dim: #958c81;
+  --surface: #1a1816;
+  --surface-raised: #23201d;
+  --surface-sunken: #1d1b19;
+  --desk: #0e0d0c;
+  --line: #38332e;
+  --ink: #d8d1c6;
+  --ink-muted: #958c81;
   --accent: #a093d4;
   --accent-soft: rgba(160, 147, 212, 0.16);
-  --accent-text: #15131a;
+  --on-accent: #15131a;
   --warn: #cf9a55;
   --danger: #d97770;
 }
@@ -526,7 +523,7 @@ svg {
   position: absolute;
   inset: 0;
   display: flex;
-  background: var(--bg);
+  background: var(--surface);
   overflow: hidden;
 }
 
@@ -538,8 +535,8 @@ svg {
   /* Top as the panel head's, so the wordmark and the panel title share a
      baseline across the rail's edge. */
   padding: 22px 14px 20px;
-  background: var(--bg);
-  border-right: 1px solid var(--border);
+  background: var(--surface);
+  border-right: 1px solid var(--line);
 }
 
 .home-wordmark {
@@ -549,7 +546,7 @@ svg {
   font-size: var(--fs-xl);
   font-weight: 400;
   line-height: 30px;
-  color: var(--text);
+  color: var(--ink);
 }
 
 .home-rail-action {
@@ -572,15 +569,15 @@ svg {
   border: none;
   border-radius: var(--radius-m);
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   text-align: left;
   font: inherit;
   cursor: default;
 }
 
 .home-nav-item:hover {
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
 }
 
 .home-nav-item.is-active {
@@ -614,7 +611,7 @@ svg {
   gap: 16px;
   min-height: 62px;
   padding: var(--screen-head-pad);
-  background: var(--bg);
+  background: var(--surface);
 }
 
 .home-panel-head h2 {
@@ -622,7 +619,7 @@ svg {
   font-size: var(--fs-xl);
   font-weight: 400;
   line-height: 30px;
-  color: var(--text);
+  color: var(--ink);
   /* Fills the 30px line, so baseline is centre: a count may sit beside it. */
   align-self: baseline;
 }
@@ -638,7 +635,7 @@ svg {
 .home-panel-intro {
   margin: 0;
   max-width: 62ch;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .home-placeholder {
@@ -646,7 +643,7 @@ svg {
   max-width: 42ch;
   margin: 12vh 0;
   text-align: center;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .home-placeholder p {
@@ -657,14 +654,14 @@ svg {
   display: inline-flex;
   padding: 12px;
   margin-bottom: 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .home-placeholder p.home-placeholder-title {
   margin-bottom: 6px;
-  color: var(--text);
+  color: var(--ink);
   font-weight: 500;
 }
 
@@ -686,7 +683,7 @@ svg {
   border: none;
   border-radius: var(--row-radius);
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   text-align: left;
   font: inherit;
   cursor: default;
@@ -715,7 +712,7 @@ svg {
 .home-recent-date,
 .home-recent-size {
   flex: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-md);
   white-space: nowrap;
 }
@@ -729,7 +726,7 @@ svg {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -742,7 +739,7 @@ svg {
   width: 100%;
   max-width: 620px;
   padding-bottom: 16px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 
 /* A setting that belongs to the one above it, such as SleepyF's warmth,
@@ -764,12 +761,12 @@ svg {
 }
 
 .home-setting-title {
-  color: var(--text);
+  color: var(--ink);
   font-weight: 500;
 }
 
 .home-setting-desc {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -786,12 +783,12 @@ svg {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
 .home-library-empty {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
   font-style: italic;
 }
@@ -800,7 +797,7 @@ svg {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -812,12 +809,12 @@ svg {
   height: 6px;
   border: none;
   border-radius: var(--radius-s);
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
   overflow: hidden;
 }
 
 .home-library-progress::-webkit-progress-bar {
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
 }
 
 .home-library-progress::-webkit-progress-value {
@@ -840,8 +837,8 @@ svg {
 /* ---------- toolbar ---------- */
 .toolbar {
   padding: 6px 10px;
-  background: var(--bg-elev);
-  border-bottom: 1px solid var(--border);
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--line);
 }
 
 /* One row that never wraps: what does not fit folds into the overflow menu
@@ -888,10 +885,10 @@ svg {
   padding: 4px;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
-  background: var(--bg-elev);
-  box-shadow: var(--shadow);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
 }
 
 .tb-menu-group {
@@ -903,7 +900,7 @@ svg {
   height: 1px;
   flex: none;
   margin: 4px 6px;
-  background: var(--border);
+  background: var(--line);
 }
 
 .tb-menu-item {
@@ -916,7 +913,7 @@ svg {
   border: none;
   border-radius: var(--radius-m);
   background: none;
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
   font-size: var(--fs-md);
   text-align: left;
@@ -930,7 +927,7 @@ svg {
 }
 
 .tb-menu-item:disabled {
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .tb-menu-item:disabled .tb-menu-icon {
@@ -953,7 +950,7 @@ svg {
 
 .tb-menu-key {
   margin-left: 16px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 /* Fields and option strips sit in the menu as rows of their own. */
@@ -999,7 +996,7 @@ svg {
   align-items: center;
   gap: 2px;
   padding-right: 10px;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--line);
 }
 
 .tb-group:last-child,
@@ -1023,17 +1020,17 @@ svg {
   border: 1px solid transparent;
   border-radius: var(--radius-m);
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   cursor: default;
   font: inherit;
 }
 
 .icon-btn:hover:not(:disabled) {
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
 }
 
 .icon-btn:disabled {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   opacity: 0.45;
   cursor: default;
 }
@@ -1075,10 +1072,10 @@ textarea:focus-visible {
 /* As tall as the .icon-btn beside it. */
 .tb-input {
   height: 28px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   text-align: center;
   font: inherit;
 }
@@ -1100,7 +1097,7 @@ textarea:focus-visible {
 }
 
 .tb-total {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   padding: 0 4px;
   white-space: nowrap;
 }
@@ -1111,16 +1108,16 @@ textarea:focus-visible {
   gap: 6px;
   margin-left: 6px;
   padding: 2px 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
 }
 
 .tb-color {
   width: 26px;
   height: 22px;
   padding: 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-s);
   background: none;
 }
@@ -1131,7 +1128,7 @@ textarea:focus-visible {
 
 .text-tool-options {
   padding-top: 6px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 /* An option row is a toolbar row too (OverflowRow.tsx): one line, its
@@ -1148,7 +1145,7 @@ textarea:focus-visible {
 .text-tool-label,
 .text-tool-unit,
 .text-tool-hint {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
   white-space: nowrap;
 }
@@ -1168,16 +1165,16 @@ textarea:focus-visible {
   align-items: center;
   gap: 6px;
   box-sizing: content-box;
-  height: var(--tabstrip-h);
+  height: var(--bar-tabs);
   padding: 0 8px;
-  background: var(--bg-elev);
-  border-bottom: 1px solid var(--border);
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--line);
   min-width: 0;
 }
 
 /* macOS: the title bar is folded into this row (titleBarStyle Overlay in
    tauri.conf.json) and the traffic lights sit on its left end, at x 14 to
-   74 and centred 19px down - half of --tabstrip-h. Full screen hides them
+   74 and centred 19px down - half of --bar-tabs. Full screen hides them
    and the row takes its room back. Windows and Linux keep a native title
    bar above the row. */
 :root[data-platform='macos']:not([data-fullscreen]) .tab-strip {
@@ -1215,18 +1212,18 @@ textarea:focus-visible {
   padding: 0 4px 0 10px;
   border: 1px solid transparent;
   border-radius: var(--radius-m) var(--radius-m) 0 0;
-  background: var(--bg-inset);
-  color: var(--text-dim);
+  background: var(--surface-sunken);
+  color: var(--ink-muted);
   cursor: default;
 }
 
 .tab-pill:hover {
-  background: var(--bg);
+  background: var(--surface);
 }
 
 .tab-pill.is-active {
   background: var(--accent);
-  color: var(--accent-text);
+  color: var(--on-accent);
   border-color: var(--accent);
 }
 
@@ -1236,7 +1233,7 @@ textarea:focus-visible {
 }
 
 .tab-pill.is-active .tab-pill-close:hover {
-  background: color-mix(in srgb, var(--accent-text) 18%, transparent);
+  background: color-mix(in srgb, var(--on-accent) 18%, transparent);
 }
 
 .tab-pill {
@@ -1281,9 +1278,9 @@ html.is-dragging-tab * {
   width: max-content;
   padding: 8px 12px;
   border-radius: var(--radius-l);
-  background: var(--bg-elev);
-  color: var(--text);
-  box-shadow: var(--shadow);
+  background: var(--surface-raised);
+  color: var(--ink);
+  box-shadow: var(--shadow-popover);
   font-size: var(--fs-sm);
 }
 
@@ -1293,8 +1290,8 @@ html.is-dragging-tab * {
   z-index: 1000;
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--bg) 85%, transparent);
-  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  color: var(--ink);
 }
 
 .tab-pill.is-drop-target {
@@ -1334,10 +1331,10 @@ html.is-dragging-tab * {
   z-index: 60;
   width: 232px;
   padding: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
-  background: var(--bg-elev);
-  box-shadow: var(--shadow);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
   pointer-events: none;
 }
 
@@ -1347,8 +1344,8 @@ html.is-dragging-tab * {
   max-height: 300px;
   object-fit: contain;
   object-position: top center;
-  background: var(--page-bg);
-  border: 1px solid var(--border);
+  background: var(--page);
+  border: 1px solid var(--line);
   border-radius: var(--radius-s);
 }
 
@@ -1358,10 +1355,10 @@ html.is-dragging-tab * {
   justify-content: center;
   aspect-ratio: 8.5 / 11;
   max-height: 300px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-s);
-  background: var(--bg-inset);
-  color: var(--text-dim);
+  background: var(--surface-sunken);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -1378,13 +1375,13 @@ html.is-dragging-tab * {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text);
+  color: var(--ink);
   font-size: var(--fs-sm);
 }
 
 .tab-preview-pages {
   flex: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   white-space: nowrap;
 }
@@ -1397,8 +1394,8 @@ html.is-dragging-tab * {
   flex: none;
   display: flex;
   flex-direction: column;
-  background: var(--bg-elev);
-  border-right: 1px solid var(--border);
+  background: var(--surface-raised);
+  border-right: 1px solid var(--line);
   min-height: 0;
 }
 
@@ -1407,7 +1404,7 @@ html.is-dragging-tab * {
   align-items: center;
   gap: 2px;
   padding: 6px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
   /* One row, scrolling sideways when contributed panels overflow it.
      Wrapping left a lone extension button on a second row under six
      built-ins, which read as broken. The active button is scrolled into view
@@ -1450,10 +1447,10 @@ html.is-dragging-tab * {
 
 .thumb-btn {
   position: relative;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-s);
   padding: 0;
-  background: var(--page-bg);
+  background: var(--page);
   cursor: default;
   overflow: hidden;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
@@ -1474,7 +1471,7 @@ html.is-dragging-tab * {
 .thumb-blank {
   width: 100%;
   height: 100%;
-  background: var(--page-bg);
+  background: var(--page);
 }
 
 /* The slice of this page currently visible in the main viewer: a tinted
@@ -1531,7 +1528,7 @@ html.is-dragging-tab * {
   margin: -5px 0 0 -5px;
   border: 1.5px solid var(--accent);
   border-radius: 50%;
-  background: var(--bg-elev);
+  background: var(--surface-raised);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
 }
 
@@ -1548,7 +1545,7 @@ html.is-dragging-tab * {
 }
 
 .thumb-num {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -1564,7 +1561,7 @@ html.is-dragging-tab * {
 
 .sidebar-footer {
   padding: 8px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 /* ---------- context header ---------- */
@@ -1578,10 +1575,10 @@ html.is-dragging-tab * {
   gap: 12px;
   padding: 5px 12px;
   min-height: 26px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-elev);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-raised);
   font-size: var(--fs-sm);
-  color: var(--text-dim);
+  color: var(--ink-muted);
   white-space: nowrap;
   overflow: hidden;
 }
@@ -1616,14 +1613,14 @@ html.is-dragging-tab * {
 }
 
 .context-crumb:hover {
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
 }
 
 /* The deepest heading is where you actually are, so it reads as the label and
  * the ones above it as the path to it. */
 .context-crumb.is-deepest {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .context-sep {
@@ -1649,7 +1646,7 @@ html.is-dragging-tab * {
 .viewer {
   flex: 1;
   overflow: auto;
-  background: var(--viewer-bg);
+  background: var(--desk);
   position: relative;
 }
 
@@ -1659,8 +1656,8 @@ html.is-dragging-tab * {
 
 .page {
   position: absolute;
-  background: var(--page-bg);
-  box-shadow: var(--page-shadow);
+  background: var(--page);
+  box-shadow: var(--shadow-page);
   overflow: hidden;
 }
 
@@ -1681,7 +1678,7 @@ html.is-dragging-tab * {
 
 .page-loading {
   background: linear-gradient(100deg, transparent 30%, var(--page-shimmer) 50%, transparent 70%)
-    var(--page-bg);
+    var(--page);
   background-size: 300% 100%;
   animation: shimmer 1.4s infinite linear;
 }
@@ -1719,18 +1716,18 @@ html.is-dragging-tab * {
   bottom: 12px;
   max-width: min(320px, calc(100% - 24px));
   padding: 7px 9px;
-  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
   border-radius: var(--radius-m);
   color: var(--warn);
   background: color-mix(in srgb, var(--panel) 92%, transparent);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-popover);
   font-size: var(--fs-sm);
 }
 
 .page-blank {
   position: absolute;
   inset: 0;
-  background: var(--page-bg);
+  background: var(--page);
 }
 
 .page-space {
@@ -1895,10 +1892,10 @@ html.is-dragging-tab * {
   max-height: min(320px, calc(100vh - 16px));
   overflow: auto;
   padding: 4px;
-  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
   border-radius: var(--radius-l);
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--ink);
   box-shadow: 0 14px 38px rgba(0, 0, 0, 0.2);
 }
 
@@ -1915,8 +1912,8 @@ html.is-dragging-tab * {
   overflow: hidden;
   border: 0;
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   text-align: left;
   cursor: default;
 }
@@ -1929,7 +1926,7 @@ html.is-dragging-tab * {
 .citation-preview-action.is-internal {
   position: relative;
   padding: 8px 8px 24px;
-  background: var(--page-bg);
+  background: var(--page);
 }
 
 .citation-preview-viewport {
@@ -1940,7 +1937,7 @@ html.is-dragging-tab * {
   max-height: min(342px, calc(100vh - 58px));
   overflow: auto;
   overscroll-behavior: contain;
-  background: var(--page-bg);
+  background: var(--page);
 }
 
 .citation-preview-skeleton {
@@ -1949,10 +1946,10 @@ html.is-dragging-tab * {
   background: linear-gradient(
       100deg,
       transparent 30%,
-      color-mix(in srgb, var(--text) 8%, transparent) 50%,
+      color-mix(in srgb, var(--ink) 8%, transparent) 50%,
       transparent 70%
     )
-    var(--bg-inset);
+    var(--surface-sunken);
   background-size: 300% 100%;
   animation: shimmer 1.4s infinite linear;
 }
@@ -1978,7 +1975,7 @@ html.is-dragging-tab * {
   width: 100%;
   max-height: 232px;
   object-fit: contain;
-  background: var(--page-bg);
+  background: var(--page);
   opacity: 0;
 }
 
@@ -2016,13 +2013,13 @@ html.is-dragging-tab * {
    all (previewLayout's SEAM_HEIGHT). */
 .citation-preview-seam {
   height: 9px;
-  background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat;
+  background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat;
 }
 
 /* On inverted pages the card's paper is dark: its page number and note
    take the theme's dim text, not ink meant for white paper. */
 :root[data-invert-pages='on'] :is(.citation-preview-page-number, .citation-preview-note) {
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 /* The linked row of a multi-line display. */
@@ -2044,7 +2041,7 @@ html.is-dragging-tab * {
   gap: 8px;
   min-height: 38px;
   padding: 7px 9px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
   font-size: var(--fs-sm);
 }
 
@@ -2066,7 +2063,7 @@ html.is-dragging-tab * {
 }
 
 .citation-preview-caption span {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   white-space: nowrap;
 }
 
@@ -2075,8 +2072,8 @@ html.is-dragging-tab * {
   min-height: 180px;
   padding: 18px;
   overflow: auto;
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   font-size: var(--fs-md);
   line-height: 1.5;
   white-space: pre-wrap;
@@ -2095,15 +2092,15 @@ html.is-dragging-tab * {
 .citation-uri {
   max-width: 100%;
   overflow-wrap: anywhere;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .citation-library-action {
   padding: 6px 9px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--ink);
   cursor: default;
 }
 
@@ -2302,10 +2299,10 @@ html.is-dragging-tab * {
   position: absolute;
   z-index: 5;
   width: 200px;
-  background: var(--bg-elev);
-  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-popover);
   padding: 6px;
   pointer-events: auto;
 }
@@ -2313,10 +2310,10 @@ html.is-dragging-tab * {
 .note-popover textarea {
   width: 100%;
   height: 84px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-s);
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   font: inherit;
   resize: none;
 }
@@ -2343,8 +2340,8 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px dashed var(--border);
-  color: var(--text-dim);
+  border: 1px dashed var(--line);
+  color: var(--ink-muted);
   background: rgba(127, 127, 127, 0.08);
 }
 
@@ -2352,7 +2349,7 @@ html.is-dragging-tab * {
   position: absolute;
   width: 10px;
   height: 10px;
-  background: var(--bg-elev);
+  background: var(--surface-raised);
   border: 1.5px solid var(--accent);
   border-radius: 2px;
   pointer-events: auto;
@@ -2379,11 +2376,11 @@ html.is-dragging-tab * {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  border: 1px solid var(--border);
-  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  background: var(--surface-raised);
   color: var(--danger);
   cursor: default;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-popover);
 }
 
 /* ---------- panels ---------- */
@@ -2392,8 +2389,8 @@ html.is-dragging-tab * {
   width: 300px;
   display: flex;
   flex-direction: column;
-  background: var(--bg-elev);
-  border-left: 1px solid var(--border);
+  background: var(--surface-raised);
+  border-left: 1px solid var(--line);
   min-height: 0;
 }
 
@@ -2402,17 +2399,17 @@ html.is-dragging-tab * {
   align-items: center;
   gap: 4px;
   padding: 8px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 
 .search-input {
   flex: 1;
   min-width: 0;
   height: 28px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   padding: 0 8px;
   font: inherit;
 }
@@ -2422,7 +2419,7 @@ html.is-dragging-tab * {
   align-items: center;
   justify-content: space-between;
   padding: 6px 10px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .check {
@@ -2442,8 +2439,8 @@ html.is-dragging-tab * {
   margin: 6px 10px;
   padding: 8px;
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
-  color: var(--text-dim);
+  background: var(--surface-sunken);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -2455,7 +2452,7 @@ html.is-dragging-tab * {
    read from the PDF. Muted on purpose: it is a caveat, not a feature. */
 .outline-generated-note {
   margin: 2px 10px 6px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
@@ -2465,7 +2462,7 @@ html.is-dragging-tab * {
   padding: 6px 10px 6px 10px;
   border: none;
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   text-align: left;
   font: inherit;
   font-size: var(--fs-md);
@@ -2522,9 +2519,9 @@ html.is-dragging-tab * {
   gap: 8px;
   height: 38px;
   padding: 0 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
 }
 
 /* The wrapper is the control, so the wrapper carries the focus ring. The
@@ -2537,7 +2534,7 @@ html.is-dragging-tab * {
 
 .library-search-field svg {
   flex: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .library-search-field input {
@@ -2546,7 +2543,7 @@ html.is-dragging-tab * {
   height: 100%;
   border: none;
   background: none;
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
   font-size: var(--fs-md);
 }
@@ -2558,7 +2555,7 @@ html.is-dragging-tab * {
 }
 
 .library-search-field input:disabled {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   cursor: not-allowed;
 }
 
@@ -2570,15 +2567,15 @@ html.is-dragging-tab * {
   border: none;
   border-radius: 50%;
   background: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-lg);
   line-height: 1;
   cursor: default;
 }
 
 .library-search-clear:hover {
-  background: var(--border);
-  color: var(--text);
+  background: var(--line);
+  color: var(--ink);
 }
 
 /* Where to search: a quiet part of the field, not a second control beside
@@ -2589,10 +2586,10 @@ html.is-dragging-tab * {
   height: 24px;
   padding: 0 4px 0 8px;
   border: none;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--line);
   border-radius: 0;
   background: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-sm);
   text-overflow: ellipsis;
@@ -2600,7 +2597,7 @@ html.is-dragging-tab * {
 }
 
 .library-search-scope:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .library-search-scope:disabled {
@@ -2610,11 +2607,11 @@ html.is-dragging-tab * {
 .library-search-scope:focus-visible {
   outline: none;
   box-shadow: none;
-  color: var(--text);
+  color: var(--ink);
 }
 
-/* The shared `--focus-ring` spaces itself with `--bg-elev`, which is white —
-   a visible halo against this panel's `--bg`. A soft accent glow sits on the
+/* The shared `--focus-ring` spaces itself with `--surface-raised`, which is white —
+   a visible halo against this panel's `--surface`. A soft accent glow sits on the
    panel background in either theme. */
 .library-search-clear:focus-visible,
 .library-folder-remove:focus-visible {
@@ -2624,7 +2621,7 @@ html.is-dragging-tab * {
 
 .library-status {
   margin: 10px 0 0;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -2639,7 +2636,7 @@ html.is-dragging-tab * {
 .library-hint {
   margin: 0;
   max-width: 52ch;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-md);
 }
 
@@ -2651,7 +2648,7 @@ html.is-dragging-tab * {
 }
 
 .library-result {
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
   overflow: hidden;
 }
@@ -2664,8 +2661,8 @@ html.is-dragging-tab * {
   width: 100%;
   padding: 9px 11px;
   border: none;
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   text-align: left;
   font: inherit;
   font-size: var(--fs-md);
@@ -2674,7 +2671,7 @@ html.is-dragging-tab * {
 
 .library-result-head:hover {
   /* The wash over the head's own inset fill, not in place of it. */
-  background: linear-gradient(var(--row-hover), var(--row-hover)) var(--bg-inset);
+  background: linear-gradient(var(--row-hover), var(--row-hover)) var(--surface-sunken);
 }
 
 .library-result-title {
@@ -2698,13 +2695,13 @@ html.is-dragging-tab * {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
 .library-result-count {
   flex: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
@@ -2716,9 +2713,9 @@ html.is-dragging-tab * {
   width: 100%;
   padding: 7px 11px;
   border: none;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   text-align: left;
   font: inherit;
   font-size: var(--fs-sm);
@@ -2728,7 +2725,7 @@ html.is-dragging-tab * {
 
 .library-result-hit:hover {
   background: var(--row-hover);
-  color: var(--text);
+  color: var(--ink);
 }
 
 /* Fixed width so every snippet on the card starts at the same x — page
@@ -2764,15 +2761,15 @@ html.is-dragging-tab * {
 .library-result-more {
   margin: 0;
   padding: 6px 11px;
-  border-top: 1px solid var(--border);
-  color: var(--text-dim);
+  border-top: 1px solid var(--line);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
 .library-folders {
   flex: none;
   padding: 12px 0 20px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 .library-folders-head {
@@ -2780,7 +2777,7 @@ html.is-dragging-tab * {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -2805,9 +2802,9 @@ html.is-dragging-tab * {
   gap: 6px;
   max-width: 100%;
   padding: 3px 4px 3px 9px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
   font-size: var(--fs-sm);
 }
 
@@ -2829,15 +2826,15 @@ html.is-dragging-tab * {
   border: none;
   border-radius: 50%;
   background: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-md);
   line-height: 1;
   cursor: default;
 }
 
 .library-folder-remove:hover {
-  background: var(--border);
-  color: var(--text);
+  background: var(--line);
+  color: var(--ink);
 }
 
 .library-progress {
@@ -2865,7 +2862,7 @@ html.is-dragging-tab * {
   gap: 8px;
   /* On the rows' content edge (their 8px padding). */
   padding: 4px 8px 8px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -2878,7 +2875,7 @@ html.is-dragging-tab * {
   border: none;
   border-radius: var(--row-radius);
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   text-align: left;
   font: inherit;
   cursor: default;
@@ -2906,7 +2903,7 @@ html.is-dragging-tab * {
 }
 
 .note-meta {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
@@ -2922,7 +2919,7 @@ html.is-dragging-tab * {
 }
 
 .note-text {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
   font-style: italic;
   line-height: 1.4;
@@ -2953,8 +2950,8 @@ html.is-dragging-tab * {
   flex-direction: column;
   gap: 10px;
   padding: 20px;
-  background: var(--viewer-bg);
-  border-right: 1px solid var(--border);
+  background: var(--desk);
+  border-right: 1px solid var(--line);
 }
 
 .print-sheet {
@@ -2969,10 +2966,10 @@ html.is-dragging-tab * {
   max-width: 100%;
   max-height: 52vh;
   object-fit: contain;
-  /* Not --page-bg: the print preview shows what will come out of the printer,
+  /* Not --page: the print preview shows what will come out of the printer,
    * which is never the inverted raster. */
   background: white;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-popover);
   transition: opacity 120ms ease;
 }
 
@@ -2985,8 +2982,8 @@ html.is-dragging-tab * {
 .print-sheet-empty {
   width: min(320px, 100%);
   aspect-ratio: 8.5 / 11;
-  background: color-mix(in srgb, var(--bg-elev) 60%, transparent);
-  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-raised) 60%, transparent);
+  border: 1px solid var(--line);
 }
 
 .print-pager {
@@ -2994,7 +2991,7 @@ html.is-dragging-tab * {
   align-items: center;
   justify-content: center;
   gap: 14px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
   white-space: nowrap;
 }
@@ -3006,17 +3003,17 @@ html.is-dragging-tab * {
   width: 26px;
   height: 24px;
   padding: 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--ink);
   font-size: var(--fs-md);
   line-height: 1;
   cursor: default;
 }
 
 .print-pager button:hover:not(:disabled) {
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
 }
 
 .print-pager button:disabled {
@@ -3045,7 +3042,7 @@ html.is-dragging-tab * {
   flex-direction: column;
   gap: 5px;
   min-width: 0;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -3055,10 +3052,10 @@ html.is-dragging-tab * {
   width: 100%;
   height: 30px;
   padding: 0 7px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   font: inherit;
   font-size: var(--fs-md);
 }
@@ -3091,7 +3088,7 @@ html.is-dragging-tab * {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  color: var(--text);
+  color: var(--ink);
   font-size: var(--fs-md);
 }
 
@@ -3116,8 +3113,8 @@ html.is-dragging-tab * {
   gap: 8px;
   margin-top: 2px;
   padding-top: 12px;
-  border-top: 1px solid var(--border);
-  color: var(--text);
+  border-top: 1px solid var(--line);
+  color: var(--ink);
   font-size: var(--fs-md);
   cursor: default;
 }
@@ -3130,7 +3127,7 @@ html.is-dragging-tab * {
 .print-toggle small {
   display: block;
   margin-top: 2px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
@@ -3151,7 +3148,7 @@ html.is-dragging-tab * {
 
   .print-preview {
     border-right: none;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--line);
   }
 
   .print-sheet img {
@@ -3177,7 +3174,7 @@ html.is-dragging-tab * {
   border: 1px solid transparent;
   border-radius: var(--row-radius);
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   text-align: left;
   font: inherit;
   cursor: default;
@@ -3185,7 +3182,7 @@ html.is-dragging-tab * {
 
 .figure-row:hover {
   background: var(--row-hover);
-  border-color: var(--border);
+  border-color: var(--line);
 }
 
 /* The crop's aspect ratio is whatever the artwork is, so the box gives it a
@@ -3196,9 +3193,9 @@ html.is-dragging-tab * {
   max-height: 190px;
   object-fit: contain;
   object-position: top left;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-s);
-  background: var(--page-bg);
+  background: var(--page);
 }
 
 .figure-label {
@@ -3211,7 +3208,7 @@ html.is-dragging-tab * {
 }
 
 .figure-page {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   font-weight: 400;
   white-space: nowrap;
@@ -3224,13 +3221,13 @@ html.is-dragging-tab * {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
   line-height: 1.35;
 }
 
 .outline-row:disabled {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   cursor: default;
 }
 
@@ -3242,7 +3239,7 @@ html.is-dragging-tab * {
   margin-top: 6px;
   height: 4px;
   border-radius: var(--radius-s);
-  background: var(--border);
+  background: var(--line);
   overflow: hidden;
 }
 
@@ -3260,7 +3257,7 @@ html.is-dragging-tab * {
 
 .search-group-title {
   padding: 8px 6px 3px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-weight: 600;
   font-size: var(--fs-xs);
   text-transform: uppercase;
@@ -3273,7 +3270,7 @@ html.is-dragging-tab * {
   text-align: left;
   border: none;
   background: none;
-  color: var(--text);
+  color: var(--ink);
   padding: 6px 8px;
   border-radius: var(--row-radius);
   cursor: default;
@@ -3297,7 +3294,7 @@ html.is-dragging-tab * {
   display: block;
   margin-top: 2px;
   font-size: var(--fs-xs);
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .search-result-env {
@@ -3320,7 +3317,7 @@ html.is-dragging-tab * {
   align-items: center;
   justify-content: space-between;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 
 .panel-head h2 {
@@ -3343,13 +3340,13 @@ html.is-dragging-tab * {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
-  color: var(--text-dim);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
 .form-nav-count.is-owed {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .form-nav-toggle {
@@ -3365,7 +3362,7 @@ html.is-dragging-tab * {
 
 .form-page-head {
   margin: 8px 10px 2px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   font-weight: 600;
 }
@@ -3380,7 +3377,7 @@ html.is-dragging-tab * {
   border: 0;
   border-radius: var(--row-radius);
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
   font-size: var(--fs-sm);
   text-align: left;
@@ -3410,7 +3407,7 @@ html.is-dragging-tab * {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .form-nav-row.is-owed .form-nav-value {
@@ -3423,18 +3420,18 @@ html.is-dragging-tab * {
   justify-content: space-between;
   gap: 8px;
   padding: 8px 10px;
-  border-top: 1px solid var(--border);
-  color: var(--text-dim);
+  border-top: 1px solid var(--line);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
 .form-nav-reset {
   flex: none;
   padding: 3px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--ink);
   font: inherit;
   cursor: default;
 }
@@ -3457,8 +3454,8 @@ html.is-dragging-tab * {
 /* Scripts the form carries that were not run; the reason is the tooltip. */
 .form-nav-scripts {
   padding: 6px 10px;
-  border-top: 1px solid var(--border);
-  color: var(--text-dim);
+  border-top: 1px solid var(--line);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
   cursor: help;
 }
@@ -3470,8 +3467,8 @@ html.is-dragging-tab * {
   gap: 16px;
   height: 28px;
   padding: 0 10px;
-  background: var(--bg-elev);
-  border-top: 1px solid var(--border);
+  background: var(--surface-raised);
+  border-top: 1px solid var(--line);
   font-size: var(--fs-sm);
 }
 
@@ -3515,7 +3512,7 @@ html.is-dragging-tab * {
 }
 
 .sb-dim {
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .sb-warn {
@@ -3530,13 +3527,13 @@ html.is-dragging-tab * {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   cursor: default;
 }
 
 .sb-clear:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .sb-clear {
@@ -3550,13 +3547,13 @@ html.is-dragging-tab * {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   cursor: default;
 }
 
 .sb-sleepy:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 /* ---------- empty state / drop ---------- */
@@ -3570,13 +3567,13 @@ html.is-dragging-tab * {
 
 .empty-card {
   text-align: center;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   -webkit-user-select: none;
   user-select: none;
 }
 
 .empty-card h1 {
-  color: var(--text);
+  color: var(--ink);
   font-size: var(--fs-xl);
   margin: 0 0 6px;
 }
@@ -3585,7 +3582,7 @@ html.is-dragging-tab * {
    (accent, answers Return in a sheet); secondary is everything else;
    destructive names an action that throws something away - red text on the
    secondary face, as AppKit draws it, so it never reads as the default.
-   One height, --control-h, for all three. */
+   One height, --control-md, for all three. */
 .primary-btn,
 .secondary-btn,
 .destructive-btn {
@@ -3593,7 +3590,7 @@ html.is-dragging-tab * {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: var(--control-h);
+  height: var(--control-md);
   min-width: 72px;
   padding: 0 14px;
   border-radius: var(--radius-m);
@@ -3605,7 +3602,7 @@ html.is-dragging-tab * {
 
 .primary-btn {
   background: var(--accent);
-  color: var(--accent-text);
+  color: var(--on-accent);
   border: 1px solid transparent;
   font-weight: 500;
 }
@@ -3616,14 +3613,14 @@ html.is-dragging-tab * {
 
 .secondary-btn,
 .destructive-btn {
-  background: var(--bg-inset);
-  color: var(--text);
-  border: 1px solid var(--border);
+  background: var(--surface-sunken);
+  color: var(--ink);
+  border: 1px solid var(--line);
 }
 
 .secondary-btn:hover:not(:disabled),
 .destructive-btn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--bg-inset) 85%, var(--text));
+  background: color-mix(in srgb, var(--surface-sunken) 85%, var(--ink));
 }
 
 .destructive-btn {
@@ -3660,7 +3657,7 @@ html.is-dragging-tab * {
   padding: 18px 30px;
   border: 2px dashed var(--accent);
   border-radius: var(--radius-l);
-  background: var(--bg-elev);
+  background: var(--surface-raised);
   color: var(--accent);
   font-size: var(--fs-lg);
   font-weight: 600;
@@ -3679,10 +3676,10 @@ html.is-dragging-tab * {
 
 .modal {
   width: min(420px, calc(100vw - 40px));
-  background: var(--bg-elev);
-  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-popover);
   padding: 18px;
 }
 
@@ -3693,7 +3690,7 @@ html.is-dragging-tab * {
 
 .modal p {
   margin: 0 0 14px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   -webkit-user-select: text;
   user-select: text;
 }
@@ -3701,10 +3698,10 @@ html.is-dragging-tab * {
 .modal input[type='password'] {
   width: 100%;
   height: 30px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   padding: 0 8px;
   font: inherit;
   margin-bottom: 14px;
@@ -3731,7 +3728,7 @@ html.is-dragging-tab * {
 }
 
 :root[data-platform='macos']:not([data-fullscreen]) {
-  --sheet-top: calc(var(--tabstrip-h) + 1px);
+  --sheet-top: calc(var(--bar-tabs) + 1px);
 }
 
 .sheet {
@@ -3772,8 +3769,8 @@ html.is-dragging-tab * {
   margin: 0 0 14px;
   max-height: 4.5em;
   overflow-y: auto;
-  color: var(--text-dim);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
@@ -3783,7 +3780,7 @@ html.is-dragging-tab * {
   align-items: center;
   gap: 8px;
   margin-bottom: 14px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-md);
   cursor: default;
 }
@@ -3802,7 +3799,7 @@ html.is-dragging-tab * {
 
 .sig-item {
   padding: 4px 6px 10px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 
 .sig-row {
@@ -3815,7 +3812,7 @@ html.is-dragging-tab * {
   border: none;
   border-radius: var(--row-radius);
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
   text-align: left;
   cursor: default;
@@ -3832,7 +3829,7 @@ html.is-dragging-tab * {
 .sig-status {
   font-size: var(--fs-sm);
   font-weight: 600;
-  color: var(--text);
+  color: var(--ink);
 }
 
 .sig-status[data-tone='warn'],
@@ -3851,13 +3848,13 @@ html.is-dragging-tab * {
 
 .sig-meta {
   font-size: var(--fs-sm);
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .sig-detail {
   padding: 0 6px;
   font-size: var(--fs-sm);
-  color: var(--text-dim);
+  color: var(--ink-muted);
   line-height: 1.4;
 }
 
@@ -3869,7 +3866,7 @@ html.is-dragging-tab * {
   margin: 8px 0 2px;
   font-size: var(--fs-sm);
   font-weight: 600;
-  color: var(--text);
+  color: var(--ink);
 }
 
 .sig-changes {
@@ -3906,10 +3903,10 @@ html.is-dragging-tab * {
   max-height: min(60vh, 520px);
   display: flex;
   flex-direction: column;
-  background: var(--bg-elev);
-  border: 1px solid var(--border);
+  background: var(--surface-raised);
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-popover);
   overflow: hidden;
 }
 
@@ -3920,10 +3917,10 @@ html.is-dragging-tab * {
   height: 44px;
   flex: none;
   border: none;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
   border-radius: 0;
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
   font-size: var(--fs-lg);
   padding: 0 14px;
@@ -3931,7 +3928,7 @@ html.is-dragging-tab * {
 }
 
 .palette-input::placeholder {
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .palette-list {
@@ -3946,7 +3943,7 @@ html.is-dragging-tab * {
 
 .palette-group:not(:first-child) {
   margin-top: 4px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
   padding-top: 10px;
 }
 
@@ -3956,7 +3953,7 @@ html.is-dragging-tab * {
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .palette-row {
@@ -3967,7 +3964,7 @@ html.is-dragging-tab * {
   padding: 6px 8px;
   border: none;
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   text-align: left;
   font: inherit;
   font-size: var(--fs-md);
@@ -3977,7 +3974,7 @@ html.is-dragging-tab * {
 }
 
 /* A soft tint rather than a filled accent: a solid fill would force
-   --accent-text on the title and crush the dim context and shortcut beside
+   --on-accent on the title and crush the dim context and shortcut beside
    it into something unreadable. The left bar carries the "you are here"
    signal the tint alone is too quiet to give. */
 .palette-row {
@@ -3994,7 +3991,7 @@ html.is-dragging-tab * {
 }
 
 .palette-row.is-disabled {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   cursor: default;
 }
 
@@ -4011,7 +4008,7 @@ html.is-dragging-tab * {
 .palette-keys {
   flex: none;
   font-size: var(--fs-xs);
-  color: var(--text-dim);
+  color: var(--ink-muted);
   white-space: nowrap;
 }
 
@@ -4020,7 +4017,7 @@ html.is-dragging-tab * {
    already. */
 .palette-keys {
   letter-spacing: 0.04em;
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
   border-radius: var(--radius-s);
   padding: 1px 5px;
 }
@@ -4032,7 +4029,7 @@ html.is-dragging-tab * {
 .palette-empty {
   padding: 18px 10px;
   text-align: center;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .palette-foot {
@@ -4040,15 +4037,15 @@ html.is-dragging-tab * {
   gap: 14px;
   flex: none;
   padding: 7px 12px;
-  border-top: 1px solid var(--border);
-  background: var(--bg-inset);
+  border-top: 1px solid var(--line);
+  background: var(--surface-sunken);
   font-size: var(--fs-xs);
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .palette-foot b {
   font-weight: 600;
-  color: var(--text);
+  color: var(--ink);
 }
 
 /* ---------- quick open ---------- */
@@ -4072,7 +4069,7 @@ html.is-dragging-tab * {
 
 .quick-open-detail {
   font-size: var(--fs-xs);
-  color: var(--text-dim);
+  color: var(--ink-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4084,14 +4081,14 @@ html.is-dragging-tab * {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-xs);
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .quick-open-row.is-missing .palette-title,
 .quick-open-row.is-missing .quick-open-key {
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .quick-open-missing {
@@ -4101,7 +4098,7 @@ html.is-dragging-tab * {
 
 .quick-open-row.is-fulltext {
   margin-top: 4px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 /* ---------- home: extensions ---------- */
@@ -4113,9 +4110,9 @@ html.is-dragging-tab * {
 
 .ext-row {
   padding: 12px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
+  background: var(--surface-raised);
 }
 
 .ext-row.is-disabled {
@@ -4123,7 +4120,7 @@ html.is-dragging-tab * {
 }
 
 .ext-row.is-broken {
-  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
 }
 
 .ext-row-head {
@@ -4134,17 +4131,17 @@ html.is-dragging-tab * {
 
 /* Reads as its own state rather than a bare checkbox nobody can label. */
 .ext-toggle-btn.is-on {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
   background: var(--accent-soft);
-  color: var(--text);
+  color: var(--ink);
 }
 
 .ext-details {
   margin-top: 10px;
   padding-top: 8px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
   font-size: var(--fs-xs);
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .ext-details summary {
@@ -4184,7 +4181,7 @@ html.is-dragging-tab * {
 }
 
 .ext-version {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
@@ -4192,9 +4189,9 @@ html.is-dragging-tab * {
    remove should read as ordinary furniture, not as something flagged. */
 .ext-badge {
   padding: 1px 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   white-space: nowrap;
   flex-shrink: 0;
@@ -4207,28 +4204,28 @@ html.is-dragging-tab * {
 
 .ext-action {
   padding: 3px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg);
-  color: var(--text-dim);
+  background: var(--surface);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-xs);
   cursor: default;
 }
 
 .ext-action:hover {
-  color: var(--text);
-  border-color: var(--text-dim);
+  color: var(--ink);
+  border-color: var(--ink-muted);
 }
 
 .ext-action.is-danger {
   color: var(--danger);
-  border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
 }
 
 .ext-description {
   margin: 6px 0 0;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
   line-height: 1.4;
 }
@@ -4239,11 +4236,11 @@ html.is-dragging-tab * {
   gap: 4px 10px;
   margin-top: 6px;
   font-size: var(--fs-xs);
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .ext-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 /* An extension that asked for nothing is worth saying out loud, not leaving
@@ -4270,7 +4267,7 @@ html.is-dragging-tab * {
 }
 
 .ext-command-id {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4281,10 +4278,10 @@ html.is-dragging-tab * {
 .ext-install-error {
   margin-top: 8px;
   padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--line));
   border-radius: var(--radius-m);
   background: color-mix(in srgb, var(--danger) 8%, transparent);
-  color: var(--text);
+  color: var(--ink);
   font-size: var(--fs-sm);
   line-height: 1.4;
 }
@@ -4301,7 +4298,7 @@ html.is-dragging-tab * {
 
 .ext-log-line {
   padding: 2px 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   word-break: break-word;
 }
 
@@ -4311,11 +4308,11 @@ html.is-dragging-tab * {
 
 .ext-key {
   padding: 1px 5px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-s);
-  background: var(--bg-inset);
-  color: var(--text-dim);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--surface-sunken);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
   font-size: var(--fs-xs);
 }
 
@@ -4369,7 +4366,7 @@ html.is-dragging-tab * {
 
 .ext-panel-section-title {
   padding: 4px 9px 6px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -4398,12 +4395,12 @@ html.is-dragging-tab * {
 .ext-panel-row.is-nested {
   margin-left: 9px;
   padding-left: 11px;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--line);
   border-radius: 0 var(--radius-m) var(--radius-m) 0;
 }
 
 .ext-panel-row.is-nested .ext-panel-row-title {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   -webkit-line-clamp: 3;
   line-clamp: 3;
@@ -4412,7 +4409,7 @@ html.is-dragging-tab * {
 /* The page number, which is the thing you are choosing between. Reversed from
    the row above it, where the title leads and the detail is dim. */
 .ext-panel-row.is-nested .ext-panel-row-subtitle {
-  color: var(--text);
+  color: var(--ink);
   font-size: var(--fs-xs);
   letter-spacing: 0.02em;
 }
@@ -4428,7 +4425,7 @@ html.is-dragging-tab * {
 
 .ext-panel-row.is-actionable:hover {
   background: var(--row-hover);
-  border-color: var(--border);
+  border-color: var(--line);
 }
 
 .ext-panel-row.is-actionable:focus-visible {
@@ -4462,7 +4459,7 @@ html.is-dragging-tab * {
 }
 
 .ext-panel-row-subtitle {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -4476,7 +4473,7 @@ html.is-dragging-tab * {
   padding: 1px 6px;
   border-radius: var(--radius-l);
   background: var(--accent-soft);
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   white-space: nowrap;
 }
@@ -4488,13 +4485,13 @@ html.is-dragging-tab * {
   flex-wrap: wrap;
   gap: 6px;
   padding: 8px 10px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 .ext-settings {
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -4516,7 +4513,7 @@ html.is-dragging-tab * {
 }
 
 .ext-setting-desc {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
@@ -4531,14 +4528,14 @@ html.is-dragging-tab * {
 .ext-add {
   margin-top: 18px;
   padding-top: 14px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 .ext-add-title {
   margin: 0 0 8px;
   font-size: var(--fs-sm);
   font-weight: 500;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .ext-add-row {
@@ -4558,7 +4555,7 @@ html.is-dragging-tab * {
   justify-content: space-between;
   gap: 6px 12px;
   margin-top: 6px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
@@ -4577,7 +4574,7 @@ html.is-dragging-tab * {
 }
 
 .ext-add-link:disabled {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   cursor: default;
   text-decoration: none;
 }
@@ -4587,7 +4584,7 @@ html.is-dragging-tab * {
 .ext-count {
   flex: 1;
   align-self: baseline;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   white-space: nowrap;
 }
 
@@ -4613,8 +4610,8 @@ html.is-dragging-tab * {
   bottom: -3px;
   padding: 0 1px;
   border-radius: var(--radius-s);
-  background: var(--bg-elev);
-  color: var(--text-dim);
+  background: var(--surface-raised);
+  color: var(--ink-muted);
   font-size: 7px;
   font-weight: 700;
   line-height: 1.4;
@@ -4622,7 +4619,7 @@ html.is-dragging-tab * {
 }
 
 .icon-btn.is-active .ext-icon-initials {
-  color: var(--text);
+  color: var(--ink);
 }
 
 /* An extension's own icon, painted rather than drawn.
@@ -4743,7 +4740,7 @@ body.is-resizing-sidebar * {
 }
 
 .form-field.is-covered:not(.form-widget) {
-  background: linear-gradient(var(--form-tint), var(--form-tint)), var(--page-bg);
+  background: linear-gradient(var(--form-tint), var(--form-tint)), var(--page);
 }
 
 .form-field:focus-within,
@@ -4762,7 +4759,7 @@ body.is-resizing-sidebar * {
       color-mix(in srgb, var(--accent) 14%, transparent),
       color-mix(in srgb, var(--accent) 14%, transparent)
     ),
-    var(--page-bg);
+    var(--page);
 }
 
 /* The text controls themselves: no chrome of their own, the field's font
@@ -4844,8 +4841,8 @@ textarea.form-input {
 
 .form-select option,
 .form-combo-picker option {
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--ink);
 }
 
 .form-combo-picker {
@@ -4927,7 +4924,7 @@ textarea.form-input {
 }
 
 .form-check-face.is-covered {
-  background: var(--page-bg);
+  background: var(--page);
 }
 
 /* The mark: a cross for a checkbox, a filled disc for a radio, both drawn
@@ -5004,7 +5001,7 @@ textarea.form-input {
 
 .paper-panel-meta,
 .paper-panel-dim {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   line-height: 1.35;
 }
 
@@ -5021,8 +5018,8 @@ textarea.form-input {
   min-width: 0;
   padding: 3px 6px;
   border-radius: var(--radius-s);
-  background: var(--bg-inset);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
   font-size: var(--fs-sm);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5052,15 +5049,15 @@ textarea.form-input {
   gap: 4px;
   padding: 6px 8px;
   border-radius: var(--radius-s);
-  background: var(--bg-inset);
-  color: var(--text-dim);
+  background: var(--surface-sunken);
+  color: var(--ink-muted);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
 
 .paper-panel-section-title {
   margin-bottom: 4px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   font-weight: 500;
   letter-spacing: 0.04em;
@@ -5118,7 +5115,7 @@ textarea.form-input {
 }
 
 .paper-panel-link:disabled {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   cursor: default;
 }
 
@@ -5132,7 +5129,7 @@ textarea.form-input {
   border: none;
   border-radius: var(--radius-s);
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   text-align: left;
   font: inherit;
   font-size: var(--fs-sm);
@@ -5140,7 +5137,7 @@ textarea.form-input {
 }
 
 .paper-panel-link-row:hover:not(:disabled) {
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
 }
 
 .paper-panel-link-row:disabled {
@@ -5154,7 +5151,7 @@ textarea.form-input {
 }
 
 .paper-panel-link-meta {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
@@ -5173,7 +5170,7 @@ textarea.form-input {
 }
 
 .author-link:hover {
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
 }
 
 .author-link:focus-visible {
@@ -5210,12 +5207,12 @@ textarea.form-input {
 }
 
 .person-bar-name {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .person-bar-also {
   padding: 0 var(--col-gutter) 8px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
@@ -5236,7 +5233,7 @@ textarea.form-input {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -5267,12 +5264,12 @@ textarea.form-input {
   width: 100%;
   max-width: 620px;
   padding-bottom: 16px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 
 .settings-backups-note {
   margin: 0 0 8px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -5297,20 +5294,20 @@ textarea.form-input {
 .settings-backup-when {
   flex: none;
   min-width: 150px;
-  color: var(--text);
+  color: var(--ink);
 }
 
 .settings-backup-counts {
   flex: 1;
   min-width: 0;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .settings-backup-confirm {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--text);
+  color: var(--ink);
 }
 
 /* The small button of the Settings panel, as in .library-setting-actions. */
@@ -5328,7 +5325,7 @@ textarea.form-input {
 }
 
 .settings-advanced-summary {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
   cursor: default;
 }
@@ -5342,14 +5339,14 @@ textarea.form-input {
 
 .settings-group-title {
   margin: 0;
-  color: var(--text);
+  color: var(--ink);
   font-size: var(--fs-md);
   font-weight: 600;
 }
 
 .settings-group-desc {
   margin: -10px 0 0;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -5363,7 +5360,7 @@ textarea.form-input {
   inset: 0;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
+  background: var(--surface);
   overflow: hidden;
 }
 
@@ -5383,7 +5380,7 @@ textarea.form-input {
   font-size: var(--fs-xl);
   font-weight: 400;
   line-height: 30px;
-  color: var(--text);
+  color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5395,7 +5392,7 @@ textarea.form-input {
 }
 
 .projects-head-count {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   white-space: nowrap;
 }
 
@@ -5413,7 +5410,7 @@ textarea.form-input {
 }
 
 .projects-head-cited:hover {
-  color: var(--text);
+  color: var(--ink);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -5428,9 +5425,9 @@ textarea.form-input {
   display: inline-flex;
   flex: none;
   padding: 2px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
 }
 
 .projects-launch-toggle button {
@@ -5439,15 +5436,15 @@ textarea.form-input {
   border: none;
   border-radius: var(--radius-s);
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-sm);
   cursor: default;
 }
 
 .projects-launch-toggle button.is-active {
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--ink);
   box-shadow: 0 1px 2px rgba(15, 20, 26, 0.12);
 }
 
@@ -5485,8 +5482,8 @@ textarea.form-input {
 }
 
 .projects-notice {
-  border-color: var(--border);
-  color: var(--text-dim);
+  border-color: var(--line);
+  color: var(--ink-muted);
 }
 
 .projects-error-text {
@@ -5512,7 +5509,7 @@ textarea.form-input {
 }
 
 .projects-error-dismiss:hover {
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
 }
 
 .projects-error-dismiss:focus-visible {
@@ -5526,7 +5523,7 @@ textarea.form-input {
   min-height: 0;
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr) var(--detail-width, 400px);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 .projects-col-detail {
@@ -5571,7 +5568,7 @@ textarea.form-input {
   border: none;
   border-radius: var(--radius-s);
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-sm);
   cursor: default;
@@ -5584,7 +5581,7 @@ textarea.form-input {
 }
 
 .project-pane-back:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .project-pane-back:focus-visible {
@@ -5600,7 +5597,7 @@ textarea.form-input {
 }
 
 .projects-col + .projects-col {
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--line);
 }
 
 /* The one scrolling region per column. */
@@ -5624,7 +5621,7 @@ textarea.form-input {
   min-height: 28px;
   padding: 0 8px;
   border-radius: var(--row-radius);
-  color: var(--text);
+  color: var(--ink);
   cursor: default;
 }
 
@@ -5665,7 +5662,7 @@ textarea.form-input {
 
 .projects-row-count {
   flex: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
 }
@@ -5673,7 +5670,7 @@ textarea.form-input {
 .projects-row-hint {
   flex: none;
   width: 12px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -5715,13 +5712,13 @@ textarea.form-input {
 }
 
 .projects-row-menu:hover {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
 }
 
 .projects-rule {
   height: 1px;
   margin: 8px 8px;
-  background: var(--border);
+  background: var(--line);
 }
 
 .projects-inline-input {
@@ -5731,8 +5728,8 @@ textarea.form-input {
   padding: 0 6px;
   border: 1px solid var(--accent);
   border-radius: var(--radius-s);
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--ink);
   font: inherit;
 }
 
@@ -5753,7 +5750,7 @@ textarea.form-input {
   align-items: center;
   gap: 6px;
   width: 100%;
-  color: var(--text);
+  color: var(--ink);
   font-size: var(--fs-sm);
 }
 
@@ -5765,10 +5762,10 @@ textarea.form-input {
 .projects-confirm-no {
   height: 22px;
   padding: 0 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-s);
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--ink);
   font: inherit;
   font-size: var(--fs-sm);
   cursor: default;
@@ -5788,10 +5785,10 @@ textarea.form-input {
   padding: 4px;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
-  background: var(--bg-elev);
-  box-shadow: var(--shadow);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
 }
 
 .projects-menu-item {
@@ -5803,7 +5800,7 @@ textarea.form-input {
   border: none;
   border-radius: var(--radius-m);
   background: none;
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
   text-align: left;
   white-space: nowrap;
@@ -5837,7 +5834,7 @@ textarea.form-input {
   border: none;
   border-radius: var(--radius-m);
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   text-align: left;
   white-space: nowrap;
@@ -5845,8 +5842,8 @@ textarea.form-input {
 }
 
 .projects-new:hover {
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
 }
 
 /* ---- middle: papers ---- */
@@ -5863,7 +5860,7 @@ textarea.form-input {
   align-items: center;
   gap: 10px;
   min-width: 0;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -5871,7 +5868,7 @@ textarea.form-input {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 .paper-list-bib.is-none {
@@ -5919,7 +5916,7 @@ textarea.form-input {
 
 /* As tall as the List | Graph toggle and the buttons in its row. */
 .paper-search {
-  height: var(--control-h);
+  height: var(--control-md);
 }
 
 .paper-search input {
@@ -5949,15 +5946,15 @@ textarea.form-input {
   margin-top: 6px;
   padding: 0 6px;
   border-radius: var(--radius-m);
-  background: var(--bg);
-  color: var(--text-dim);
+  background: var(--surface);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
   font-weight: 500;
   cursor: default;
 }
 
 .paper-group-head:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .paper-group-head svg {
@@ -6015,14 +6012,14 @@ textarea.form-input {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text);
+  color: var(--ink);
 }
 
 .paper-row-meta {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -6034,8 +6031,8 @@ textarea.form-input {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-dim);
-  font-family: ui-monospace, Menlo, monospace;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
   font-size: var(--fs-xs);
   opacity: 0;
 }
@@ -6053,18 +6050,18 @@ textarea.form-input {
   width: 100%;
   margin-top: 8px;
   padding: 7px 8px;
-  border: 1px dashed var(--border);
+  border: 1px dashed var(--line);
   border-radius: var(--radius-m);
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   text-align: left;
   cursor: default;
 }
 
 .paper-fulltext:hover {
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
 }
 
 .paper-fulltext svg {
@@ -6082,9 +6079,9 @@ textarea.form-input {
 .paper-preview {
   position: relative;
   width: 100%;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-s);
-  background: var(--page-bg);
+  background: var(--page);
   overflow: hidden;
 }
 
@@ -6121,7 +6118,7 @@ textarea.form-input {
 
 .paper-field-label {
   padding-top: 5px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
   line-height: 16px;
 }
@@ -6144,7 +6141,7 @@ textarea.form-input {
   border: 1px solid transparent;
   border-radius: var(--radius-m);
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
   line-height: 18px;
   text-align: left;
@@ -6154,20 +6151,20 @@ textarea.form-input {
 }
 
 .paper-field-value:hover {
-  background: var(--bg-inset);
-  border-color: var(--border);
+  background: var(--surface-sunken);
+  border-color: var(--line);
 }
 
 .paper-field-value.is-empty,
 .paper-field-value.is-dim {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-style: italic;
   cursor: default;
 }
 
 .paper-field-value.is-mono,
 .paper-field-input.is-mono {
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-sm);
 }
 
@@ -6178,8 +6175,8 @@ textarea.form-input {
   padding: 4px 6px;
   border: 1px solid var(--accent);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--ink);
   font: inherit;
   line-height: 18px;
 }
@@ -6200,10 +6197,10 @@ textarea.paper-field-input {
 .paper-field-select {
   height: 26px;
   padding: 0 4px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   font: inherit;
 }
 
@@ -6211,9 +6208,9 @@ textarea.paper-field-input {
 .paper-field-source {
   flex: none;
   padding: 0 5px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-s);
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   line-height: 16px;
   white-space: nowrap;
@@ -6228,7 +6225,7 @@ textarea.paper-field-input {
 
 .paper-notice {
   margin: -6px 0 0;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -6237,7 +6234,7 @@ textarea.paper-field-input {
 }
 
 .paper-citekey-value {
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
@@ -6245,17 +6242,17 @@ textarea.paper-field-input {
 .paper-mini-btn {
   height: 20px;
   padding: 0 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-s);
-  background: var(--bg-inset);
-  color: var(--text-dim);
+  background: var(--surface-sunken);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-xs);
   cursor: default;
 }
 
 .paper-mini-btn:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 /* Items the citation graph suggests for the project: a folded section at
@@ -6319,7 +6316,7 @@ textarea.paper-field-input {
   gap: 4px 6px;
   margin-top: 4px;
   font-size: var(--fs-xs);
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .paper-section .paper-detail-suggestion {
@@ -6356,7 +6353,7 @@ textarea.paper-field-input {
 
 .paper-file-size {
   flex: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
@@ -6368,23 +6365,23 @@ textarea.paper-field-input {
 }
 
 .paper-auto-merged {
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .paper-row-files {
   flex: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
 .paper-also {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
   line-height: 18px;
 }
 
 .paper-file.is-missing .paper-file-name {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   text-decoration: line-through;
 }
 
@@ -6426,7 +6423,7 @@ textarea.paper-field-input {
 
 .paper-dim {
   padding-top: 5px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -6464,7 +6461,7 @@ textarea.paper-field-input {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -6475,10 +6472,10 @@ textarea.paper-field-input {
   gap: 2px;
   width: 100%;
   padding: 6px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--ink);
   font: inherit;
   text-align: left;
   cursor: default;
@@ -6489,7 +6486,7 @@ textarea.paper-field-input {
 }
 
 .paper-candidate-meta {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -6512,14 +6509,14 @@ textarea.paper-field-input {
     display: flex;
     width: var(--detail-width, 400px);
     max-width: 85%;
-    background: var(--bg);
-    box-shadow: var(--shadow);
+    background: var(--surface);
+    box-shadow: var(--shadow-popover);
   }
 }
 
 .paper-list-batch {
   font-size: var(--fs-sm);
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 /* ---------- other pdfs and candidates ---------- */
@@ -6531,7 +6528,7 @@ textarea.paper-field-input {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
   line-height: 20px;
 }
@@ -6549,7 +6546,7 @@ textarea.paper-field-input {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -6557,14 +6554,14 @@ textarea.paper-field-input {
 }
 
 .paper-verdict-link:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 /* A record that is not a paper, in a project or under Other PDFs: the title
    is a file name and reads like one. */
 .paper-row.is-other .paper-row-title {
-  color: var(--text-dim);
-  font-family: ui-monospace, Menlo, monospace;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
   font-size: var(--fs-sm);
 }
 
@@ -6594,7 +6591,7 @@ textarea.paper-field-input {
   flex-direction: column;
   gap: 2px;
   padding: 6px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
   text-align: left;
 }
@@ -6609,7 +6606,7 @@ textarea.paper-field-input {
 
 /* The reader's note for a file the scan did not take for a paper. */
 .paper-panel-verdict {
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 /* ---------- pointer drag ---------- */
@@ -6674,10 +6671,10 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   left: 0;
   max-width: 280px;
   padding: 4px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--ink);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
   font-size: var(--fs-sm);
   white-space: nowrap;
@@ -6724,7 +6721,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
@@ -6750,7 +6747,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   overflow: hidden;
   white-space: nowrap;
   padding: 0 var(--col-gutter) 8px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -6779,9 +6776,9 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   min-height: 0;
   /* On the column gutter, under the List | Graph toggle and the notes. */
   margin: 0 var(--col-gutter) var(--col-gutter);
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
+  background: var(--surface-raised);
   overflow: hidden;
 }
 
@@ -6822,13 +6819,13 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-skeleton line {
-  stroke: var(--border);
+  stroke: var(--line);
   stroke-width: 1.5;
 }
 
 .graph-skeleton circle {
-  fill: var(--bg-inset);
-  stroke: var(--border);
+  fill: var(--surface-sunken);
+  stroke: var(--line);
   stroke-width: 1.5;
 }
 
@@ -6836,7 +6833,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
    run. Fainter still when there are many, and when something is selected. */
 .graph-edge {
   fill: none;
-  stroke: var(--text-dim);
+  stroke: var(--ink-muted);
   stroke-width: 1;
   stroke-opacity: 0.3;
 }
@@ -6864,7 +6861,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-edge-lit.is-in {
-  stroke: var(--text);
+  stroke: var(--ink);
   stroke-opacity: 0.7;
   stroke-width: 1.3;
   stroke-dasharray: 4 3;
@@ -6875,7 +6872,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-arrow.is-in path {
-  fill: var(--text);
+  fill: var(--ink);
   fill-opacity: 0.7;
 }
 
@@ -6885,13 +6882,13 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-node-dot {
-  fill: var(--bg-elev);
-  stroke: color-mix(in srgb, var(--text-dim) 80%, transparent);
+  fill: var(--surface-raised);
+  stroke: color-mix(in srgb, var(--ink-muted) 80%, transparent);
   stroke-width: 1.25;
 }
 
 .graph-node.is-neighbour .graph-node-dot {
-  stroke: var(--text);
+  stroke: var(--ink);
 }
 
 .graph-node.is-selected .graph-node-dot {
@@ -6907,7 +6904,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 /* In more than one project: a thin second ring just outside the dot. */
 .graph-node-ring {
   fill: none;
-  stroke: var(--text-dim);
+  stroke: var(--ink-muted);
   stroke-opacity: 0.45;
   stroke-width: 1;
 }
@@ -6938,11 +6935,11 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 /* A halo in the canvas colour keeps a label legible across an edge. */
 .graph-node-label {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-xs);
-  fill: var(--text-dim);
+  fill: var(--ink-muted);
   paint-order: stroke;
-  stroke: var(--bg-elev);
+  stroke: var(--surface-raised);
   stroke-width: 3px;
   stroke-linejoin: round;
   pointer-events: none;
@@ -6960,7 +6957,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .graph-node.is-selected .graph-node-label,
 .graph-node.is-neighbour .graph-node-label,
 .graph-node.is-hover .graph-node-label {
-  fill: var(--text);
+  fill: var(--ink);
 }
 
 .graph-node.is-selected .graph-node-label {
@@ -6973,9 +6970,9 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   top: 8px;
   right: 8px;
   display: flex;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
+  background: var(--surface-raised);
   overflow: hidden;
 }
 
@@ -6988,14 +6985,14 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-sm);
   cursor: default;
 }
 
 .graph-control + .graph-control {
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--line);
 }
 
 .graph-control.is-text {
@@ -7003,8 +7000,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-control:hover:not(:disabled) {
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
 }
 
 .graph-control:disabled {
@@ -7032,10 +7029,10 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   left: 8px;
   height: 24px;
   padding: 0 9px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
-  color: var(--text-dim);
+  background: var(--surface-raised);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-sm);
   cursor: default;
@@ -7046,8 +7043,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-chip:hover {
-  color: var(--text);
-  border-color: color-mix(in srgb, var(--text-dim) 60%, transparent);
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink-muted) 60%, transparent);
 }
 
 .graph-chip:focus-visible {
@@ -7065,8 +7062,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   gap: 2px;
   padding: 4px 8px;
   border-radius: var(--radius-m);
-  background: color-mix(in srgb, var(--bg-elev) 88%, transparent);
-  color: var(--text-dim);
+  background: color-mix(in srgb, var(--surface-raised) 88%, transparent);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   pointer-events: none;
 }
@@ -7087,7 +7084,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-legend-in {
-  stroke: var(--text);
+  stroke: var(--ink);
   stroke-opacity: 0.7;
   stroke-width: 1.3;
   stroke-dasharray: 3 2;
@@ -7098,7 +7095,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-legend-head.is-in {
-  fill: var(--text);
+  fill: var(--ink);
   fill-opacity: 0.7;
 }
 
@@ -7108,11 +7105,11 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   z-index: 3;
   box-sizing: border-box;
   padding: 8px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
-  color: var(--text);
-  box-shadow: var(--shadow);
+  background: var(--surface-raised);
+  color: var(--ink);
+  box-shadow: var(--shadow-popover);
   font-size: var(--fs-sm);
   line-height: 1.4;
   pointer-events: none;
@@ -7144,7 +7141,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   gap: 6px;
   min-width: 0;
   margin-top: 1px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .graph-card-meta > span:last-child {
@@ -7157,14 +7154,14 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   flex: none;
   padding: 0 5px;
   border-radius: var(--radius-s);
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
   font-size: var(--fs-xs);
 }
 
 .graph-card-alpha {
   flex: none;
-  color: var(--text-dim);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
   font-size: var(--fs-xs);
   opacity: 0.8;
 }
@@ -7176,7 +7173,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   -webkit-line-clamp: 3;
   line-clamp: 3;
   margin: 6px 0 0;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .graph-card-foot {
@@ -7184,7 +7181,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   justify-content: space-between;
   gap: 8px;
   margin-top: 6px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
@@ -7259,7 +7256,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
    dim and small, nothing to click. */
 .paper-row-dup {
   flex: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   font-style: italic;
   white-space: nowrap;
@@ -7272,7 +7269,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
   line-height: 20px;
 }
@@ -7289,9 +7286,9 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   flex-direction: column;
   gap: 8px;
   padding: 8px 0;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  color: var(--text);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
   font-size: var(--fs-sm);
   line-height: 18px;
 }
@@ -7330,7 +7327,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
    fill, a little fainter than an item. */
 .graph-node.is-ghost .graph-node-dot {
   fill: none;
-  stroke: var(--text-dim);
+  stroke: var(--ink-muted);
   stroke-opacity: 0.75;
   stroke-dasharray: 2 2;
 }
@@ -7353,8 +7350,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-control.is-on {
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
 }
 
 /* "- cited by >= 2 +", after a ghost kind's Off | On in the View popover.
@@ -7363,12 +7360,12 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .graph-stepper {
   display: inline-flex;
   align-items: center;
-  height: var(--control-h);
+  height: var(--control-md);
   padding: 2px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   cursor: default;
 }
 
@@ -7382,7 +7379,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border: 0;
   border-radius: var(--radius-s);
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-md);
   line-height: 1;
@@ -7390,7 +7387,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-stepper button:hover:not(:disabled) {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .graph-stepper button:disabled {
@@ -7419,13 +7416,13 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   align-items: center;
   gap: 10px;
   padding: 0 var(--col-gutter) 8px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
 .graph-focus-label {
-  color: var(--text);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--ink);
+  font-family: var(--font-mono);
 }
 
 .graph-depth button {
@@ -7442,7 +7439,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border: 0;
   border-radius: var(--radius-s);
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-lg);
   line-height: 1;
@@ -7450,8 +7447,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-focus-leave:hover {
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
 }
 
 .graph-focus-leave:focus-visible {
@@ -7466,14 +7463,14 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 5;
   line-clamp: 5;
-  color: var(--text);
+  color: var(--ink);
   font-size: var(--fs-sm);
   line-height: 17px;
 }
 
 .graph-card-ghost-kind {
   display: inline-block;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 /* The detail column while a missing work is picked. */
@@ -7486,7 +7483,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .missing-panel-text {
   margin: 0;
-  color: var(--text);
+  color: var(--ink);
   line-height: 19px;
   overflow-wrap: anywhere;
 }
@@ -7496,7 +7493,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   grid-template-columns: max-content 1fr;
   gap: 2px 12px;
   margin: 0;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -7515,7 +7512,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .missing-panel .is-mono,
 .missing-panel-ids .is-mono {
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 .missing-note {
@@ -7555,10 +7552,10 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   justify-items: start;
   gap: 8px 12px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
-  color: var(--text-dim);
+  background: var(--surface-raised);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -7576,7 +7573,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   align-items: baseline;
   gap: 12px;
   padding: 0 8px 8px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -7599,7 +7596,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
-  color: var(--text);
+  color: var(--ink);
   font-size: var(--fs-md);
 }
 
@@ -7661,7 +7658,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   display: inline-block;
   margin-top: 6px;
   padding: 2px 8px;
-  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border));
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
   border-radius: var(--radius-l);
   color: var(--warn);
   font-size: var(--fs-xs);
@@ -7723,14 +7720,14 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .equation-action,
 .selection-action {
   padding: 1px 7px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--ink);
   font-size: var(--fs-xs);
   line-height: 1.5;
   white-space: nowrap;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-popover);
   cursor: default;
 }
 
@@ -7753,10 +7750,10 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   max-height: min(360px, calc(100vh - 16px));
   overflow: auto;
   padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
   border-radius: var(--radius-l);
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--ink);
   box-shadow: 0 14px 38px rgba(0, 0, 0, 0.2);
   font-size: var(--fs-sm);
 }
@@ -7765,7 +7762,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   overflow-x: auto;
   padding: 6px 4px;
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
   font-size: var(--fs-lg);
 }
 
@@ -7782,15 +7779,15 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .math-popover-label {
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .math-popover-copy {
   padding: 2px 9px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   font-size: var(--fs-sm);
   cursor: default;
 }
@@ -7803,12 +7800,12 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .math-popover-note {
   margin-top: 6px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
 .math-popover-status {
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .math-popover-error {
@@ -7851,13 +7848,13 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-node.is-match .graph-node-label {
-  fill: var(--text);
+  fill: var(--ink);
 }
 
 /* "2 of 3", or "No match": inside the field, quiet. */
 .paper-find-count {
   flex: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -7872,7 +7869,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 0 2px;
   border: 0;
   background: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-sm);
   white-space: nowrap;
@@ -7881,7 +7878,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .paper-sort-btn:hover,
 .health-action:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .paper-sort-btn:focus-visible,
@@ -7958,8 +7955,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 12px 14px;
   border: 0;
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   font-size: var(--fs-md);
   line-height: 1.45;
   text-align: left;
@@ -7972,7 +7969,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .hover-term-page {
-  color: var(--text-dim, #5c6570);
+  color: var(--ink-muted, #5c6570);
   font-size: var(--fs-xs);
 }
 
@@ -7990,13 +7987,13 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border: none;
   border-radius: var(--radius-m);
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   cursor: default;
 }
 
 .projects-import:hover {
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
 }
 
 .projects-import:focus-visible {
@@ -8010,8 +8007,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--bg-elev);
-  border-left: 1px solid var(--border);
+  background: var(--surface-raised);
+  border-left: 1px solid var(--line);
 }
 
 .reader-pane-resize {
@@ -8054,13 +8051,13 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border: none;
   border-radius: var(--radius-s);
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   cursor: default;
 }
 
 .reader-pane-close:hover {
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
 }
 
 .reader-pane-pick {
@@ -8069,7 +8066,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   align-items: flex-start;
   gap: 8px;
   padding: 14px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .note-editor {
@@ -8095,7 +8092,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   min-height: 34px;
   margin: 0 auto;
   padding: 8px 20px 0;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -8111,7 +8108,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border: none;
   border-radius: var(--radius-s);
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-sm);
   cursor: default;
@@ -8119,7 +8116,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .note-source-toggle:hover,
 .note-source-toggle[aria-pressed='true'] {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .note-source-toggle:focus-visible {
@@ -8152,7 +8149,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .note-editor-empty {
   padding: 18px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .note-editor-scroll {
@@ -8165,7 +8162,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   max-width: 40em;
   margin: 0 auto;
   padding: 10px 20px 40vh;
-  color: var(--text);
+  color: var(--ink);
   font-size: var(--fs-md);
   line-height: 1.55;
 }
@@ -8176,7 +8173,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .note-placeholder {
   min-height: 1.55em;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   cursor: text;
 }
 
@@ -8217,8 +8214,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border: none;
   outline: none;
   background: transparent;
-  color: var(--text);
-  caret-color: var(--text);
+  color: var(--ink);
+  caret-color: var(--ink);
   font: inherit;
   line-height: inherit;
   resize: none;
@@ -8267,7 +8264,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   top: 0.18em;
   width: 1.5px;
   height: 1.2em;
-  background: var(--text);
+  background: var(--ink);
   pointer-events: none;
 }
 
@@ -8288,13 +8285,13 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .note-field::placeholder {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   opacity: 1;
 }
 
 .note-field.is-mono,
 .note-source {
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-sm);
 }
 
@@ -8339,7 +8336,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .np-rule {
   margin: 0.7em 0;
   border: none;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 .np-li {
@@ -8353,19 +8350,19 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--text-dim);
+  background: var(--ink-muted);
 }
 
 .np-num {
   position: absolute;
   left: 0;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .np-quote {
   padding-left: 0.8em;
-  border-left: 3px solid var(--border);
-  color: var(--text-dim);
+  border-left: 3px solid var(--line);
+  color: var(--ink-muted);
 }
 
 /* A blank `>` line: the gap between a quote's paragraphs. */
@@ -8376,8 +8373,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .np-code {
   padding: 0 3px;
   border-radius: var(--radius-s);
-  background: var(--bg-inset);
-  font-family: ui-monospace, Menlo, monospace;
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
   font-size: 0.9em;
 }
 
@@ -8385,8 +8382,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   margin: 0;
   padding: 6px 8px;
   border-radius: var(--radius-s);
-  background: var(--bg-inset);
-  font-family: ui-monospace, Menlo, monospace;
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
   font-size: var(--fs-sm);
   white-space: pre-wrap;
 }
@@ -8438,7 +8435,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .np-cite.is-unresolved,
 .np-cite.is-reference,
 .np-xref.is-unresolved {
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .np-cite.is-unresolved,
@@ -8450,7 +8447,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
    beside it, a little space around it. */
 .np-statement {
   margin: 0.45em 0;
-  color: var(--text);
+  color: var(--ink);
 }
 
 .np-statement-label {
@@ -8467,18 +8464,18 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .np-statement-source {
   margin-top: 0.2em;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: 0.82em;
 }
 
 /* A quoted paper's reference entry, `[^id]: ...`: small and quiet. */
 .np-ref-entry {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: 0.85em;
 }
 
 .np-ref-label {
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .note-preview-card {
@@ -8503,12 +8500,12 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .note-preview-label,
 .note-preview-note {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
 .note-picker-row.is-status {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   cursor: default;
 }
 
@@ -8517,11 +8514,11 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   max-width: 100%;
   margin: 4px 0;
   border-radius: var(--radius-s);
-  background: var(--page-bg);
+  background: var(--page);
 }
 
 .np-image-missing {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-style: italic;
 }
 
@@ -8534,10 +8531,10 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   max-height: 280px;
   overflow-y: auto;
   padding: 4px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
-  box-shadow: var(--shadow);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
 }
 
 .note-picker-row {
@@ -8559,7 +8556,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .note-picker-detail {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -8580,10 +8577,10 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   gap: 2px;
   min-width: 260px;
   padding: 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
-  background: var(--bg-elev);
-  box-shadow: var(--shadow);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
 }
 
 .project-question-title {
@@ -8596,7 +8593,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border: none;
   border-radius: var(--radius-m);
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
   text-align: left;
   cursor: default;
@@ -8610,7 +8607,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .project-question-hint {
   padding: 6px 6px 0;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -8629,10 +8626,10 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
-  box-shadow: var(--shadow);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
   font-size: var(--fs-md);
   transform: translateX(-50%);
   cursor: default;
@@ -8656,7 +8653,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-sm);
   text-align: left;
@@ -8667,7 +8664,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .item-line.is-action:hover {
-  color: var(--text);
+  color: var(--ink);
   text-decoration: underline;
 }
 
@@ -8675,7 +8672,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
    the text so it reads as a preview, with no box around it. */
 .note-live-preview {
   padding: 2px 0 6px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: 0.95em;
   pointer-events: none;
 }
@@ -8706,14 +8703,14 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   width: 100%;
   padding: 0;
   border-radius: var(--radius-s);
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
 }
 
 .np-skeleton-bar {
   display: block;
   height: 0.6em;
   border-radius: var(--radius-s);
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
 }
 
 .np-skeleton.is-equation .np-skeleton-bar {
@@ -8726,22 +8723,22 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   background: linear-gradient(
       100deg,
       transparent 30%,
-      color-mix(in srgb, var(--text) 6%, transparent) 50%,
+      color-mix(in srgb, var(--ink) 6%, transparent) 50%,
       transparent 70%
     )
-    var(--bg-inset);
+    var(--surface-sunken);
   background-size: 300% 100%;
   animation: shimmer 1.8s infinite linear;
 }
 
 .np-pending-caption {
-  color: var(--text);
+  color: var(--ink);
 }
 
 /* A check under way under a block: one dim small line, gone when done. */
 .np-checking {
   padding: 0 0 4px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: 0.85em;
 }
 
@@ -8795,7 +8792,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 5px 8px 5px 10px;
   font-size: var(--fs-md);
   line-height: 1.35;
-  color: var(--text);
+  color: var(--ink);
 }
 
 /* ---------- status bar: passing remarks (statusMessage.ts) ---------- */
@@ -8804,7 +8801,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   align-items: baseline;
   gap: 6px;
   min-width: 0;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .sb-flash:empty {
@@ -8823,7 +8820,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -8832,7 +8829,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .sb-flash-action:hover,
 .sb-flash-action:focus-visible {
-  color: var(--text);
+  color: var(--ink);
 }
 
 /* ---- note editor head menus: Outline and Export ---- */
@@ -8853,11 +8850,11 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   max-height: 320px;
   overflow-y: auto;
   padding: 4px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
-  box-shadow: var(--shadow);
-  color: var(--text);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--ink);
   font-size: var(--fs-sm);
 }
 
@@ -8883,7 +8880,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border: none;
   border-radius: var(--radius-s);
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-sm);
   white-space: nowrap;
@@ -8892,7 +8889,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .note-head-toggle:hover,
 .note-head-toggle[aria-expanded='true'] {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .note-head-toggle:focus-visible {
@@ -8911,14 +8908,14 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border: none;
   border-radius: var(--radius-s);
   background: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   font-size: 0.82em;
   cursor: default;
 }
 
 .np-ref-toggle:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .np-ref-toggle:focus-visible {
@@ -8954,7 +8951,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border: none;
   border-radius: var(--radius-s);
   background: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   font-size: 0.78em;
   cursor: default;
@@ -8980,7 +8977,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 /* ---------- Markup: reviewing a paper ----------
    The marks on the page, the review drawer and its cards. Each kind of
    comment wears one token: comments --accent, questions --warn, typos
-   --text-dim. */
+   --ink-muted. */
 
 .mk-layer {
   position: absolute;
@@ -9029,7 +9026,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .mk-kind-chip.is-typo,
 .mk-filter-chip.is-typo,
 .mk-menu-kind.is-typo {
-  --mk-ink: var(--text-dim);
+  --mk-ink: var(--ink-muted);
 }
 
 /* A typo fix strikes its words rather than washing them. */
@@ -9105,11 +9102,11 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   gap: 8px;
   min-height: 40px;
   padding: 6px 8px 6px 14px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 
 .mk-head-count {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
@@ -9135,11 +9132,11 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   align-items: center;
   gap: 8px;
   padding: 10px 14px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 .mk-section-label {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -9148,7 +9145,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .mk-note-line,
 .mk-dim {
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .mk-note-line {
@@ -9162,15 +9159,15 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border: 1px solid transparent;
   border-radius: var(--radius-s);
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-xs);
   cursor: default;
 }
 
 .mk-text-btn:hover {
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
 }
 
 .mk-text-btn.is-primary {
@@ -9201,10 +9198,10 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .mk-fix-input {
   width: 100%;
   padding: 6px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--ink);
   font: inherit;
   line-height: 1.45;
   resize: none;
@@ -9220,7 +9217,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .mk-overall-field::placeholder,
 .mk-textarea::placeholder,
 .mk-fix-input::placeholder {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   opacity: 0.8;
 }
 
@@ -9234,16 +9231,16 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .mk-filter-chip {
-  --mk-ink: var(--text-dim);
+  --mk-ink: var(--ink-muted);
   display: inline-flex;
   align-items: center;
   gap: 4px;
   height: 22px;
   padding: 0 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
   background: transparent;
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
   font-size: var(--fs-xs);
   cursor: default;
@@ -9269,7 +9266,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .mk-filter-n {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -9282,7 +9279,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .mk-group-title {
   margin: 8px 0 2px;
   overflow: hidden;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   font-weight: 600;
   text-overflow: ellipsis;
@@ -9298,7 +9295,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .mk-card + .mk-card {
-  border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
 }
 
 .mk-card:hover:not(.is-editing) {
@@ -9306,7 +9303,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .mk-card.is-editing {
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
 }
 
 .mk-card-head {
@@ -9324,7 +9321,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 0 5px;
   border-radius: var(--radius-l);
   background: var(--mk-ink);
-  color: var(--accent-text);
+  color: var(--on-accent);
   font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 16px;
@@ -9333,7 +9330,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 :root[data-theme='dark'] .mk-num-badge {
-  color: var(--bg);
+  color: var(--surface);
 }
 
 .mk-card-where {
@@ -9342,7 +9339,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 0;
   border: none;
   background: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-xs);
   text-align: left;
@@ -9350,7 +9347,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .mk-card-where:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .mk-card-where:focus-visible {
@@ -9379,7 +9376,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .mk-card-state {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
@@ -9397,7 +9394,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   height: 22px;
   min-width: 22px;
   padding: 0 3px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .mk-card-actions .icon-btn svg {
@@ -9448,7 +9445,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding-left: 7px;
   overflow: hidden;
   border-left: 2px solid color-mix(in srgb, var(--mk-ink) 45%, transparent);
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
   font-style: italic;
   line-height: 1.4;
@@ -9553,7 +9550,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .mk-rendered code {
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 0.92em;
 }
 
@@ -9573,12 +9570,12 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .mk-cite.is-unknown {
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .mk-math-raw {
-  color: var(--text-dim);
-  font-family: ui-monospace, Menlo, monospace;
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
   font-size: 0.92em;
 }
 
@@ -9587,7 +9584,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .mk-del {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   text-decoration: line-through;
   text-decoration-color: var(--danger);
 }
@@ -9617,7 +9614,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .mk-textarea:focus,
 .mk-overall-field:focus,
 .mk-fix-input:focus {
-  border-color: color-mix(in srgb, var(--accent) 50%, var(--border));
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
 }
 
 .mk-fix-row {
@@ -9631,7 +9628,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   flex: none;
   max-width: 45%;
   overflow: hidden;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   text-decoration: line-through;
   text-decoration-color: var(--danger);
   text-overflow: ellipsis;
@@ -9648,7 +9645,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   margin-top: 6px;
   padding: 6px 8px;
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
+  background: var(--surface-raised);
 }
 
 .mk-editor-foot {
@@ -9662,7 +9659,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -9677,10 +9674,10 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   max-height: 260px;
   overflow-y: auto;
   padding: 4px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-elev);
-  box-shadow: var(--shadow);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
 }
 
 .mk-menu-row {
@@ -9712,7 +9709,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   flex: none;
   max-width: 45%;
   overflow: hidden;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -9732,7 +9729,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   --mk-ink: var(--accent);
   flex: none;
   color: var(--mk-ink);
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: var(--fs-xs);
 }
 
@@ -9740,7 +9737,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .mk-empty {
   padding: 10px 2px;
-  color: var(--text);
+  color: var(--ink);
   font-size: var(--fs-sm);
   line-height: 1.5;
 }
@@ -9765,10 +9762,10 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   min-width: 18px;
   margin-right: 6px;
   padding: 0 4px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-bottom-width: 2px;
   border-radius: var(--radius-s);
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
   font-family: inherit;
   font-size: var(--fs-xs);
   line-height: 16px;
@@ -9780,7 +9777,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .mk-suggest {
   margin-top: 14px;
   padding-top: 8px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 .mk-suggest-toggle {
@@ -9790,7 +9787,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 2px 4px 2px 0;
   border: none;
   background: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-xs);
   cursor: default;
@@ -9802,7 +9799,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .mk-suggest-toggle:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 .mk-suggest-toggle:focus-visible {
@@ -9831,7 +9828,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .mk-suggest-detail {
   overflow: hidden;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -9880,7 +9877,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 /* Where a field from the file used to be: the raster still draws it. */
 .prepare-cover {
   position: absolute;
-  background: var(--page-bg);
+  background: var(--page);
   pointer-events: none;
 }
 
@@ -9917,7 +9914,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: color-mix(in srgb, var(--accent) 85%, var(--text));
+  color: color-mix(in srgb, var(--accent) 85%, var(--ink));
   line-height: 1;
   pointer-events: none;
 }
@@ -9932,7 +9929,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   box-sizing: border-box;
   border-radius: 7px;
   background: var(--accent);
-  color: var(--accent-text);
+  color: var(--on-accent);
   font-size: 9px;
   line-height: 14px;
   text-align: center;
@@ -9945,7 +9942,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   height: 7px;
   box-sizing: border-box;
   border: 1px solid var(--accent);
-  background: var(--bg-elev);
+  background: var(--surface-raised);
   touch-action: none;
 }
 
@@ -10027,10 +10024,10 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   width: 16px;
   height: 16px;
   padding: 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-s);
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--ink);
   cursor: default;
 }
 
@@ -10050,14 +10047,14 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .prepare-section {
   padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 
 .prepare-head {
   margin: 0 0 6px;
   font-size: var(--fs-sm);
   font-weight: 600;
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .prepare-row {
@@ -10085,12 +10082,12 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   display: flex;
   gap: 6px;
   padding: 6px 10px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 .prepare-proposals-bar span {
   font-size: var(--fs-sm);
-  color: var(--text-dim);
+  color: var(--ink-muted);
   margin-right: auto;
 }
 
@@ -10103,7 +10100,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .prepare-kind {
   margin: 0;
   font-size: var(--fs-xs);
-  color: var(--text-dim);
+  color: var(--ink-muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -10116,13 +10113,13 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .prepare-label {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
 .prepare-hint {
   margin: 0;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
@@ -10131,10 +10128,10 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   width: 100%;
   height: 24px;
   padding: 0 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-s);
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   font: inherit;
   font-size: var(--fs-sm);
 }
@@ -10162,13 +10159,13 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   align-items: center;
   gap: 5px;
   font-size: var(--fs-sm);
-  color: var(--text);
+  color: var(--ink);
 }
 
 .prepare-segmented {
   display: inline-flex;
   align-self: flex-start;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-s);
   overflow: hidden;
 }
@@ -10177,15 +10174,15 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   height: 22px;
   padding: 0 8px;
   border: 0;
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   font: inherit;
   font-size: var(--fs-xs);
   cursor: default;
 }
 
 .prepare-segmented button + button {
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--line);
 }
 
 .prepare-segmented button.is-active {
@@ -10211,10 +10208,10 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   width: 20px;
   height: 24px;
   padding: 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-s);
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   cursor: default;
 }
 
@@ -10268,7 +10265,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .prepare-tab-num {
   min-width: 18px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -10280,7 +10277,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .prepare-tab-kind {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
@@ -10295,6 +10292,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   position: absolute;
   inset: 0;
   display: flex;
-  background: var(--bg);
+  background: var(--surface);
   overflow: hidden;
 }

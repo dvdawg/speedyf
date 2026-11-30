@@ -3,6 +3,7 @@ import { render } from 'solid-js/web';
 import App from './app/App';
 import SettingsWindow from './features/settings/SettingsWindow';
 import './styles/global.css';
+import './styles/design-system.css';
 import { markPlatform } from './lib/platform';
 
 markPlatform(document.documentElement);

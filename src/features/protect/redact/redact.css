@@ -55,10 +55,10 @@
   padding: 4px;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
-  background: var(--bg-elev);
-  box-shadow: var(--shadow);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
 }
 
 .redact-menu-item {
@@ -69,7 +69,7 @@
   border: none;
   border-radius: var(--radius-m);
   background: none;
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
   font-size: var(--fs-md);
   text-align: left;
@@ -83,7 +83,7 @@
 }
 
 .redact-menu-item:disabled {
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .redact-menu-item[aria-checked='true'] {
@@ -93,7 +93,7 @@
 .redact-menu-separator {
   height: 1px;
   margin: 4px 2px;
-  background: var(--border);
+  background: var(--line);
 }
 
 /* ---------- dialogs ---------- */
@@ -104,7 +104,7 @@
 
 .protect-hint {
   margin: 8px 0;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -116,12 +116,12 @@
 
 .protect-input {
   width: 100%;
-  height: var(--control-h);
+  height: var(--control-md);
   padding: 0 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   font: inherit;
   font-size: var(--fs-md);
 }
@@ -172,7 +172,7 @@
 
 .protect-count,
 .protect-detail {
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -208,13 +208,13 @@
   width: 100%;
   margin-bottom: 4px;
   padding: 0;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
 .redact-results {
   margin-top: 12px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
   padding-top: 8px;
 }
 
@@ -222,7 +222,7 @@
   display: flex;
   justify-content: space-between;
   margin-bottom: 4px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
 
@@ -251,6 +251,6 @@
   flex-direction: column;
   gap: 4px;
   margin-top: 12px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-sm);
 }

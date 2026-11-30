@@ -88,7 +88,8 @@ describe('ExtensionsPanel', () => {
     render(() => <ExtensionsPanel />);
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
     // Disabling is the equivalent, and it is the control that must stay.
-    expect(screen.getByRole('button', { name: 'Enabled' })).toBeTruthy();
+    const toggle = screen.getByRole('switch', { name: 'Enable References' }) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
     expect(screen.getByText('Built in')).toBeTruthy();
   });
 
@@ -119,7 +120,8 @@ describe('ExtensionsPanel', () => {
     expect(tags).toHaveLength(1);
     expect(tags[0]!.textContent).toBe('Uses the internet: export.arxiv.org, api.crossref.org');
     // Off, and offered to be switched on: enabling is the consent.
-    expect(screen.getByRole('button', { name: 'Disabled' })).toBeTruthy();
+    const toggle = screen.getByRole('switch', { name: 'Enable Math to LaTeX' }) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
 
     cleanup();
     state.extensions = [

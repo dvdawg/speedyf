@@ -45,10 +45,10 @@
   padding: 4px;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
-  background: var(--bg-elev);
-  box-shadow: var(--shadow);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
 }
 
 .sign-menu-group {
@@ -73,7 +73,7 @@
   border: none;
   border-radius: var(--radius-m);
   background: none;
-  color: var(--text);
+  color: var(--ink);
   font: inherit;
   font-size: var(--fs-md);
   text-align: left;
@@ -99,7 +99,7 @@
   height: 100%;
   padding: 2px 6px;
   border-radius: var(--radius-s);
-  background: var(--page-bg);
+  background: var(--page);
 }
 
 .sign-menu-remove {
@@ -112,7 +112,7 @@
   border: none;
   border-radius: var(--radius-m);
   background: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   cursor: default;
 }
 
@@ -127,7 +127,7 @@
   height: 1px;
   flex: none;
   margin: 4px 6px;
-  background: var(--border);
+  background: var(--line);
 }
 
 .sign-menu-box {
@@ -137,14 +137,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-s);
   color: var(--accent);
 }
 
 .sign-menu-note {
   margin: 4px 8px 4px;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   line-height: 1.35;
 }
@@ -159,9 +159,9 @@
   display: inline-flex;
   margin-bottom: 12px;
   padding: 2px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
+  background: var(--surface-sunken);
 }
 
 .sign-modes button {
@@ -170,15 +170,15 @@
   border: none;
   border-radius: var(--radius-s);
   background: transparent;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-sm);
   cursor: default;
 }
 
 .sign-modes button.is-active {
-  background: var(--bg-elev);
-  color: var(--text);
+  background: var(--surface-raised);
+  color: var(--ink);
   box-shadow: 0 1px 2px rgba(15, 20, 26, 0.12);
 }
 
@@ -191,13 +191,13 @@
 
 .sign-name {
   width: 100%;
-  height: var(--control-h);
+  height: var(--control-md);
   margin-bottom: 10px;
   padding: 0 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--bg-inset);
-  color: var(--text);
+  background: var(--surface-sunken);
+  color: var(--ink);
   font: inherit;
 }
 
@@ -217,9 +217,9 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--page-bg);
+  background: var(--page);
   cursor: default;
 }
 
@@ -247,9 +247,9 @@
   width: 100%;
   height: auto;
   aspect-ratio: 3 / 1;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--page-bg);
+  background: var(--page);
   cursor: crosshair;
   touch-action: none;
   -webkit-user-select: none;
@@ -257,7 +257,7 @@
 }
 
 .sign-pad-line {
-  stroke: var(--border);
+  stroke: var(--line);
   stroke-width: 1;
 }
 
@@ -281,9 +281,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--page-bg);
+  background: var(--page);
 }
 
 .sign-image-preview .signature-art {
@@ -302,10 +302,10 @@
   width: 20px;
   height: 20px;
   padding: 0;
-  border: 2px solid var(--bg-elev);
+  border: 2px solid var(--surface-raised);
   border-radius: 50%;
   background: var(--ink);
-  box-shadow: 0 0 0 1px var(--border);
+  box-shadow: 0 0 0 1px var(--line);
   cursor: default;
 }
 

@@ -171,7 +171,14 @@ describe('polish: SleepyF', () => {
   it('is a dark theme of its own: every shell token the dark theme sets', () => {
     const dark = /:root\[data-theme='dark'\]\s*\{([^}]*)\}/.exec(css)![1]!;
     const sleepy = /:root\[data-sleepy='on'\]\s*\{([^}]*)\}/.exec(css)![1]!;
-    for (const token of ['--bg', '--bg-elev', '--viewer-bg', '--text', '--text-dim', '--accent']) {
+    for (const token of [
+      '--surface',
+      '--surface-raised',
+      '--desk',
+      '--ink',
+      '--ink-muted',
+      '--accent',
+    ]) {
       expect(dark).toContain(`${token}:`);
       expect(sleepy).toContain(`${token}:`);
     }
@@ -183,12 +190,12 @@ describe('polish: page presentation', () => {
     expect(PAGE_GAP).toBeGreaterThanOrEqual(12);
     expect(PAGE_GAP).toBeLessThanOrEqual(16);
     expect(/(?:^|})\s*\.page\s*\{([^}]*)\}/.exec(css)![1]).toContain(
-      'box-shadow: var(--page-shadow)'
+      'box-shadow: var(--shadow-page)'
     );
     const dark = /:root\[data-theme='dark'\]\s*\{([^}]*)\}/.exec(css)![1]!;
-    expect(rootTokens()).toContain('--page-shadow:');
-    expect(dark).toContain('--page-shadow:');
-    expect(dark).toContain('--viewer-bg:');
+    expect(rootTokens()).toContain('--shadow-page:');
+    expect(dark).toContain('--shadow-page:');
+    expect(dark).toContain('--desk:');
   });
 });
 
