@@ -28,7 +28,7 @@
 use super::lookup::NetworkEdges;
 use super::references::DocRefs;
 use super::store::PaperStore;
-use super::suggest::works_by_paper;
+use super::suggest::cited_works;
 use super::types::RelatedItemDto;
 use super::LibraryEntry;
 use std::collections::{HashMap, HashSet};
@@ -43,7 +43,7 @@ pub const MIN_CO_CITED: u32 = 2;
 pub const DIRECT_WEIGHT: f32 = 0.5;
 
 /// One item's works, each a set of keys, a work read twice folded into one.
-fn fold(works: &[Vec<String>]) -> Vec<Vec<&str>> {
+pub(super) fn fold(works: &[Vec<String>]) -> Vec<Vec<&str>> {
     let mut folded: Vec<Vec<&str>> = Vec::new();
     for work in works {
         let keys: Vec<&str> = work.iter().map(String::as_str).collect();
@@ -105,19 +105,7 @@ impl PaperStore {
             return Vec::new();
         };
         let tables = self.citation_tables();
-        let mut works = works_by_paper(self, &tables, entries, refs, network);
-        // What the network says cites each item, as the citer's own work.
-        for (index, paper) in self.papers.iter().enumerate() {
-            for id in paper.citation_ids() {
-                for citing in network.cites.get(&id).map(Vec::as_slice).unwrap_or(&[]) {
-                    if let Some(&source) = tables.by_id.get(citing) {
-                        if source != index {
-                            works[source].push(vec![format!("p:{index}")]);
-                        }
-                    }
-                }
-            }
-        }
+        let works = cited_works(self, &tables, entries, refs, network);
         let folded: Vec<Vec<Vec<&str>>> = works.iter().map(|w| fold(w)).collect();
 
         // Key -> the items citing a work under it, each once, in index order.

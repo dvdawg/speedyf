@@ -30,9 +30,10 @@ use crate::library::papers::{LookupPlan, LookupTarget};
 use crate::library::store::now_unix_secs;
 use crate::library::store::PaperStore;
 use crate::library::types::{
-    CitationLinksDto, DuplicateGroupDto, GraphDto, LibraryCountsDto, LibraryDataInfoDto,
-    LookupBatchDto, LookupCandidateDto, LookupMode, LookupResultDto, MetaPatchDto, MissingWorkDto,
-    PaperDto, PaperFilterDto, PaperListDto, PapernessDto, ProjectDto, ProjectSuggestionDto,
+    CitationLinksDto, DuplicateGroupDto, GraphDto, ItemSuggestionDto, LibraryCountsDto,
+    LibraryDataInfoDto, LookupBatchDto, LookupCandidateDto, LookupMode, LookupResultDto,
+    MetaPatchDto, MissingWorkDto, PaperDto, PaperFilterDto, PaperListDto, PapernessDto, ProjectDto,
+    ProjectSuggestionDto,
 };
 use std::collections::HashMap;
 use std::future::Future;
@@ -427,6 +428,26 @@ pub async fn library_file_into_inbox(
         .call_async(Priority::HoverPreview, 0, move |respond| {
             Work::LibraryScanFile {
                 path: filed,
+                respond,
+            }
+        })
+        .await
+}
+
+/// Keep a PDF from outside the library folders where it is - no copy, and
+/// its folder does not join the library - scan it and return its item. A
+/// file rebuilt in place (slides compiled again) stays the same item.
+#[tauri::command]
+pub async fn library_add_file(
+    state: tauri::State<'_, EngineState>,
+    path: String,
+) -> AppResult<PaperDto> {
+    let engine = state.0.clone();
+    let file = engine.add_library_file(&PathBuf::from(path))?;
+    engine
+        .call_async(Priority::HoverPreview, 0, move |respond| {
+            Work::LibraryScanFile {
+                path: file,
                 respond,
             }
         })
@@ -1193,6 +1214,24 @@ pub async fn library_suggest_projects(
         let (entries, refs, network) = citation_inputs(&engine);
         let store = engine.0.papers.lock();
         Ok(store.suggest_projects(&paper_id, &entries, &refs, &network))
+    })
+    .await
+    .map_err(|error| AppError::Internal(format!("library task failed: {error}")))?
+}
+
+/// Items outside the project that the citation graph ties to its members,
+/// at most eight, strongest first (`PaperStore::suggest_items`). Read-only,
+/// against the same snapshots as `library_suggest_projects`.
+#[tauri::command]
+pub async fn library_suggest_items(
+    state: tauri::State<'_, EngineState>,
+    project_id: String,
+) -> AppResult<Vec<ItemSuggestionDto>> {
+    let engine = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (entries, refs, network) = citation_inputs(&engine);
+        let store = engine.0.papers.lock();
+        store.suggest_items(&project_id, &entries, &refs, &network)
     })
     .await
     .map_err(|error| AppError::Internal(format!("library task failed: {error}")))?

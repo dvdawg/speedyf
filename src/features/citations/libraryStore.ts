@@ -8,6 +8,7 @@ import { createStore } from 'solid-js/store';
 import { engine, isEngineError } from '../../lib/transport/engine';
 import type { LibraryHit, LibraryStatus } from '../../types/engine';
 import { settings, updateSettings } from '../../stores/settings';
+import { flashStatus } from '../../stores/statusMessage';
 
 const defaultLibraryStatus: LibraryStatus = {
   roots: settings.libraryRoots,
@@ -37,6 +38,11 @@ const [state, setState] = createStore<{
   searching: false,
   truncated: false,
 });
+
+/** A removal this soon after the last one is the same double click. */
+export const REMOVE_GUARD_MS = 600;
+let lastRemoval = -Infinity;
+const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 
 let libraryStatusSeq = 0;
 let searchSeq = 0;
@@ -102,11 +108,22 @@ export const libraryStore = {
     await libraryStore.changeFolder(selected, true);
   },
 
+  /** One click, no sheet, but said with Undo beside it: a removed folder's
+   * items go missing, and their reference lists leave the graph. A second
+   * removal hard on the heels of the first is a double click landing on
+   * the row that slid up under the pointer, and is ignored. */
   async removeLibraryFolder(path: string): Promise<void> {
-    await libraryStore.changeFolder(path, false);
+    const now = Date.now();
+    if (now - lastRemoval < REMOVE_GUARD_MS) return;
+    lastRemoval = now;
+    if (!(await libraryStore.changeFolder(path, false))) return;
+    flashStatus(`Removed ${folderName(path)} from the library`, {
+      action: { label: 'Undo', run: () => void libraryStore.changeFolder(path, true) },
+    });
   },
 
-  async changeFolder(path: string, add: boolean): Promise<void> {
+  /** Whether the engine took the change. */
+  async changeFolder(path: string, add: boolean): Promise<boolean> {
     try {
       await engine.changeLibraryRoot(path, add);
       for (const listener of changeListeners) listener();
@@ -114,8 +131,10 @@ export const libraryStore = {
       updateSettings({ libraryRoots: next.roots });
       // Results from a folder that just left would otherwise linger.
       if (state.query.trim()) void libraryStore.runSearch(state.query);
+      return true;
     } catch (error) {
       setState('libraryError', isEngineError(error) ? error.message : String(error));
+      return false;
     }
   },
 

@@ -19,6 +19,8 @@ export interface GraphViewPrefs {
   missing: { on: boolean; min: number };
   /** Ghosts for works cited with at least `min` members. */
   citedWith: { on: boolean; min: number };
+  /** Items the citation graph suggests for the project, drawn faint. */
+  suggested: boolean;
 }
 
 export const PREFS_KEY = 'speedyf-graph-view-v1';
@@ -35,6 +37,7 @@ export const DEFAULT_PREFS: GraphViewPrefs = {
   unlinked: 'hide',
   missing: { on: false, min: 2 },
   citedWith: { on: false, min: 2 },
+  suggested: false,
 };
 
 const clampInt = (value: unknown, lo: number, hi: number, fallback: number) =>
@@ -78,6 +81,7 @@ export function loadPrefs(): GraphViewPrefs {
       on: citedWith.on === true,
       min: clampInt(citedWith.min, CITED_WITH_MIN, CITED_WITH_MAX, DEFAULT_PREFS.citedWith.min),
     },
+    suggested: raw.suggested === true,
   };
 }
 

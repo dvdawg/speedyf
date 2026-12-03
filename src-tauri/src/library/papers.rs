@@ -729,9 +729,14 @@ impl PaperRecord {
     /// publisher, a thesis its school (kept as `publisher`), `@misc`
     /// nothing more. A paper of no known kind is asked for a venue - it is
     /// most likely an article whose journal is unknown - unless it is an
-    /// arXiv-only work, which goes out as `@misc` with an eprint.
+    /// arXiv-only work, which goes out as `@misc` with an eprint. Nothing
+    /// for a record that is not a paper: slides or a manual filed in a
+    /// project are not asked for a venue.
     pub fn incomplete(&self) -> Vec<String> {
         let mut missing = Vec::new();
+        if !self.is_paper() {
+            return missing;
+        }
         if self.authors().is_empty() {
             missing.push("authors".to_owned());
         }
@@ -2856,6 +2861,10 @@ mod tests {
         kind(&mut paper, PaperKind::Article);
         assert_eq!(paper.incomplete(), ["venue"]);
         kind(&mut paper, PaperKind::Misc);
+        assert!(paper.incomplete().is_empty());
+        // Slides filed in a project are not asked for anything.
+        kind(&mut paper, PaperKind::Article);
+        paper.paper_override = Some(false);
         assert!(paper.incomplete().is_empty());
     }
 

@@ -6255,6 +6255,58 @@ textarea.paper-field-input {
   color: var(--ink);
 }
 
+/* Items the citation graph suggests for the project: a folded section at
+   the end of its list, dimmer than the members, never sticky. */
+.paper-suggested {
+  margin-top: 10px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.paper-suggested-head {
+  position: static;
+  width: 100%;
+  margin-top: 0;
+  border: 0;
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  text-align: left;
+}
+
+.paper-row.is-suggested .paper-row-main {
+  opacity: 0.72;
+}
+
+.paper-row.is-suggested:hover .paper-row-main,
+.paper-row.is-suggested.is-selected .paper-row-main {
+  opacity: 1;
+}
+
+.paper-suggested-dismiss {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--text-dim);
+  opacity: 0;
+  cursor: default;
+}
+
+.paper-row.is-suggested:hover .paper-suggested-dismiss,
+.paper-suggested-dismiss:focus-visible {
+  opacity: 1;
+}
+
+.paper-suggested-dismiss:hover {
+  color: var(--text);
+}
+
 /* A project the citation graph suggests: one quiet line under the
    project checkboxes, in the reader's panel and the detail column. */
 .project-suggestion {
@@ -7765,6 +7817,24 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 /* A cited-with ghost's lines to its members: the ghost edge, dashed. */
 .graph-edge.is-with {
   stroke-dasharray: 3 3;
+}
+
+/* An item suggested for the project: a real item, so a dot, but outlined
+   and dashed like a ghost, and its lines dashed longer than cited-with's. */
+.graph-node.is-suggested .graph-node-dot {
+  fill: var(--bg-elev);
+  stroke: var(--text-dim);
+  stroke-opacity: 0.75;
+  stroke-dasharray: 3 2;
+}
+
+.graph-node.is-suggested.is-selected .graph-node-dot {
+  stroke: var(--accent);
+  stroke-opacity: 1;
+}
+
+.graph-edge.is-suggested {
+  stroke-dasharray: 5 3;
 }
 
 /* Find in graph: what does not match steps back as it does around a

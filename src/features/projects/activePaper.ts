@@ -26,6 +26,7 @@ import type { Paper } from '../../types/engine';
 const papers = new Map<string, Paper | null>();
 const [version, setVersion] = createSignal(0);
 const bump = () => setVersion((v) => v + 1);
+let refreshSeq = 0;
 
 function activePath(): string | null {
   const doc = activeTab()?.documentStore.state;
@@ -54,12 +55,22 @@ export function rememberPaper(path: string, paper: Paper | null): void {
   bump();
 }
 
-/** Every cached record may be stale after `library:changed` — a membership
- * toggled, a lookup that rewrote the cite key — so the table is emptied and
- * the panel refills it. */
+/** Every cached record may be stale after `library:changed` - a membership
+ * toggled, a lookup that rewrote the cite key. The active document's
+ * answer is kept and asked for again at once, so the palette's rows built
+ * on it do not drop out while the library churns (a scan sends a change
+ * every few seconds, and the Paper panel that used to refill the table may
+ * be closed). The rest go, to be asked for when shown. */
 export function forgetPapers(): void {
-  papers.clear();
-  bump();
+  const path = activePath();
+  let dropped = false;
+  for (const key of [...papers.keys()]) {
+    if (key === path) continue;
+    papers.delete(key);
+    dropped = true;
+  }
+  if (dropped) bump();
+  if (path && papers.has(path)) void refreshActivePaper();
 }
 
 /** The slow path, for a command that runs before the panel has ever been
@@ -68,8 +79,10 @@ export function forgetPapers(): void {
 export async function refreshActivePaper(): Promise<Paper | null> {
   const path = activePath();
   if (!path) return null;
+  const mine = ++refreshSeq;
   const paper = await engine.libraryPaperForPath(path);
-  // Only worth keeping if the user is still on the same document.
-  if (activePath() === path) rememberPaper(path, paper);
+  // Only worth keeping if the user is still on the same document, and no
+  // later ask has been sent: answers can land out of order.
+  if (activePath() === path && mine === refreshSeq) rememberPaper(path, paper);
   return paper;
 }

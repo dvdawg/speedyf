@@ -195,6 +195,19 @@ export default function GraphViewMenu(props: {
             />
           </Show>
         </Segmented>
+        <Segmented
+          label="Suggested"
+          value={store.state.suggestedOn ? 'on' : 'off'}
+          choices={[
+            { value: 'off', label: 'Off' },
+            {
+              value: 'on',
+              label: 'On',
+              title: 'Show library items outside this project that its members are tied to',
+            },
+          ]}
+          onPick={(v) => store.setSuggestedOn(v === 'on')}
+        />
       </Show>
     </div>
   );

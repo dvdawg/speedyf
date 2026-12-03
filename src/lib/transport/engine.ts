@@ -60,6 +60,7 @@ import type {
   Paperness,
   PersonItems,
   Project,
+  ItemSuggestion,
   ProjectSuggestion,
   RelatedItem,
 } from '../../types/engine';
@@ -242,6 +243,9 @@ export interface EngineApi {
   /** Copies a PDF from outside the library into `inboxDir`, scans the copy
    * and returns its paper. */
   libraryFileIntoInbox(path: string, inboxDir: string): Promise<Paper>;
+  /** Keeps a PDF from outside the library folders where it is - no copy,
+   * and its folder does not join - scans it and returns its item. */
+  libraryAddFile(path: string): Promise<Paper>;
   /** BibTeX for these papers, in this order. */
   libraryBibtex(paperIds: string[]): Promise<string>;
   /** Pins these papers' cite keys, as copying BibTeX does, without
@@ -293,6 +297,9 @@ export interface EngineApi {
   /** The items most related to this one by the citation graph, offline: at
    * most five, strongest first. Empty for an id that names no item. */
   libraryRelatedItems(paperId: string): Promise<RelatedItem[]>;
+  /** Items outside the project that the citation graph ties to its
+   * members, at most eight, strongest first. Rejects for an unknown id. */
+  librarySuggestItems(projectId: string): Promise<ItemSuggestion[]>;
   /** Groups of records the engine suspects are one work. */
   libraryDuplicates(): Promise<DuplicateGroup[]>;
   /** Merges `mergeIds` into `keepId`: files, memberships, identifiers, best
@@ -424,6 +431,7 @@ export const engine: EngineApi = {
   libraryPreview: (paperId) => invoke('library_preview', { paperId }),
   libraryClassifyDocument: (docId) => invoke('library_classify_document', { docId }),
   libraryFileIntoInbox: (path, inboxDir) => invoke('library_file_into_inbox', { path, inboxDir }),
+  libraryAddFile: (path) => invoke('library_add_file', { path }),
   libraryBibtex: (paperIds) => invoke('library_bibtex', { paperIds }),
   libraryPinKeys: (paperIds) => invoke('library_pin_keys', { paperIds }),
   libraryExportBib: (projectId, path) => invoke('library_export_bib', { projectId, path }),
@@ -458,6 +466,7 @@ export const engine: EngineApi = {
     }),
   librarySuggestProjects: (paperId) => invoke('library_suggest_projects', { paperId }),
   libraryRelatedItems: (paperId) => invoke('library_related_items', { paperId }),
+  librarySuggestItems: (projectId) => invoke('library_suggest_items', { projectId }),
   libraryDuplicates: () => invoke('library_duplicates'),
   libraryMergePapers: (keepId, mergeIds) => invoke('library_merge_papers', { keepId, mergeIds }),
   libraryUnmerge: (paperId) => invoke('library_unmerge', { paperId }),
