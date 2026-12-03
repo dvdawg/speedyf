@@ -40,8 +40,8 @@
    * it, so a row's text lands on the gutter and its hover fill in the half. */
   --col-gutter: 16px;
   /* The tab strip's row. On macOS it is also the title bar, and the traffic
-     lights are centred on it: keep trafficLightPosition.y in
-     tauri.conf.json at 2 + half of this. */
+     lights are centred on its 30px tabs, which stand on its bottom edge:
+     keep trafficLightPosition.y in tauri.conf.json at 2 + this - 15. */
   --bar-tabs: 38px;
   /* Where a sheet hangs from; see .sheet-backdrop. */
   --sheet-top: 0px;
@@ -1174,7 +1174,7 @@ textarea:focus-visible {
 
 /* macOS: the title bar is folded into this row (titleBarStyle Overlay in
    tauri.conf.json) and the traffic lights sit on its left end, at x 14 to
-   74 and centred 19px down - half of --bar-tabs. Full screen hides them
+   74 and centred 23px down, level with the tabs' middle. Full screen hides them
    and the row takes its room back. Windows and Linux keep a native title
    bar above the row. */
 :root[data-platform='macos']:not([data-fullscreen]) .tab-strip {

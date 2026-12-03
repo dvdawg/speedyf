@@ -171,6 +171,37 @@
 .tab-pill.is-active .tab-pill-close:hover {
   background: var(--row-hover);
 }
+/* One centre line for the row. The tabs stand on the toolbar, so their
+   middle is 23px down (38 - 30 / 2), not the strip's 19; the strip's
+   buttons and the traffic lights (tauri.conf.json) sit on it too. */
+.tab-strip > .icon-btn {
+  align-self: flex-end;
+  margin-bottom: calc((30px - var(--control-md)) / 2);
+}
+/* The close x: smaller than the name and quiet until the tab is in play. */
+.tab-pill {
+  padding-right: var(--space-6);
+}
+.tab-pill-close,
+.tab-pill.is-active .tab-pill-close {
+  height: 18px;
+  min-width: 18px;
+  border-radius: var(--radius-s);
+  color: var(--ink-faint);
+}
+.tab-pill-close svg {
+  width: 12px;
+  height: 12px;
+}
+.tab-pill:hover .tab-pill-close,
+.tab-pill.is-active .tab-pill-close {
+  color: var(--ink-muted);
+}
+.tab-pill .tab-pill-close:hover,
+.tab-pill.is-active .tab-pill-close:hover {
+  background: var(--row-hover);
+  color: var(--ink);
+}
 
 /* ---------- toolbar and icon buttons: colour means pressed ---------- */
 .icon-btn {
