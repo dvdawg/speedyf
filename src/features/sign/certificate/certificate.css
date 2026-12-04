@@ -207,9 +207,7 @@
 }
 
 .cert-dialog .cert-check input:focus-visible,
-.cert-dialog .cert-identity input:focus-visible,
-.cert-field select:focus-visible,
-.modal .cert-input:focus-visible {
+.cert-dialog .cert-identity input:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }

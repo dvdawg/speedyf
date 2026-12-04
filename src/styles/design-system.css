@@ -279,17 +279,41 @@
   box-shadow: 0 0 0 1px var(--line);
 }
 
-/* ---------- fields ---------- */
+/* ---------- fields ----------
+   One field: a --line-strong edge (3:1 against its surface), and focus as
+   an accent edge doubled by a 1px accent ring, never a halo. Two lists, so
+   no field's own state rule (an invalid value's danger edge) is
+   outranked: classes alone, and the few fields reached through a parent. */
+:is(.ext-setting-text, .library-setting-contact, .ext-add-row input) {
+  height: var(--control-md);
+  padding: 0 var(--space-8);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-m);
+  background: var(--surface-sunken);
+  color: var(--ink);
+}
 :is(
   .tb-input,
   .search-input,
   .library-search-field,
-  .print-field input[type='number'],
   .print-range-input,
-  .modal input[type='password'],
-  .modal input[type='text'],
   .projects-inline-input,
   .paper-search,
+  .ext-setting-text,
+  .library-setting-contact,
+  .prepare-input,
+  .paper-field-input,
+  .mk-fix-input,
+  .mk-textarea,
+  .mk-overall-field
+) {
+  border-color: var(--line-strong);
+}
+:is(
+  .print-field select,
+  .print-field input[type='number'],
+  .modal input[type='password'],
+  .modal .cert-input,
   .ext-add-row input
 ) {
   border-color: var(--line-strong);
@@ -298,12 +322,23 @@
   .tb-input,
   .search-input,
   .print-range-input,
-  .modal input[type='password'],
-  .modal input[type='text'],
   .projects-inline-input,
+  .ext-setting-text,
+  .library-setting-contact,
+  .prepare-input,
+  .paper-field-input,
+  .mk-fix-input,
+  .mk-textarea,
+  .mk-overall-field
+):focus-visible,
+:is(.library-search-field, .paper-search):focus-within,
+:is(
+  .print-field input[type='number'],
+  .modal input[type='password'],
+  .modal .cert-input,
   .ext-add-row input
 ):focus-visible,
-:is(.library-search-field, .paper-search):focus-within {
+select:not(.form-select, .form-combo-picker, .library-search-scope, .mk-kind-select):focus-visible {
   border-color: var(--accent);
   outline: none;
   box-shadow: 0 0 0 1px var(--accent);
@@ -388,8 +423,8 @@ input[type='radio']:not(.page *):checked {
   background-color: var(--surface-sunken);
 }
 :is(input[type='checkbox'], input[type='radio']):not(.page *):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 /* Settings that apply at once, and an extension's enable, are switches. */

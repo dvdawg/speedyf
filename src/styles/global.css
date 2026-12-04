@@ -127,6 +127,19 @@
   box-sizing: border-box;
 }
 
+/* Controls take the interface's face and size from their context. WebKit
+   otherwise gives them its own (font: -webkit-small-control), the system
+   font, beside Plex. Zero specificity: a control's own rule wins. */
+:where(button, input, select, textarea) {
+  font: inherit;
+}
+
+/* One placeholder colour for every field in the chrome. */
+:where(input, textarea):not(:where(.page *))::placeholder {
+  color: var(--ink-faint);
+  opacity: 1;
+}
+
 html,
 body,
 #root {
@@ -2520,13 +2533,8 @@ html.is-dragging-tab * {
   background: var(--surface-sunken);
 }
 
-/* The wrapper is the control, so the wrapper carries the focus ring. The
-   global `input:focus-visible` rule would otherwise draw a second ring around
-   the bare input nested inside this one. */
-.library-search-field:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
+/* The wrapper is the control, so the wrapper carries the focus (the field
+   rule in design-system.css); the bare input inside draws none. */
 
 .library-search-field svg {
   flex: none;
@@ -2606,13 +2614,10 @@ html.is-dragging-tab * {
   color: var(--ink);
 }
 
-/* The shared `--focus-ring` spaces itself with `--surface-raised`, which is white —
-   a visible halo against this panel's `--surface`. A soft accent glow sits on the
-   panel background in either theme. */
 .library-search-clear:focus-visible,
 .library-folder-remove:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--focus-ring);
 }
 
 .library-status {
@@ -3046,14 +3051,18 @@ html.is-dragging-tab * {
 .print-field input[type='number'],
 .print-range-input {
   width: 100%;
-  height: 30px;
+  height: var(--control-md);
   padding: 0 7px;
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--surface-sunken);
+  background-color: var(--surface-sunken);
   color: var(--ink);
   font: inherit;
   font-size: var(--fs-md);
+}
+
+.print-field select {
+  padding-right: 24px;
 }
 
 .print-row {
@@ -3076,7 +3085,7 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 30px;
+  height: var(--control-md);
 }
 
 .print-choice {
@@ -5510,7 +5519,7 @@ textarea.form-input {
 
 .projects-error-dismiss:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--focus-ring);
 }
 
 .projects-columns {
@@ -5727,11 +5736,6 @@ textarea.form-input {
   background: var(--surface-raised);
   color: var(--ink);
   font: inherit;
-}
-
-.projects-inline-input:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 /* Delete asks inside the row, which grows to fit the question. */
@@ -6181,13 +6185,13 @@ textarea.paper-field-input {
   resize: vertical;
 }
 
-.paper-field-input:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--accent-soft);
+.paper-field-input[aria-invalid='true'],
+.paper-field-input[aria-invalid='true']:focus-visible {
+  border-color: var(--danger);
 }
 
-.paper-field-input[aria-invalid='true'] {
-  border-color: var(--danger);
+.paper-field-input[aria-invalid='true']:focus-visible {
+  box-shadow: 0 0 0 1px var(--danger);
 }
 
 /* Provenance: dim, small, and never in the way of the value. */
@@ -9200,13 +9204,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   overflow: hidden;
 }
 
-.mk-overall-field::placeholder,
-.mk-textarea::placeholder,
-.mk-fix-input::placeholder {
-  color: var(--ink-muted);
-  opacity: 0.8;
-}
-
 /* Filter */
 
 .mk-filter {
@@ -9596,12 +9593,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   display: block;
   min-height: 34px;
   overflow: hidden;
-}
-
-.mk-textarea:focus,
-.mk-overall-field:focus,
-.mk-fix-input:focus {
-  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
 }
 
 .mk-fix-row {
