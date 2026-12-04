@@ -148,7 +148,6 @@
   align-items: flex-end;
 }
 .tab-pill {
-  height: 30px;
   border: 1px solid transparent;
   border-bottom: 0;
   border-radius: var(--radius-m) var(--radius-m) 0 0;

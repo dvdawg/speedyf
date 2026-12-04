@@ -1247,7 +1247,7 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
+  height: 30px;
   /* Stops shrinking while a name is still worth reading. Below about this,
      every arXiv tab reads "2605…" and the strip stops being navigable. */
   min-width: 132px;
