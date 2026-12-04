@@ -1597,6 +1597,15 @@ impl PaperStore {
             .collect()
     }
 
+    /// The fingerprint the store has for the file at `path`.
+    pub fn fingerprint_of(&self, path: &Path) -> Option<String> {
+        self.papers
+            .iter()
+            .flat_map(|paper| &paper.files)
+            .find(|file| Path::new(&file.path) == path)
+            .and_then(|file| file.fingerprint.clone())
+    }
+
     /// The projects' linked folders that are gone from where they were.
     pub fn lost_project_folders(&self) -> Vec<PathBuf> {
         let mut lost: Vec<PathBuf> = Vec::new();

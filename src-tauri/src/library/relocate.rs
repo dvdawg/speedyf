@@ -49,6 +49,20 @@ pub fn find_moved_folder(lost: &Path, known: &[KnownFile]) -> Option<PathBuf> {
     search(lost, known, true)
 }
 
+/// Where the single file that was at `lost` is now, with the same name
+/// and the same content: in a folder of its old folder's name, or (on
+/// macOS) wherever Spotlight finds its name. Without a fingerprint there
+/// is nothing to confirm a find by, so nothing is found.
+pub fn find_moved_file(lost: &Path, fingerprint: Option<&str>) -> Option<PathBuf> {
+    let fingerprint = fingerprint?;
+    let (folder, name) = (lost.parent()?, lost.file_name()?);
+    let known = [KnownFile {
+        rel: PathBuf::from(name),
+        fingerprint: Some(fingerprint.to_owned()),
+    }];
+    search(folder, &known, true).map(|found| found.join(name))
+}
+
 /// `wide` adds the home folder and Spotlight to the nearest ancestor.
 fn search(lost: &Path, known: &[KnownFile], wide: bool) -> Option<PathBuf> {
     let sample = sample(known);
@@ -288,6 +302,24 @@ mod tests {
             search(&old, &files, false),
             Some(new.canonicalize().unwrap())
         );
+    }
+
+    #[test]
+    fn finds_a_single_file_whose_folder_moved() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("talk/talk.pdf");
+        write(&old, b"%PDF talk");
+        let fingerprint = crate::library::content_fingerprint(&old);
+        let new = dir.path().join("writing/talk");
+        fs::create_dir_all(new.parent().unwrap()).unwrap();
+        fs::rename(old.parent().unwrap(), &new).unwrap();
+        let known = [KnownFile {
+            rel: PathBuf::from("talk.pdf"),
+            fingerprint,
+        }];
+        let found = search(old.parent().unwrap(), &known, false).map(|f| f.join("talk.pdf"));
+        assert_eq!(found, Some(new.join("talk.pdf").canonicalize().unwrap()));
+        assert_eq!(find_moved_file(&old, None), None);
     }
 
     #[test]

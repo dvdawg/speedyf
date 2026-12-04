@@ -496,6 +496,34 @@ impl LibraryState {
         lost
     }
 
+    /// The single files the library holds that are gone from where they were.
+    pub fn lost_files(&self) -> Vec<PathBuf> {
+        self.files
+            .iter()
+            .filter(|file| !file.is_file())
+            .cloned()
+            .collect()
+    }
+
+    /// The single file that was `from` is at `to` now: it takes `from`'s
+    /// place and is scanned. False when `from` is not one of them.
+    pub fn relocate_file(&mut self, from: &Path, to: &Path) -> bool {
+        let Ok(to) = to.canonicalize() else {
+            return false;
+        };
+        let Some(index) = self.files.iter().position(|file| file == from) else {
+            return false;
+        };
+        if self.files.contains(&to) || contained_in_any(&self.roots, &to).is_some() {
+            self.files.remove(index);
+        } else {
+            self.files[index] = to;
+        }
+        self.persist_root();
+        self.schedule_scan();
+        true
+    }
+
     /// The folder that was `from` is at `to` now: it takes `from`'s place
     /// and is scanned. False when `from` is not a library folder or `to`
     /// is not a folder.
@@ -3134,6 +3162,20 @@ mod tests {
         assert!(state.lost_folders().is_empty());
         assert!(state.roots().contains(&new.canonicalize().unwrap()));
         assert!(!state.relocate_root(&old, &new));
+
+        // A single file moved with its folder.
+        // Outside every root: a file in one is left to it.
+        let outside = tempfile::tempdir().expect("outside");
+        let talk = outside.path().join("talk/t.pdf");
+        fs::create_dir_all(talk.parent().unwrap()).unwrap();
+        fs::write(&talk, b"%PDF t").unwrap();
+        let talk = state.add_file(&talk).unwrap();
+        let moved = outside.path().join("writing-talk.pdf");
+        fs::rename(&talk, &moved).unwrap();
+        assert_eq!(state.lost_files(), vec![talk.clone()]);
+        assert!(state.relocate_file(&talk, &moved));
+        assert!(state.lost_files().is_empty());
+        assert!(!state.relocate_file(&talk, &moved));
 
         // Removing a lost folder forgets it.
         let mut state = LibraryState::load(app_data.path().to_path_buf());

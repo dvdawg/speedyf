@@ -552,7 +552,10 @@ impl EngineShared {
     /// the items' file paths and the projects' folders alike; then a scan
     /// reattaches whatever moved within it. Whether anything changed.
     pub(crate) fn relocate_folder(self: &Arc<Self>, from: &Path, to: &Path) -> bool {
-        let root = self.library.lock().relocate_root(from, to);
+        let root = {
+            let mut library = self.library.lock();
+            library.relocate_root(from, to) || library.relocate_file(from, to)
+        };
         let to = to.canonicalize().unwrap_or_else(|_| to.to_path_buf());
         let flushed = {
             let mut papers = self.papers.lock();
@@ -567,8 +570,8 @@ impl EngineShared {
         root || moved
     }
 
-    /// Look for the library's folders and the projects' linked folders
-    /// that are gone from where they were, on a thread of its own (it
+    /// Look for the library's folders, the projects' linked folders and
+    /// the library's single files that are gone from where they were, on a thread of its own (it
     /// walks folders and may ask Spotlight), and follow each one found
     /// (`library::relocate`). One search at a time; a second call while
     /// one runs is dropped.
@@ -598,6 +601,21 @@ impl EngineShared {
                         found.display()
                     );
                     shared.relocate_folder(&folder, &found);
+                }
+                let files = shared.library.lock().lost_files();
+                for file in files {
+                    let fingerprint = shared.papers.lock().fingerprint_of(&file);
+                    let Some(found) =
+                        crate::library::relocate::find_moved_file(&file, fingerprint.as_deref())
+                    else {
+                        continue;
+                    };
+                    log::info!(
+                        "library file {} moved to {}",
+                        file.display(),
+                        found.display()
+                    );
+                    shared.relocate_folder(&file, &found);
                 }
                 shared.relocating.store(false, Ordering::Release);
             });
@@ -642,9 +660,10 @@ impl crate::library::watch::WatchSink for EngineWatchSink {
         let Some(shared) = self.0.upgrade() else {
             return;
         };
-        // A library folder itself went: moved, most likely. Look for it.
+        // A library folder or single file itself went: moved, most likely.
+        // Look for it.
         let root_gone = {
-            let roots = shared.library.lock().roots();
+            let roots = shared.library.lock().scan_roots();
             gone.iter()
                 .any(|g| roots.iter().any(|root| root.starts_with(g)))
         };
