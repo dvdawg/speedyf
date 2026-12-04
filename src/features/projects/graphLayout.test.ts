@@ -489,6 +489,13 @@ describe('placeLabels', () => {
     expect(['above', 'below']).toContain(shown.get('a'));
   });
 
+  it('keeps a fixed label on its side, in the way or not', () => {
+    const shown = placeLabels([{ ...box('a', 0), prefer: 'right', fixed: true }], {
+      segments: [[0, 0, 120, 0]],
+    });
+    expect(shown.get('a')).toBe('right');
+  });
+
   it('stays on its last side unless another is clearly better', () => {
     expect(placeLabels([{ ...box('a', 0), prefer: 'left' }]).get('a')).toBe('left');
     const busy = placeLabels([{ ...box('a', 0), prefer: 'left' }], {

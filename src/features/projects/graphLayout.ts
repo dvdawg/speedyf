@@ -641,6 +641,9 @@ export interface LabelBox {
   height?: number;
   force?: boolean;
   prefer?: LabelSide | undefined;
+  /** Only `prefer` is tried: a label that must not move, like a dragged
+   * node's. */
+  fixed?: boolean;
 }
 
 /** What a label should keep clear of: every drawn dot, every drawn edge
@@ -733,7 +736,8 @@ export function placeLabels(
     if (shown.has(box.id)) continue;
     let best: { side: LabelSide; rect: Rect; cost: number } | null = null;
     let fallback: { side: LabelSide; rect: Rect; cost: number } | null = null;
-    for (const side of LABEL_SIDES) {
+    const sides = box.fixed && box.prefer ? [box.prefer] : LABEL_SIDES;
+    for (const side of sides) {
       const rect = labelRect(side, box.x, box.y, box.r, box.width, box.height);
       const c = cost(box, side, rect);
       if (!fallback || c < fallback.cost) fallback = { side, rect, cost: c };

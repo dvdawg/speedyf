@@ -960,6 +960,7 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     const resting = rest();
     const texts = labelText();
     const boxes: LabelBox[] = [];
+    const held = dragging();
     const add = (id: string, force: boolean) => {
       const p = resting.get(id);
       if (!p) return;
@@ -970,9 +971,13 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
         r: radius(id),
         width: labelWidth(isGhost(id) ? labelFor(id) : (texts.get(id) ?? '')),
         force,
-        prefer: untrack(() => labelSide[id]),
+        prefer: untrack(() => labelSide[id]) ?? (id === held ? 'right' : undefined),
+        fixed: id === held,
       });
     };
+    // A dragged node keeps its label in view, on the side it had, so it
+    // neither hops nor vanishes under the pointer.
+    if (held) add(held, true);
     const place = () => placeLabels(boxes, labelObstacles());
     const h = hot();
     if (h) add(h, true);
@@ -1093,12 +1098,16 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     const width = Math.min(CARD_WIDTH, W - 2 * CARD_MARGIN);
     const x = t.x + p.x;
     const y = t.y + p.y;
-    const reach = radius(id) + CARD_GAP;
+    // Clear of the node's own label when it sits on the card's side.
+    const label = untrack(() => (labelOn[id] ? labelSide[id] : undefined));
+    const past = labelWidth(labelFor(id) || (row ? nodeLabel(row) : '')) + LABEL_GAP;
+    const reachRight = radius(id) + CARD_GAP + (label === 'right' ? past : 0);
+    const reachLeft = radius(id) + CARD_GAP + (label === 'left' ? past : 0);
     let side: 'left' | 'right' = 'right';
-    let left = x + reach;
-    if (left + width > W - CARD_MARGIN && x - reach - width >= CARD_MARGIN) {
+    let left = x + reachRight;
+    if (left + width > W - CARD_MARGIN && x - reachLeft - width >= CARD_MARGIN) {
       side = 'left';
-      left = x - reach - width;
+      left = x - reachLeft - width;
     }
     left = clamp(left, CARD_MARGIN, Math.max(CARD_MARGIN, W - width - CARD_MARGIN));
     const top = clamp(y - 16, CARD_MARGIN, Math.max(CARD_MARGIN, H - cardHeight() - CARD_MARGIN));
