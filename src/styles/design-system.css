@@ -209,7 +209,8 @@
   min-width: var(--control-md);
   color: var(--ink-muted);
 }
-.icon-btn:hover:not(:disabled) {
+/* Never over a pressed button: it keeps its colour under the pointer. */
+.icon-btn:hover:not(:disabled, .is-active) {
   background: var(--row-hover);
   color: var(--ink);
 }
@@ -426,7 +427,7 @@ input[type='radio']:not(.page *):checked {
   gap: var(--space-8);
   padding: 0 var(--space-8);
 }
-.home-nav-item:hover {
+.home-nav-item:hover:not(.is-active) {
   background: var(--row-hover);
 }
 .home-nav-item.is-active {

@@ -1025,10 +1025,6 @@ svg {
   font: inherit;
 }
 
-.icon-btn:hover:not(:disabled) {
-  background: var(--surface-sunken);
-}
-
 .icon-btn:disabled {
   color: var(--ink-muted);
   opacity: 0.45;
