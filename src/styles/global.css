@@ -1074,7 +1074,7 @@ textarea:focus-visible {
   height: 28px;
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--surface-sunken);
+  background-color: var(--surface-sunken);
   color: var(--ink);
   text-align: center;
   font: inherit;
@@ -2584,11 +2584,11 @@ html.is-dragging-tab * {
   flex: none;
   max-width: 140px;
   height: 24px;
-  padding: 0 4px 0 8px;
+  padding: 0 22px 0 8px;
   border: none;
   border-left: 1px solid var(--line);
   border-radius: 0;
-  background: none;
+  background-color: transparent;
   color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-sm);
@@ -6194,16 +6194,6 @@ textarea.paper-field-input {
   border-color: var(--danger);
 }
 
-.paper-field-select {
-  height: 26px;
-  padding: 0 4px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  background: var(--surface-sunken);
-  color: var(--ink);
-  font: inherit;
-}
-
 /* Provenance: dim, small, and never in the way of the value. */
 .paper-field-source {
   flex: none;
@@ -9414,7 +9404,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 0 6px;
   border: 1px solid color-mix(in srgb, var(--mk-ink) 45%, transparent);
   border-radius: var(--radius-l);
-  background: color-mix(in srgb, var(--mk-ink) 9%, transparent);
+  background-color: color-mix(in srgb, var(--mk-ink) 9%, transparent);
+  background-image: none;
   color: var(--mk-ink);
   font: inherit;
   font-size: var(--fs-xs);
@@ -10130,10 +10121,14 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 0 6px;
   border: 1px solid var(--line);
   border-radius: var(--radius-s);
-  background: var(--surface-sunken);
+  background-color: var(--surface-sunken);
   color: var(--ink);
   font: inherit;
   font-size: var(--fs-sm);
+}
+
+select.prepare-input {
+  padding-right: 24px;
 }
 
 .prepare-input.prepare-narrow {

@@ -55,16 +55,6 @@
   color: var(--ink-muted);
 }
 
-.protect-print select {
-  height: 26px;
-  padding: 0 4px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  background: var(--surface-sunken);
-  color: var(--ink);
-  font: inherit;
-}
-
 .modal .protect-note {
   margin: 0 0 12px;
   font-size: var(--fs-sm);

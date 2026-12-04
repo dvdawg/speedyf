@@ -183,17 +183,6 @@
   color: var(--ink-muted);
 }
 
-.cert-field select {
-  height: var(--control-md);
-  padding: 0 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  background: var(--surface-sunken);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--fs-md);
-}
-
 .cert-field select option {
   background: var(--surface-raised);
   color: var(--ink);

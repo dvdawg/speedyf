@@ -308,24 +308,47 @@
   box-shadow: 0 0 0 1px var(--accent);
 }
 
-/* Native selects, drawn like a field with a chevron. */
-select:not(.form-select):not(.form-combo-picker) {
+/* Native selects, drawn like a field with a chevron. Zero specificity, so a
+   select's own class (the search scope, a comment's kind, the toolbar's
+   font) wins; such rules set background-color, never the shorthand, so the
+   chevron stays. The chevron is two 1.5px strokes from hard-stop gradients
+   in --ink-muted, so it follows every theme: 4px squares meeting at the
+   point, 10px from the right edge. */
+:where(select:not(.form-select, .form-combo-picker)) {
   -webkit-appearance: none;
   appearance: none;
   height: var(--control-md);
-  padding: 0 26px 0 var(--space-8);
+  padding: 0 24px 0 var(--space-8);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-m);
-  background: var(--surface-raised)
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%235c6570' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
-    no-repeat right 9px center;
+  background-color: var(--surface-raised);
+  background-image:
+    linear-gradient(
+      45deg,
+      transparent calc(50% - 0.75px),
+      var(--ink-muted) calc(50% - 0.75px),
+      var(--ink-muted) calc(50% + 0.75px),
+      transparent calc(50% + 0.75px)
+    ),
+    linear-gradient(
+      135deg,
+      transparent calc(50% - 0.75px),
+      var(--ink-muted) calc(50% - 0.75px),
+      var(--ink-muted) calc(50% + 0.75px),
+      transparent calc(50% + 0.75px)
+    );
+  background-position:
+    right 14px center,
+    right 10px center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
   color: var(--ink);
   font: inherit;
   font-size: var(--fs-md);
 }
-:root:is([data-theme='dark'], [data-sleepy='on']) select:not(.form-select):not(.form-combo-picker) {
+:where(:root[data-theme='dark'], :root[data-sleepy='on'])
+  :where(select:not(.form-select, .form-combo-picker)) {
   background-color: var(--surface-sunken);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%239aa3ad' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 /* Checkboxes and radios in the chrome (never the page's own form widgets).
