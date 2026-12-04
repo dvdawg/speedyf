@@ -1719,7 +1719,7 @@ html.is-dragging-tab * {
   border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
   border-radius: var(--radius-m);
   color: var(--warn);
-  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
   box-shadow: var(--shadow-popover);
   font-size: var(--fs-sm);
 }
@@ -5893,14 +5893,14 @@ textarea.form-input {
 }
 
 .paper-list-incomplete.is-on {
-  border-color: var(--border);
-  background: var(--bg-inset);
-  color: var(--text);
+  border-color: var(--line);
+  background: var(--surface-sunken);
+  color: var(--ink);
 }
 
 .paper-list-incomplete.is-on:hover {
   text-decoration: none;
-  border-color: var(--text-dim);
+  border-color: var(--ink-muted);
 }
 
 .paper-list-spacer {
@@ -6260,7 +6260,7 @@ textarea.paper-field-input {
 .paper-suggested {
   margin-top: 10px;
   padding-top: 4px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 .paper-suggested-head {
@@ -6293,7 +6293,7 @@ textarea.paper-field-input {
   border: 0;
   border-radius: var(--radius-s);
   background: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   opacity: 0;
   cursor: default;
 }
@@ -6304,7 +6304,7 @@ textarea.paper-field-input {
 }
 
 .paper-suggested-dismiss:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 /* A project the citation graph suggests: one quiet line under the
@@ -6442,7 +6442,7 @@ textarea.paper-field-input {
 }
 
 .paper-gaps-note {
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .paper-actions {
@@ -7822,8 +7822,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 /* An item suggested for the project: a real item, so a dot, but outlined
    and dashed like a ghost, and its lines dashed longer than cited-with's. */
 .graph-node.is-suggested .graph-node-dot {
-  fill: var(--bg-elev);
-  stroke: var(--text-dim);
+  fill: var(--surface-raised);
+  stroke: var(--ink-muted);
   stroke-opacity: 0.75;
   stroke-dasharray: 3 2;
 }
