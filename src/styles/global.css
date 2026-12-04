@@ -134,6 +134,11 @@
   font: inherit;
 }
 
+/* Sliders in the accent, not the system's. */
+:where(input[type='range']) {
+  accent-color: var(--accent);
+}
+
 /* One placeholder colour for every field in the chrome. */
 :where(input, textarea):not(:where(.page *))::placeholder {
   color: var(--ink-faint);
@@ -236,12 +241,23 @@ svg {
     .outline-row,
     .figure-row,
     .home-recent-row,
-    .ext-panel-row
+    .ext-panel-row,
+    input,
+    textarea
   ):not(:where(.page *, .graph-node)) {
     transition:
       background-color var(--ease-quick),
       color var(--ease-quick),
-      border-color var(--ease-quick);
+      border-color var(--ease-quick),
+      box-shadow var(--ease-quick);
+  }
+
+  .progress-fill {
+    transition: width 200ms ease-out;
+  }
+
+  .print-sheet img {
+    transition: opacity var(--ease-quick);
   }
 
   /* Opened, not closed: a menu that lingers on its way out is in the way. */
@@ -316,7 +332,15 @@ svg {
   .note-picker,
   .home-panel,
   .library-scroll,
-  .palette-list
+  .palette-list,
+  .mk-scroll,
+  .prepare-scroll,
+  .sheet,
+  .tb-menu,
+  .citation-popover,
+  .math-popover,
+  .print-settings,
+  .ext-log
 ) {
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
@@ -331,7 +355,15 @@ svg {
   .note-picker,
   .home-panel,
   .library-scroll,
-  .palette-list
+  .palette-list,
+  .mk-scroll,
+  .prepare-scroll,
+  .sheet,
+  .tb-menu,
+  .citation-popover,
+  .math-popover,
+  .print-settings,
+  .ext-log
 )::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -347,7 +379,15 @@ svg {
   .note-picker,
   .home-panel,
   .library-scroll,
-  .palette-list
+  .palette-list,
+  .mk-scroll,
+  .prepare-scroll,
+  .sheet,
+  .tb-menu,
+  .citation-popover,
+  .math-popover,
+  .print-settings,
+  .ext-log
 )::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: var(--radius-s);
@@ -765,7 +805,6 @@ svg {
 
 .home-setting input[type='range'] {
   width: 140px;
-  accent-color: var(--accent);
 }
 
 .home-setting-text {
@@ -1092,7 +1131,7 @@ textarea:focus-visible {
 }
 
 .tb-input:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
 .page-input {
@@ -2971,7 +3010,6 @@ html.is-dragging-tab * {
    * which is never the inverted raster. */
   background: white;
   box-shadow: var(--shadow-popover);
-  transition: opacity 120ms ease;
 }
 
 /* Dimmed, not removed, while the job is rebuilt: the page you were looking at
@@ -3018,7 +3056,7 @@ html.is-dragging-tab * {
 }
 
 .print-pager button:disabled {
-  opacity: 0.35;
+  opacity: 0.45;
   cursor: default;
 }
 
@@ -3252,7 +3290,6 @@ html.is-dragging-tab * {
 .progress-fill {
   height: 100%;
   background: var(--accent);
-  transition: width 0.2s;
 }
 
 .search-results {
@@ -3638,7 +3675,7 @@ html.is-dragging-tab * {
 .primary-btn:disabled,
 .secondary-btn:disabled,
 .destructive-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
 .destructive-btn:focus-visible {
@@ -5104,7 +5141,7 @@ textarea.form-input {
 }
 
 .paper-panel-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
 }
 
@@ -5150,7 +5187,7 @@ textarea.form-input {
 }
 
 .paper-panel-link-row:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
 }
 
@@ -7385,7 +7422,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-stepper button:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
   cursor: default;
 }
 
@@ -10202,7 +10239,7 @@ select.prepare-input {
 }
 
 .prepare-mini:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
   cursor: default;
 }
 

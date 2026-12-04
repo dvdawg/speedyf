@@ -241,10 +241,6 @@
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
-.icon-btn:disabled {
-  color: var(--ink-faint);
-  opacity: 0.6;
-}
 
 /* ---------- buttons ---------- */
 .primary-btn:hover:not(:disabled) {
