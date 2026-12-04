@@ -209,6 +209,9 @@ export interface LibraryStatus {
   /** documents whose full text is searchable, which lags metadata indexing */
   textIndexed: number;
   textTotal: number;
+  /** folders in the library that are gone from where they were and could
+   * not be found elsewhere: kept, never scanned, until located or removed */
+  missing: string[];
 }
 
 export interface MatchDto {

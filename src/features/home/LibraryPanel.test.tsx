@@ -17,6 +17,7 @@ vi.mock('../../lib/transport/engine', async () => {
       scanning: false,
       textIndexed: 3,
       textTotal: 3,
+      missing: [],
     })),
   });
   return { engine, isEngineError };
@@ -70,5 +71,32 @@ describe('LibraryPanel scope picker', () => {
     libraryStore.setScope('deleted-project');
     render(() => <LibraryPanel />);
     await waitFor(() => expect(libraryStore.state.scope).toBeNull());
+  });
+});
+
+describe('LibraryPanel missing folders', () => {
+  it('lists a folder that is gone, with Locate, and points it at the chosen one', async () => {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const status = vi.mocked(engine.libraryStatus);
+    status.mockResolvedValueOnce({
+      roots: ['/papers'],
+      indexed: 3,
+      total: 3,
+      scanning: false,
+      textIndexed: 3,
+      textTotal: 3,
+      missing: ['/old/lit'],
+    });
+    await libraryStore.refreshLibraryStatus();
+    render(() => <LibraryPanel />);
+    const row = (await screen.findByText('/old/lit')).closest('.library-folder')!;
+    expect(row.classList.contains('is-missing')).toBe(true);
+    expect(row.textContent).toContain('Not found');
+
+    vi.mocked(open).mockResolvedValueOnce('/new/lit');
+    fireEvent.click(screen.getByRole('button', { name: 'Locate...' }));
+    await waitFor(() =>
+      expect(engine.relocateLibraryRoot).toHaveBeenCalledWith('/old/lit', '/new/lit')
+    );
   });
 });

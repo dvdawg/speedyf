@@ -8,7 +8,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(async (command: string) =>
     command === 'library_status'
-      ? { roots: [], indexed: 0, total: 0, scanning: false, textIndexed: 0, textTotal: 0 }
+      ? {
+          roots: [],
+          indexed: 0,
+          total: 0,
+          scanning: false,
+          textIndexed: 0,
+          textTotal: 0,
+          missing: [],
+        }
       : { documents: [], truncated: false }
   ),
 }));

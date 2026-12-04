@@ -788,8 +788,10 @@ export function fakeEngine() {
       scanning: false,
       textIndexed: 0,
       textTotal: 0,
+      missing: [],
     })),
     changeLibraryRoot: vi.fn(async () => {}),
+    relocateLibraryRoot: vi.fn(async () => {}),
   };
 }
 

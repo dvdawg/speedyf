@@ -32,7 +32,7 @@ const PAGES_SHOWN = 3;
 
 export default function LibraryPanel() {
   const library = () => libraryStore.state.library;
-  const hasFolders = () => library().roots.length > 0;
+  const hasFolders = () => library().roots.length > 0 || library().missing.length > 0;
   const hasQuery = () => libraryStore.state.query.trim().length > 0;
   const projects = () => projectsStore.state.projects;
 
@@ -260,6 +260,31 @@ export default function LibraryPanel() {
                 {(root) => (
                   <span class="library-folder" title={root}>
                     <span class="library-folder-path">{root}</span>
+                    <button
+                      type="button"
+                      class="library-folder-remove"
+                      aria-label={`Remove ${root}`}
+                      title="Remove this folder"
+                      onClick={() => void libraryStore.removeLibraryFolder(root)}
+                    >
+                      <IconClose />
+                    </button>
+                  </span>
+                )}
+              </For>
+              <For each={library().missing}>
+                {(root) => (
+                  <span class="library-folder is-missing" title={`${root} is not there anymore`}>
+                    <span class="library-folder-path">{root}</span>
+                    <span class="library-folder-note">Not found</span>
+                    <button
+                      type="button"
+                      class="paper-verdict-link library-folder-locate"
+                      title="Show where this folder is now; its items' files follow it"
+                      onClick={() => void libraryStore.locateLibraryFolder(root)}
+                    >
+                      Locate...
+                    </button>
                     <button
                       type="button"
                       class="library-folder-remove"

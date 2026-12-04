@@ -17,6 +17,7 @@ const defaultLibraryStatus: LibraryStatus = {
   scanning: false,
   textIndexed: 0,
   textTotal: 0,
+  missing: [],
 };
 
 const [state, setState] = createStore<{
@@ -52,6 +53,10 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined;
  * (each tab's HoverMachine invalidates its own `external:` cache entries
  * whenever the library status materially changes). */
 const changeListeners = new Set<() => void>();
+/** A folder change the user asked for is under way: a root that comes or
+ * goes meanwhile is theirs, not a move the engine followed. */
+let changing = 0;
+let watchingChanges = false;
 
 const sameRoots = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((root, index) => root === b[index]);
@@ -69,9 +74,17 @@ export const libraryStore = {
       const current = await engine.libraryStatus();
       // Settings are the record of what the user chose; the engine forgets if
       // its index was discarded, so re-assert anything it is missing.
-      const missing = settings.libraryRoots.filter((root) => !current.roots.includes(root));
-      for (const root of missing) await engine.changeLibraryRoot(root, true);
+      // A folder the engine knows is missing is its to report, not to add.
+      const absent = settings.libraryRoots.filter(
+        (root) => !current.roots.includes(root) && !current.missing.includes(root)
+      );
+      for (const root of absent) await engine.changeLibraryRoot(root, true);
       await libraryStore.refreshLibraryStatus();
+      // The engine follows a moved folder on its own; the list follows it.
+      if (!watchingChanges) {
+        watchingChanges = true;
+        void engine.onLibraryChanged(() => void libraryStore.refreshLibraryStatus());
+      }
     } catch (error) {
       setState('libraryError', isEngineError(error) ? error.message : String(error));
     }
@@ -82,13 +95,26 @@ export const libraryStore = {
     try {
       const next = await engine.libraryStatus();
       if (seq !== libraryStatusSeq) return state.library;
+      const before = state.library;
       const changed =
-        !sameRoots(next.roots, state.library.roots) ||
+        !sameRoots(next.roots, before.roots) ||
+        !sameRoots(next.missing, before.missing) ||
         next.indexed !== state.library.indexed ||
         next.scanning !== state.library.scanning ||
         next.textIndexed !== state.library.textIndexed;
       setState('library', next);
       setState('libraryError', null);
+      // A folder that went and one that came, unasked: the engine found
+      // where it moved. Said once, quietly.
+      if (changing === 0) {
+        const went = [...before.roots, ...before.missing].filter(
+          (root) => !next.roots.includes(root) && !next.missing.includes(root)
+        );
+        const came = next.roots.filter((root) => !before.roots.includes(root));
+        if (went.length === 1 && came.length === 1) {
+          flashStatus(`${folderName(went[0]!)} moved; the library follows it to ${came[0]}`);
+        }
+      }
       if (!sameRoots(next.roots, settings.libraryRoots)) {
         updateSettings({ libraryRoots: next.roots });
       }
@@ -122,8 +148,31 @@ export const libraryStore = {
     });
   },
 
+  /** A missing folder: the user points at where it is now, and its items'
+   * files follow it there. */
+  async locateLibraryFolder(path: string): Promise<void> {
+    const selected = await openDialog({
+      directory: true,
+      multiple: false,
+      title: `Where is ${folderName(path)} now?`,
+    });
+    if (typeof selected !== 'string') return;
+    changing += 1;
+    try {
+      await engine.relocateLibraryRoot(path, selected);
+      for (const listener of changeListeners) listener();
+      const next = await libraryStore.refreshLibraryStatus();
+      updateSettings({ libraryRoots: next.roots });
+    } catch (error) {
+      setState('libraryError', isEngineError(error) ? error.message : String(error));
+    } finally {
+      changing -= 1;
+    }
+  },
+
   /** Whether the engine took the change. */
   async changeFolder(path: string, add: boolean): Promise<boolean> {
+    changing += 1;
     try {
       await engine.changeLibraryRoot(path, add);
       for (const listener of changeListeners) listener();
@@ -135,6 +184,8 @@ export const libraryStore = {
     } catch (error) {
       setState('libraryError', isEngineError(error) ? error.message : String(error));
       return false;
+    } finally {
+      changing -= 1;
     }
   },
 

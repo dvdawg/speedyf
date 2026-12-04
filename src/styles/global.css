@@ -2852,6 +2852,28 @@ html.is-dragging-tab * {
   text-align: left;
 }
 
+/* A folder gone from where it was: dashed, like a missing file's dot, with
+   a quiet note and a way to point at where it went. */
+.library-folder.is-missing {
+  border-style: dashed;
+  background: transparent;
+}
+
+.library-folder.is-missing .library-folder-path {
+  color: var(--ink-muted);
+}
+
+.library-folder-note {
+  flex: none;
+  color: var(--warn);
+  font-size: var(--fs-xs);
+}
+
+.library-folder-locate {
+  flex: none;
+  font-size: var(--fs-xs);
+}
+
 .library-folder-remove {
   flex: none;
   width: 18px;
