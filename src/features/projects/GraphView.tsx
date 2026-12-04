@@ -16,8 +16,14 @@
  * keyboard, or the list: the selected item's citations come forward with
  * arrowheads, what it cites solid and what cites it dashed, its neighbours
  * are labelled, and the rest recedes. A click on the background lets the
- * emphasis go and keeps the store's selection, so the detail column stays.
+ * emphasis go and keeps the store's selection, so the detail column stays;
+ * Escape lets the selection itself go.
  * Nothing lights up during a pan or a drag but the dragged node.
+ *
+ * A label sits beside its dot, right or left, or above or below it,
+ * whichever side is clear of other labels and dots and crosses the
+ * fewest edges (graphLayout.ts placeLabels); it keeps its side until
+ * another is clearly better, so zooming does not make labels hop.
  *
  * Zoom spreads the positions, not the drawing: dots, strokes and labels
  * keep their size, so zooming in makes room and more labels fit. Zoom
@@ -1501,8 +1507,27 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     onCleanup(() => window.removeEventListener('pointerdown', onDown, true));
   });
 
+  /** Escape lets go of one thing at a time, the hover card with it: the
+   * picked missing work or the selected item, then the focus. */
   const onViewKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || !focus()) return;
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    dropCard();
+    if (ghostPicked() !== null) {
+      e.preventDefault();
+      setDismissed(null);
+      store.selectGhost(null);
+      return;
+    }
+    // Around a focus its own item is the selection that came with it:
+    // Escape goes back to the whole graph instead.
+    const selected = store.state.selectedId;
+    if (selected !== null && selected !== focus()?.paperId) {
+      e.preventDefault();
+      setDismissed(null);
+      store.select(null);
+      return;
+    }
+    if (!focus()) return;
     e.preventDefault();
     store.leaveFocus();
   };

@@ -278,6 +278,16 @@ describe('GraphView', () => {
     expect(nodeFor(container, 'b').classList.contains('is-hover')).toBe(false);
   });
 
+  it('Escape lets go of the selection, then of nothing more', async () => {
+    const { container } = await drawn();
+    fireEvent.click(nodeFor(container, 'b'));
+    expect(projectsStore.state.selectedId).toBe('b');
+    fireEvent.keyDown(nodeFor(container, 'b'), { key: 'Escape' });
+    expect(projectsStore.state.selectedId).toBeNull();
+    expect(canvasOf(container).classList.contains('has-focus')).toBe(false);
+    expect(container.querySelector('.graph-edge-lit')).toBeNull();
+  });
+
   it('brings the selection’s citations forward, with a legend, until the background is clicked', async () => {
     const { container } = await drawn();
     expect(container.querySelector('.graph-legend')).toBeNull();
