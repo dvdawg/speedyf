@@ -6800,8 +6800,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   fill: transparent;
 }
 
-/* "older" and "newer" in the bottom corners: a hint that time leans left
- * to right, quiet enough to ignore. */
+/* While the first read is on its way: three faint nodes, no motion. */
 .graph-skeleton {
   position: absolute;
   inset: 0;
@@ -7549,6 +7548,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
   background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
   color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
