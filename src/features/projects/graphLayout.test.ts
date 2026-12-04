@@ -12,6 +12,7 @@ import {
   labelWidth,
   layoutGraph,
   nodeLabel,
+  labelRect,
   placeLabels,
   uniqueLabels,
   untangle,
@@ -418,20 +419,82 @@ describe('placeLabels', () => {
     id,
     x,
     y: 0,
+    r: 4,
     width: 50,
     height: 12,
     force,
   });
 
-  it('skips a label that overlaps one already placed', () => {
-    expect([...placeLabels([box('a', 0), box('b', 20), box('c', 60)])]).toEqual(['a', 'c']);
+  it('puts a label right of its dot when nothing is in the way', () => {
+    expect([...placeLabels([box('a', 0)])]).toEqual([['a', 'right']]);
+  });
+
+  it('moves a label to another side rather than hide it', () => {
+    const shown = placeLabels([box('a', 0), box('b', 20), box('c', 200)]);
+    expect(shown.get('a')).toBe('right');
+    // b's right would run into a's label; it goes elsewhere, clear of it.
+    expect(shown.has('b')).toBe(true);
+    expect(shown.get('b')).not.toBe('right');
+    expect(shown.get('c')).toBe('right');
+    const rects = [...shown].map(([id, side]) => {
+      const b = id === 'a' ? box('a', 0) : id === 'b' ? box('b', 20) : box('c', 200);
+      return labelRect(side, b.x, b.y, b.r, b.width, b.height);
+    });
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) {
+        const p = rects[i]!;
+        const q = rects[j]!;
+        const hit =
+          p.x < q.x + q.width &&
+          q.x < p.x + p.width &&
+          p.y < q.y + q.height &&
+          q.y < p.y + p.height;
+        expect(hit).toBe(false);
+      }
+    }
+  });
+
+  it('hides a label with no clear side', () => {
+    // One wide forced label covers every side of b.
+    const around = [{ ...box('wide', -200, true), width: 400, height: 100 }];
+    const shown = placeLabels([...around, box('b', 0)]);
+    expect(shown.has('b')).toBe(false);
   });
 
   it('always shows forced labels, and others make way for them', () => {
     const shown = placeLabels([box('a', 0), box('b', 20, true), box('c', 30, true)]);
     expect(shown.has('b')).toBe(true);
     expect(shown.has('c')).toBe(true);
-    expect(shown.has('a')).toBe(false);
+  });
+
+  it('keeps a label off an edge running out to its right', () => {
+    const shown = placeLabels([box('a', 0)], { segments: [[0, 0, 120, 0]] });
+    expect(shown.get('a')).toBe('left');
+  });
+
+  it('keeps a label off another dot', () => {
+    const shown = placeLabels([box('a', 0)], {
+      dots: [
+        { id: 'a', x: 0, y: 0, r: 4 },
+        { id: 'z', x: 30, y: 0, r: 4 },
+      ],
+    });
+    expect(shown.get('a')).toBe('left');
+  });
+
+  it('keeps a label inside the frame', () => {
+    const shown = placeLabels([box('a', 0)], {
+      frame: { minX: -30, minY: -40, maxX: 30, maxY: 40 },
+    });
+    expect(['above', 'below']).toContain(shown.get('a'));
+  });
+
+  it('stays on its last side unless another is clearly better', () => {
+    expect(placeLabels([{ ...box('a', 0), prefer: 'left' }]).get('a')).toBe('left');
+    const busy = placeLabels([{ ...box('a', 0), prefer: 'left' }], {
+      segments: [[0, 0, -120, 0]],
+    });
+    expect(busy.get('a')).toBe('right');
   });
 });
 

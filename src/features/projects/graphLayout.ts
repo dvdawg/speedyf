@@ -2,7 +2,9 @@
  * view only draws.
  *
  * A force-directed layout, sized around the labels. Every node carries a
- * box: its dot, and its label to the right of it. Within a connected
+ * box: its dot, and its label to the right of it (the label may later sit
+ * on another side, placeLabels below, but room is kept on the right).
+ * Within a connected
  * component, all nodes push each other apart, every citation is a spring,
  * and a gentle pull toward the component's centre keeps it together. Time
  * is a bias, not a rule: each dated node is pulled weakly toward an x set
@@ -581,33 +583,226 @@ function extent(members: number[], boxes: NodeBox[], xs: Float64Array, ys: Float
   return { minX, minY, width: maxX - minX, height: maxY - minY };
 }
 
-/** A label to place: its box in screen pixels and whether it shows even
- * over another. */
-export interface LabelBox {
-  id: string;
+/** Which side of its dot a label sits on. */
+export type LabelSide = 'right' | 'left' | 'above' | 'below';
+
+/** Sides in order of preference: beside the dot reads best, so right
+ * then left, then above and below. */
+export const LABEL_SIDES: readonly LabelSide[] = ['right', 'left', 'above', 'below'];
+/** What each side costs before anything is in its way, against an edge
+ * through the label's 1 and another dot's 3. */
+const SIDE_COST: Record<LabelSide, number> = { right: 0, left: 0.15, above: 0.35, below: 0.4 };
+/** Off a label's last side, so it does not hop on every zoom step. */
+const SIDE_STAY = 0.2;
+const COST_EDGE = 1;
+const COST_DOT = 3;
+/** Past the frame the fit allowed for. */
+const COST_OUTSIDE = 2;
+/** Between a dot's rim and a label above or below it. */
+export const LABEL_GAP_Y = 2;
+
+export interface Rect {
   x: number;
   y: number;
   width: number;
   height: number;
-  force?: boolean;
 }
 
-/** Greedy placement in the order given: a label shows unless its box
- * overlaps one already placed. Forced labels always show, and are placed
- * first so the others make way for them. */
-export function placeLabels(boxes: LabelBox[]): Set<string> {
-  const placed: LabelBox[] = [];
-  const shown = new Set<string>();
-  const overlaps = (a: LabelBox, b: LabelBox) =>
-    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+/** A label's box on `side` of a dot of radius `r` centred at (cx, cy). */
+export function labelRect(
+  side: LabelSide,
+  cx: number,
+  cy: number,
+  r: number,
+  width: number,
+  height = LABEL_HEIGHT
+): Rect {
+  switch (side) {
+    case 'right':
+      return { x: cx + r + LABEL_GAP, y: cy - height / 2, width, height };
+    case 'left':
+      return { x: cx - r - LABEL_GAP - width, y: cy - height / 2, width, height };
+    case 'above':
+      return { x: cx - width / 2, y: cy - r - LABEL_GAP_Y - height, width, height };
+    case 'below':
+      return { x: cx - width / 2, y: cy + r + LABEL_GAP_Y, width, height };
+  }
+}
+
+/** A label to place, in screen pixels: its dot, its estimated width, and
+ * whether it shows even over another. `prefer` is the side it was last
+ * on, which it keeps unless another is clearly better. */
+export interface LabelBox {
+  id: string;
+  x: number;
+  y: number;
+  r: number;
+  width: number;
+  height?: number;
+  force?: boolean;
+  prefer?: LabelSide | undefined;
+}
+
+/** What a label should keep clear of: every drawn dot, every drawn edge
+ * as segments (a curve as a few), and the frame the drawing was fitted
+ * in, when known. */
+export interface LabelObstacles {
+  dots?: readonly { id: string; x: number; y: number; r: number }[];
+  segments?: readonly [number, number, number, number][];
+  frame?: { minX: number; minY: number; maxX: number; maxY: number } | undefined;
+}
+
+const overlaps = (a: Rect, b: Rect) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/** Whether segment (x1, y1)–(x2, y2) passes through the rect: Liang–Barsky. */
+function segmentHits(r: Rect, x1: number, y1: number, x2: number, y2: number): boolean {
+  if (Math.max(x1, x2) < r.x || Math.min(x1, x2) > r.x + r.width) return false;
+  if (Math.max(y1, y2) < r.y || Math.min(y1, y2) > r.y + r.height) return false;
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  let t0 = 0;
+  let t1 = 1;
+  const edges: [number, number][] = [
+    [-dx, x1 - r.x],
+    [dx, r.x + r.width - x1],
+    [-dy, y1 - r.y],
+    [dy, r.y + r.height - y1],
+  ];
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return false;
+      continue;
+    }
+    const t = q / p;
+    if (p < 0) {
+      if (t > t1) return false;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return false;
+      if (t < t1) t1 = t;
+    }
+  }
+  return t0 < t1;
+}
+
+/** Greedy placement in the order given. Each label takes the side of its
+ * dot that is clear of the labels already placed and costs least: an
+ * edge through it, another dot under it, or a spill past the frame each
+ * add to a side's cost, and beside the dot is preferred to above or
+ * below. A label with no clear side is not shown. Forced labels always
+ * show, on their cheapest side, and are placed first so the others make
+ * way for them. Returns the side of each label shown. */
+export function placeLabels(
+  boxes: LabelBox[],
+  obstacles: LabelObstacles = {}
+): Map<string, LabelSide> {
+  const placed: Rect[] = [];
+  const shown = new Map<string, LabelSide>();
+  const dots = obstacles.dots ?? [];
+  const segments = obstacles.segments ?? [];
+  const frame = obstacles.frame;
+  // Dots and edges bucketed by cell, so each side tests only what is near.
+  const dotGrid = new Grid();
+  dots.forEach((d, i) => dotGrid.add(i, d.x - d.r, d.y - d.r, d.x + d.r, d.y + d.r));
+  const segGrid = new Grid();
+  segments.forEach(([x1, y1, x2, y2], i) => segGrid.addLine(i, x1, y1, x2, y2));
+  const cost = (box: LabelBox, side: LabelSide, rect: Rect): number => {
+    let c = SIDE_COST[side];
+    if (box.prefer !== undefined && box.prefer !== side) c += SIDE_STAY;
+    const [x0, y0, x1, y1] = [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height];
+    for (const i of dotGrid.near(x0 - 1, y0 - 1, x1 + 1, y1 + 1)) {
+      const d = dots[i]!;
+      if (d.id === box.id) continue;
+      const nx = clampTo(d.x, x0, x1);
+      const ny = clampTo(d.y, y0, y1);
+      if (Math.hypot(d.x - nx, d.y - ny) < d.r + 1) c += COST_DOT;
+    }
+    // A line is filed by points along it, so look a cell further out.
+    for (const i of segGrid.near(x0 - CELL, y0 - CELL, x1 + CELL, y1 + CELL)) {
+      const [sx1, sy1, sx2, sy2] = segments[i]!;
+      if (segmentHits(rect, sx1, sy1, sx2, sy2)) c += COST_EDGE;
+    }
+    if (frame && (x0 < frame.minX || x1 > frame.maxX || y0 < frame.minY || y1 > frame.maxY)) {
+      c += COST_OUTSIDE;
+    }
+    return c;
+  };
   const ordered = [...boxes.filter((b) => b.force), ...boxes.filter((b) => !b.force)];
   for (const box of ordered) {
     if (shown.has(box.id)) continue;
-    if (!box.force && placed.some((p) => overlaps(box, p))) continue;
-    placed.push(box);
-    shown.add(box.id);
+    let best: { side: LabelSide; rect: Rect; cost: number } | null = null;
+    let fallback: { side: LabelSide; rect: Rect; cost: number } | null = null;
+    for (const side of LABEL_SIDES) {
+      const rect = labelRect(side, box.x, box.y, box.r, box.width, box.height);
+      const c = cost(box, side, rect);
+      if (!fallback || c < fallback.cost) fallback = { side, rect, cost: c };
+      if (placed.some((p) => overlaps(rect, p))) continue;
+      if (!best || c < best.cost) best = { side, rect, cost: c };
+    }
+    const pick = best ?? (box.force ? fallback : null);
+    if (!pick) continue;
+    placed.push(pick.rect);
+    shown.set(box.id, pick.side);
   }
   return shown;
+}
+
+const clampTo = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** About a label's size: a cell holds a few dots and edge pieces. */
+const CELL = 48;
+
+/** Ids by the square cells they touch. `near` gives each id once. */
+class Grid {
+  private cells = new Map<number, number[]>();
+  private stamp: number[] = [];
+  private query = 0;
+  private key = (cx: number, cy: number) => cx * 73856093 + cy * 19349663;
+
+  private file(id: number, cx: number, cy: number): void {
+    const k = this.key(cx, cy);
+    const list = this.cells.get(k);
+    if (!list) this.cells.set(k, [id]);
+    else if (list[list.length - 1] !== id) list.push(id);
+  }
+
+  /** By its box: for something small, like a dot. */
+  add(id: number, x0: number, y0: number, x1: number, y1: number): void {
+    for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) {
+      for (let cy = Math.floor(y0 / CELL); cy <= Math.floor(y1 / CELL); cy++) this.file(id, cx, cy);
+    }
+  }
+
+  /** By points every half cell along it: every point of the line is then
+   * within half a cell of a filed one, so a query a cell wider finds it. */
+  addLine(id: number, x1: number, y1: number, x2: number, y2: number): void {
+    const steps = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / (CELL / 2)));
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps;
+      this.file(
+        id,
+        Math.floor((x1 + (x2 - x1) * t) / CELL),
+        Math.floor((y1 + (y2 - y1) * t) / CELL)
+      );
+    }
+  }
+
+  near(x0: number, y0: number, x1: number, y1: number): number[] {
+    this.query += 1;
+    const out: number[] = [];
+    const take = (id: number) => {
+      if (this.stamp[id] === this.query) return;
+      this.stamp[id] = this.query;
+      out.push(id);
+    };
+    for (let cx = Math.floor(x0 / CELL); cx <= Math.floor(x1 / CELL); cx++) {
+      for (let cy = Math.floor(y0 / CELL); cy <= Math.floor(y1 / CELL); cy++) {
+        for (const id of this.cells.get(this.key(cx, cy)) ?? []) take(id);
+      }
+    }
+    return out;
+  }
 }
 
 /** The engine's alpha label ("Jar97", "ZD24", "ABC+19"), or a stand-in for
