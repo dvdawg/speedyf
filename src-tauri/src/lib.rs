@@ -442,6 +442,7 @@ pub fn run() {
             commands::get_preview_rect,
             commands::resolve_citation,
             commands::change_library_root,
+            commands::relocate_library_root,
             commands::library_search,
             commands::library_status,
             commands::start_indexing,
