@@ -544,20 +544,22 @@ svg {
   flex: 0 0 240px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-12);
   /* Top as the panel head's, so the wordmark and the panel title share a
-     baseline across the rail's edge. */
-  padding: 22px 14px 20px;
+     baseline across the rail's edge (see .home-wordmark). */
+  padding: 22px var(--space-12) var(--space-20);
   background: var(--surface);
   border-right: 1px solid var(--line);
 }
 
 .home-wordmark {
   margin: 0;
-  /* On the nav labels' left edge (rail 14px + item 10px). */
-  padding: 0 10px;
-  font-size: var(--fs-xl);
-  font-weight: 400;
+  /* On the nav labels' left edge (rail 12px + item 8px). */
+  padding: 0 var(--space-8);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  /* The 15px name on a 30px line from the rail's 22px top lands on the
+     baseline of the 20px panel title (26px line from the head's 22px). */
   line-height: 30px;
   color: var(--ink);
 }
@@ -630,10 +632,10 @@ svg {
 .home-panel-head h2 {
   margin: 0;
   font-size: var(--fs-xl);
-  font-weight: 400;
-  line-height: 30px;
+  font-weight: 600;
+  line-height: 26px;
   color: var(--ink);
-  /* Fills the 30px line, so baseline is centre: a count may sit beside it. */
+  /* Fills its line, so a count may sit on its baseline beside it. */
   align-self: baseline;
 }
 
@@ -917,7 +919,7 @@ svg {
 }
 
 .tb-menu-item {
-  height: 28px;
+  height: var(--row-1);
   flex: none;
   display: flex;
   align-items: center;
@@ -976,7 +978,7 @@ svg {
 
 /* A field folded into the menu: its name, then the control itself. */
 .tb-menu-field {
-  min-height: 28px;
+  min-height: var(--row-1);
   flex: none;
   display: flex;
   align-items: center;
@@ -1027,8 +1029,8 @@ svg {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 28px;
-  min-width: 28px;
+  height: var(--control-md);
+  min-width: var(--control-md);
   padding: 0 5px;
   border: 1px solid transparent;
   border-radius: var(--radius-m);
@@ -1078,9 +1080,9 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
-/* As tall as the .icon-btn beside it. */
+/* As tall as the toolbar's .icon-btn beside it. */
 .tb-input {
-  height: 28px;
+  height: var(--control-lg);
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
   background-color: var(--surface-sunken);
@@ -1191,7 +1193,7 @@ textarea:focus-visible {
 }
 
 /* Scrolls once the pills stop shrinking. The scrollbar is hidden because the
-   strip is 28px tall and a visible one would eat half of it; the wheel handler
+   tabs are 30px tall and a visible one would eat half of them; the wheel handler
    and keeping the active tab in view are what make it reachable. */
 .tab-strip-tabs {
   display: flex;
@@ -2414,7 +2416,7 @@ html.is-dragging-tab * {
 .search-input {
   flex: 1;
   min-width: 0;
-  height: 28px;
+  height: var(--control-md);
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
   background: var(--surface-sunken);
@@ -3702,7 +3704,7 @@ html.is-dragging-tab * {
 
 .modal input[type='password'] {
   width: 100%;
-  height: 30px;
+  height: var(--control-md);
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
   background: var(--surface-sunken);
@@ -5383,8 +5385,8 @@ textarea.form-input {
 .projects-head h2 {
   margin: 0;
   font-size: var(--fs-xl);
-  font-weight: 400;
-  line-height: 30px;
+  font-weight: 600;
+  line-height: 26px;
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
@@ -5792,7 +5794,7 @@ textarea.form-input {
 }
 
 .projects-menu-item {
-  height: 28px;
+  height: var(--row-1);
   flex: none;
   display: flex;
   align-items: center;
@@ -9616,7 +9618,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .mk-fix-input {
   flex: 1;
   min-width: 0;
-  height: 28px;
+  height: var(--control-lg);
 }
 
 .mk-preview {
