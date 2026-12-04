@@ -271,6 +271,10 @@ pub struct LibraryStatusDto {
     /// citation long before it is findable by its contents.
     pub text_indexed: u32,
     pub text_total: u32,
+    /// Folders in the library that are gone from where they were, and
+    /// could not be found elsewhere (`library::relocate`): kept, so the
+    /// user can locate or remove them, and never scanned.
+    pub missing: Vec<String>,
 }
 
 #[derive(Serialize, Clone, Debug)]
