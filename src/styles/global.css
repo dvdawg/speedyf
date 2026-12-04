@@ -3036,6 +3036,7 @@ html.is-dragging-tab * {
 .print-settings h2 {
   margin: 0 0 2px;
   font-size: var(--fs-lg);
+  font-weight: 600;
 }
 
 .print-field {
@@ -3328,6 +3329,7 @@ html.is-dragging-tab * {
 .panel-head h2 {
   margin: 0;
   font-size: var(--fs-md);
+  font-weight: 600;
 }
 
 .form-list {
@@ -3581,6 +3583,7 @@ html.is-dragging-tab * {
   color: var(--ink);
   font-size: var(--fs-xl);
   margin: 0 0 6px;
+  font-weight: 600;
 }
 
 /* One button system, used by every sheet and panel. Primary is the default
@@ -3691,6 +3694,7 @@ html.is-dragging-tab * {
 .modal h2 {
   margin: 0 0 8px;
   font-size: var(--fs-lg);
+  font-weight: 600;
 }
 
 .modal p {

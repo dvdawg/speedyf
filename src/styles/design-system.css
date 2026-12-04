@@ -119,22 +119,39 @@
 .paper-candidate-title,
 .library-result-title,
 .quick-open-text .palette-title,
-.paper-fields > :first-child .paper-field-value {
+.paper-fields > :first-child :is(.paper-field-value:not(.is-empty), .paper-field-input) {
   font-family: var(--work-title-font);
   font-weight: var(--work-title-weight);
   font-variation-settings: 'opsz' 15;
 }
+/* The title keeps its face while it is edited, so the line does not jump. */
 .paper-row-title,
 .graph-card-title,
 .library-result-title,
-.quick-open-text .palette-title {
+.quick-open-text .palette-title,
+.paper-panel-title,
+.paper-fields > :first-child :is(.paper-field-value:not(.is-empty), .paper-field-input) {
   font-size: var(--fs-lg);
   line-height: var(--work-title-line);
 }
-.paper-panel-title,
-.paper-fields > :first-child .paper-field-value {
-  font-size: var(--fs-lg);
-  line-height: 20px;
+
+/* Group labels: one small uppercase voice for every list and panel. */
+:is(
+  .settings-group-title,
+  .paper-group-head,
+  .palette-group,
+  .search-group-title,
+  .ext-panel-section-title,
+  .paper-panel-section-title,
+  .prepare-kind,
+  .mk-section-label,
+  .cert-section h3
+) {
+  color: var(--ink-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 /* ---------- tab strip: the active tab joins the toolbar ---------- */
@@ -498,12 +515,6 @@ input[type='radio']:not(.page *):checked {
 .home-setting-title {
   font-weight: 500;
 }
-.settings-group-title {
-  color: var(--ink-muted);
-  font-size: var(--fs-xs);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
 
 /* ---------- Extensions: an enable switch, Reload as a quiet action ---------- */
 .ext-actions {
@@ -540,13 +551,6 @@ input[type='radio']:not(.page *):checked {
 }
 .paper-row-meta {
   line-height: 16px;
-}
-.paper-group-head {
-  color: var(--ink-muted);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 .projects-row {
   min-height: var(--row-1);
