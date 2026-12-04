@@ -49,18 +49,54 @@ pub fn find_moved_folder(lost: &Path, known: &[KnownFile]) -> Option<PathBuf> {
     search(lost, known, true)
 }
 
-/// Where the single file that was at `lost` is now, with the same name
-/// and the same content: in a folder of its old folder's name, or (on
-/// macOS) wherever Spotlight finds its name. Without a fingerprint there
-/// is nothing to confirm a find by, so nothing is found.
+/// Where the single file that was at `lost` is now: the same content
+/// under the same name wherever it turns up, else (a deck or a draft
+/// rebuilt as well as moved) the one file of that name in a folder of its
+/// old folder's name. Searched as a folder is: near where it was, under
+/// the home folder, and on macOS by Spotlight.
 pub fn find_moved_file(lost: &Path, fingerprint: Option<&str>) -> Option<PathBuf> {
-    let fingerprint = fingerprint?;
+    find_file(lost, fingerprint, true)
+}
+
+fn find_file(lost: &Path, fingerprint: Option<&str>, wide: bool) -> Option<PathBuf> {
     let (folder, name) = (lost.parent()?, lost.file_name()?);
     let known = [KnownFile {
         rel: PathBuf::from(name),
-        fingerprint: Some(fingerprint.to_owned()),
+        fingerprint: fingerprint.map(str::to_owned),
     }];
-    search(folder, &known, true).map(|found| found.join(name))
+    if fingerprint.is_some() {
+        if let Some(found) = search(folder, &known, wide) {
+            return Some(found.join(name));
+        }
+    }
+    let mut found = HashSet::new();
+    let mut take = |candidate: &Path| {
+        if let Ok(file) = candidate.join(name).canonicalize() {
+            if file.is_file() && file != lost {
+                found.insert(file);
+            }
+        }
+    };
+    let mut budget = WALK_BUDGET;
+    let mut listed = HashSet::new();
+    for start in starts(folder, wide) {
+        for candidate in same_named(folder, &start, &mut budget, &mut listed) {
+            take(&candidate);
+        }
+    }
+    if wide {
+        for candidate in spotlight(&known) {
+            if candidate.file_name() == folder.file_name() {
+                take(&candidate);
+            }
+        }
+    }
+    // Two of them: no telling which is the one, so neither.
+    if found.len() == 1 {
+        found.into_iter().next()
+    } else {
+        None
+    }
 }
 
 /// `wide` adds the home folder and Spotlight to the nearest ancestor.
@@ -319,7 +355,24 @@ mod tests {
         }];
         let found = search(old.parent().unwrap(), &known, false).map(|f| f.join("talk.pdf"));
         assert_eq!(found, Some(new.join("talk.pdf").canonicalize().unwrap()));
-        assert_eq!(find_moved_file(&old, None), None);
+        let fp = known[0].fingerprint.as_deref();
+        assert_eq!(
+            find_file(&old, fp, false),
+            Some(new.join("talk.pdf").canonicalize().unwrap())
+        );
+
+        // Rebuilt as well as moved: still the one talk.pdf in a talk folder.
+        fs::write(new.join("talk.pdf"), b"%PDF talk, rebuilt").unwrap();
+        assert_eq!(
+            find_file(&old, fp, false),
+            Some(new.join("talk.pdf").canonicalize().unwrap())
+        );
+        // But not when there are two to choose from.
+        write(
+            &dir.path().join("other/talk/talk.pdf"),
+            b"%PDF another talk",
+        );
+        assert_eq!(find_file(&old, fp, false), None);
     }
 
     #[test]
