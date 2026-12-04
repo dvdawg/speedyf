@@ -1,13 +1,7 @@
 /* ---------- design tokens ---------- */
 :root {
   color-scheme: light dark;
-  font-family:
-    system-ui,
-    -apple-system,
-    'Segoe UI',
-    Roboto,
-    'Helvetica Neue',
-    sans-serif;
+  /* The faces (--font-sans and the rest) are design-system.css's. */
   --surface: #f6f7f9;
   --surface-raised: #ffffff;
   --surface-sunken: #eceef1;
@@ -40,8 +34,8 @@
    * it, so a row's text lands on the gutter and its hover fill in the half. */
   --col-gutter: 16px;
   /* The tab strip's row. On macOS it is also the title bar, and the traffic
-     lights are centred on it: keep trafficLightPosition.y in
-     tauri.conf.json at 2 + half of this. */
+     lights are centred on its 30px tabs, which stand on its bottom edge:
+     keep trafficLightPosition.y in tauri.conf.json at 2 + this - 15. */
   --bar-tabs: 38px;
   /* Where a sheet hangs from; see .sheet-backdrop. */
   --sheet-top: 0px;
@@ -125,6 +119,24 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* Controls take the interface's face and size from their context. WebKit
+   otherwise gives them its own (font: -webkit-small-control), the system
+   font, beside Plex. Zero specificity: a control's own rule wins. */
+:where(button, input, select, textarea) {
+  font: inherit;
+}
+
+/* Sliders in the accent, not the system's. */
+:where(input[type='range']) {
+  accent-color: var(--accent);
+}
+
+/* One placeholder colour for every field in the chrome. */
+:where(input, textarea):not(:where(.page *))::placeholder {
+  color: var(--ink-faint);
+  opacity: 1;
 }
 
 html,
@@ -223,12 +235,23 @@ svg {
     .outline-row,
     .figure-row,
     .home-recent-row,
-    .ext-panel-row
+    .ext-panel-row,
+    input,
+    textarea
   ):not(:where(.page *, .graph-node)) {
     transition:
       background-color var(--ease-quick),
       color var(--ease-quick),
-      border-color var(--ease-quick);
+      border-color var(--ease-quick),
+      box-shadow var(--ease-quick);
+  }
+
+  .progress-fill {
+    transition: width 200ms ease-out;
+  }
+
+  .print-sheet img {
+    transition: opacity var(--ease-quick);
   }
 
   /* Opened, not closed: a menu that lingers on its way out is in the way. */
@@ -303,7 +326,15 @@ svg {
   .note-picker,
   .home-panel,
   .library-scroll,
-  .palette-list
+  .palette-list,
+  .mk-scroll,
+  .prepare-scroll,
+  .sheet,
+  .tb-menu,
+  .citation-popover,
+  .math-popover,
+  .print-settings,
+  .ext-log
 ) {
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
@@ -318,7 +349,15 @@ svg {
   .note-picker,
   .home-panel,
   .library-scroll,
-  .palette-list
+  .palette-list,
+  .mk-scroll,
+  .prepare-scroll,
+  .sheet,
+  .tb-menu,
+  .citation-popover,
+  .math-popover,
+  .print-settings,
+  .ext-log
 )::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -334,7 +373,15 @@ svg {
   .note-picker,
   .home-panel,
   .library-scroll,
-  .palette-list
+  .palette-list,
+  .mk-scroll,
+  .prepare-scroll,
+  .sheet,
+  .tb-menu,
+  .citation-popover,
+  .math-popover,
+  .print-settings,
+  .ext-log
 )::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: var(--radius-s);
@@ -531,20 +578,22 @@ svg {
   flex: 0 0 240px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-12);
   /* Top as the panel head's, so the wordmark and the panel title share a
-     baseline across the rail's edge. */
-  padding: 22px 14px 20px;
+     baseline across the rail's edge (see .home-wordmark). */
+  padding: 22px var(--space-12) var(--space-20);
   background: var(--surface);
   border-right: 1px solid var(--line);
 }
 
 .home-wordmark {
   margin: 0;
-  /* On the nav labels' left edge (rail 14px + item 10px). */
-  padding: 0 10px;
-  font-size: var(--fs-xl);
-  font-weight: 400;
+  /* On the nav labels' left edge (rail 12px + item 8px). */
+  padding: 0 var(--space-8);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  /* The 15px name on a 30px line from the rail's 22px top lands on the
+     baseline of the 20px panel title (26px line from the head's 22px). */
   line-height: 30px;
   color: var(--ink);
 }
@@ -617,10 +666,10 @@ svg {
 .home-panel-head h2 {
   margin: 0;
   font-size: var(--fs-xl);
-  font-weight: 400;
-  line-height: 30px;
+  font-weight: 600;
+  line-height: 26px;
   color: var(--ink);
-  /* Fills the 30px line, so baseline is centre: a count may sit beside it. */
+  /* Fills its line, so a count may sit on its baseline beside it. */
   align-self: baseline;
 }
 
@@ -750,7 +799,6 @@ svg {
 
 .home-setting input[type='range'] {
   width: 140px;
-  accent-color: var(--accent);
 }
 
 .home-setting-text {
@@ -827,10 +875,10 @@ svg {
 
 .home-library-error {
   margin: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--danger);
+  padding: 6px 10px;
   border-radius: var(--radius-m);
-  color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
   font-size: var(--fs-sm);
 }
 
@@ -904,7 +952,7 @@ svg {
 }
 
 .tb-menu-item {
-  height: 28px;
+  height: var(--row-1);
   flex: none;
   display: flex;
   align-items: center;
@@ -963,7 +1011,7 @@ svg {
 
 /* A field folded into the menu: its name, then the control itself. */
 .tb-menu-field {
-  min-height: 28px;
+  min-height: var(--row-1);
   flex: none;
   display: flex;
   align-items: center;
@@ -1014,8 +1062,8 @@ svg {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 28px;
-  min-width: 28px;
+  height: var(--control-md);
+  min-width: var(--control-md);
   padding: 0 5px;
   border: 1px solid transparent;
   border-radius: var(--radius-m);
@@ -1023,10 +1071,6 @@ svg {
   color: var(--ink);
   cursor: default;
   font: inherit;
-}
-
-.icon-btn:hover:not(:disabled) {
-  background: var(--surface-sunken);
 }
 
 .icon-btn:disabled {
@@ -1069,19 +1113,19 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
-/* As tall as the .icon-btn beside it. */
+/* As tall as the toolbar's .icon-btn beside it. */
 .tb-input {
-  height: 28px;
+  height: var(--control-lg);
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--surface-sunken);
+  background-color: var(--surface-sunken);
   color: var(--ink);
   text-align: center;
   font: inherit;
 }
 
 .tb-input:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
 .page-input {
@@ -1174,7 +1218,7 @@ textarea:focus-visible {
 
 /* macOS: the title bar is folded into this row (titleBarStyle Overlay in
    tauri.conf.json) and the traffic lights sit on its left end, at x 14 to
-   74 and centred 19px down - half of --bar-tabs. Full screen hides them
+   74 and centred 23px down, level with the tabs' middle. Full screen hides them
    and the row takes its room back. Windows and Linux keep a native title
    bar above the row. */
 :root[data-platform='macos']:not([data-fullscreen]) .tab-strip {
@@ -1182,7 +1226,7 @@ textarea:focus-visible {
 }
 
 /* Scrolls once the pills stop shrinking. The scrollbar is hidden because the
-   strip is 28px tall and a visible one would eat half of it; the wheel handler
+   tabs are 30px tall and a visible one would eat half of them; the wheel handler
    and keeping the active tab in view are what make it reachable. */
 .tab-strip-tabs {
   display: flex;
@@ -1203,7 +1247,7 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
+  height: 30px;
   /* Stops shrinking while a name is still worth reading. Below about this,
      every arXiv tab reads "2605…" and the strip stops being navigable. */
   min-width: 132px;
@@ -1266,9 +1310,7 @@ html.is-dragging-tab * {
   flex: none;
   max-width: none;
   border-radius: var(--radius-m);
-  box-shadow:
-    0 4px 8px rgba(0, 0, 0, 0.18),
-    0 12px 24px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--shadow-popover);
 }
 
 .tab-detach-hint {
@@ -1434,7 +1476,7 @@ html.is-dragging-tab * {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  width: 148px;
+  width: var(--thumb);
   display: flex;
   flex-direction: column;
 }
@@ -1453,7 +1495,7 @@ html.is-dragging-tab * {
   background: var(--page);
   cursor: default;
   overflow: hidden;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-page);
 }
 
 .thumb-slot.is-current .thumb-btn {
@@ -1529,7 +1571,7 @@ html.is-dragging-tab * {
   border: 1.5px solid var(--accent);
   border-radius: 50%;
   background: var(--surface-raised);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-page);
 }
 
 .thumb-viewport.is-static .thumb-viewport-grip {
@@ -1719,7 +1761,7 @@ html.is-dragging-tab * {
   border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
   border-radius: var(--radius-m);
   color: var(--warn);
-  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
   box-shadow: var(--shadow-popover);
   font-size: var(--fs-sm);
 }
@@ -1892,11 +1934,11 @@ html.is-dragging-tab * {
   max-height: min(320px, calc(100vh - 16px));
   overflow: auto;
   padding: 4px;
-  border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
   background: var(--surface-raised);
   color: var(--ink);
-  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-popover);
 }
 
 .citation-popover.is-internal {
@@ -2405,7 +2447,7 @@ html.is-dragging-tab * {
 .search-input {
   flex: 1;
   min-width: 0;
-  height: 28px;
+  height: var(--control-md);
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
   background: var(--surface-sunken);
@@ -2524,13 +2566,8 @@ html.is-dragging-tab * {
   background: var(--surface-sunken);
 }
 
-/* The wrapper is the control, so the wrapper carries the focus ring. The
-   global `input:focus-visible` rule would otherwise draw a second ring around
-   the bare input nested inside this one. */
-.library-search-field:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
+/* The wrapper is the control, so the wrapper carries the focus (the field
+   rule in design-system.css); the bare input inside draws none. */
 
 .library-search-field svg {
   flex: none;
@@ -2584,11 +2621,11 @@ html.is-dragging-tab * {
   flex: none;
   max-width: 140px;
   height: 24px;
-  padding: 0 4px 0 8px;
+  padding: 0 22px 0 8px;
   border: none;
   border-left: 1px solid var(--line);
   border-radius: 0;
-  background: none;
+  background-color: transparent;
   color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-sm);
@@ -2610,13 +2647,10 @@ html.is-dragging-tab * {
   color: var(--ink);
 }
 
-/* The shared `--focus-ring` spaces itself with `--surface-raised`, which is white —
-   a visible halo against this panel's `--surface`. A soft accent glow sits on the
-   panel background in either theme. */
 .library-search-clear:focus-visible,
 .library-folder-remove:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--focus-ring);
 }
 
 .library-status {
@@ -2970,7 +3004,6 @@ html.is-dragging-tab * {
    * which is never the inverted raster. */
   background: white;
   box-shadow: var(--shadow-popover);
-  transition: opacity 120ms ease;
 }
 
 /* Dimmed, not removed, while the job is rebuilt: the page you were looking at
@@ -3017,7 +3050,7 @@ html.is-dragging-tab * {
 }
 
 .print-pager button:disabled {
-  opacity: 0.35;
+  opacity: 0.45;
   cursor: default;
 }
 
@@ -3035,6 +3068,7 @@ html.is-dragging-tab * {
 .print-settings h2 {
   margin: 0 0 2px;
   font-size: var(--fs-lg);
+  font-weight: 600;
 }
 
 .print-field {
@@ -3050,14 +3084,18 @@ html.is-dragging-tab * {
 .print-field input[type='number'],
 .print-range-input {
   width: 100%;
-  height: 30px;
+  height: var(--control-md);
   padding: 0 7px;
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--surface-sunken);
+  background-color: var(--surface-sunken);
   color: var(--ink);
   font: inherit;
   font-size: var(--fs-md);
+}
+
+.print-field select {
+  padding-right: 24px;
 }
 
 .print-row {
@@ -3080,7 +3118,7 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 30px;
+  height: var(--control-md);
 }
 
 .print-choice {
@@ -3246,7 +3284,6 @@ html.is-dragging-tab * {
 .progress-fill {
   height: 100%;
   background: var(--accent);
-  transition: width 0.2s;
 }
 
 .search-results {
@@ -3257,11 +3294,6 @@ html.is-dragging-tab * {
 
 .search-group-title {
   padding: 8px 6px 3px;
-  color: var(--ink-muted);
-  font-weight: 600;
-  font-size: var(--fs-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .search-result {
@@ -3323,6 +3355,7 @@ html.is-dragging-tab * {
 .panel-head h2 {
   margin: 0;
   font-size: var(--fs-md);
+  font-weight: 600;
 }
 
 .form-list {
@@ -3465,11 +3498,11 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   gap: 16px;
-  height: 28px;
+  height: var(--bar-status);
   padding: 0 10px;
   background: var(--surface-raised);
   border-top: 1px solid var(--line);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-xs);
 }
 
 .sb-left,
@@ -3576,6 +3609,7 @@ html.is-dragging-tab * {
   color: var(--ink);
   font-size: var(--fs-xl);
   margin: 0 0 6px;
+  font-weight: 600;
 }
 
 /* One button system, used by every sheet and panel. Primary is the default
@@ -3630,7 +3664,7 @@ html.is-dragging-tab * {
 .primary-btn:disabled,
 .secondary-btn:disabled,
 .destructive-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
 .destructive-btn:focus-visible {
@@ -3667,7 +3701,7 @@ html.is-dragging-tab * {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(10, 12, 16, 0.45);
+  background: var(--scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -3686,6 +3720,7 @@ html.is-dragging-tab * {
 .modal h2 {
   margin: 0 0 8px;
   font-size: var(--fs-lg);
+  font-weight: 600;
 }
 
 .modal p {
@@ -3697,7 +3732,7 @@ html.is-dragging-tab * {
 
 .modal input[type='password'] {
   width: 100%;
-  height: 30px;
+  height: var(--control-md);
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
   background: var(--surface-sunken);
@@ -3949,11 +3984,6 @@ html.is-dragging-tab * {
 
 .palette-group {
   padding: 8px 8px 4px;
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--ink-muted);
 }
 
 .palette-row {
@@ -4130,12 +4160,6 @@ html.is-dragging-tab * {
 }
 
 /* Reads as its own state rather than a bare checkbox nobody can label. */
-.ext-toggle-btn.is-on {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-  background: var(--accent-soft);
-  color: var(--ink);
-}
-
 .ext-details {
   margin-top: 10px;
   padding-top: 8px;
@@ -4277,11 +4301,10 @@ html.is-dragging-tab * {
 .ext-error,
 .ext-install-error {
   margin-top: 8px;
-  padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--line));
+  padding: 6px 10px;
   border-radius: var(--radius-m);
-  background: color-mix(in srgb, var(--danger) 8%, transparent);
-  color: var(--ink);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
   font-size: var(--fs-sm);
   line-height: 1.4;
 }
@@ -4366,10 +4389,6 @@ html.is-dragging-tab * {
 
 .ext-panel-section-title {
   padding: 4px 9px 6px;
-  color: var(--ink-muted);
-  font-size: var(--fs-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 /* `flex-start`, not `baseline`: a title that wraps to two lines drags a
@@ -4471,9 +4490,10 @@ html.is-dragging-tab * {
   align-self: flex-start;
   margin-top: 1px;
   padding: 1px 6px;
-  border-radius: var(--radius-l);
-  background: var(--accent-soft);
+  border-radius: var(--radius-s);
+  background: var(--surface-sunken);
   color: var(--ink-muted);
+  font-weight: 500;
   font-size: var(--fs-xs);
   white-space: nowrap;
 }
@@ -5034,10 +5054,10 @@ textarea.form-input {
 }
 
 .paper-panel-error {
-  padding: 6px 8px;
-  border-radius: var(--radius-s);
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
-  color: var(--danger);
+  padding: 6px 10px;
+  border-radius: var(--radius-m);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -5057,11 +5077,6 @@ textarea.form-input {
 
 .paper-panel-section-title {
   margin-bottom: 4px;
-  color: var(--ink-muted);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .paper-panel-subhead {
@@ -5095,7 +5110,7 @@ textarea.form-input {
 }
 
 .paper-panel-btn:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
 }
 
@@ -5141,7 +5156,7 @@ textarea.form-input {
 }
 
 .paper-panel-link-row:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: default;
 }
 
@@ -5339,9 +5354,6 @@ textarea.form-input {
 
 .settings-group-title {
   margin: 0;
-  color: var(--ink);
-  font-size: var(--fs-md);
-  font-weight: 600;
 }
 
 .settings-group-desc {
@@ -5378,8 +5390,8 @@ textarea.form-input {
 .projects-head h2 {
   margin: 0;
   font-size: var(--fs-xl);
-  font-weight: 400;
-  line-height: 30px;
+  font-weight: 600;
+  line-height: 26px;
   color: var(--ink);
   white-space: nowrap;
   overflow: hidden;
@@ -5445,7 +5457,7 @@ textarea.form-input {
 .projects-launch-toggle button.is-active {
   background: var(--surface-raised);
   color: var(--ink);
-  box-shadow: 0 1px 2px rgba(15, 20, 26, 0.12);
+  box-shadow: 0 0 0 1px var(--line);
 }
 
 .projects-launch-toggle button:focus-visible {
@@ -5475,14 +5487,14 @@ textarea.form-input {
   gap: 10px;
   margin: 0 28px 10px;
   padding: 6px 10px;
-  border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent);
   border-radius: var(--radius-m);
-  color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn-ink);
   font-size: var(--fs-sm);
 }
 
 .projects-notice {
-  border-color: var(--line);
+  background: var(--surface-sunken);
   color: var(--ink-muted);
 }
 
@@ -5514,7 +5526,7 @@ textarea.form-input {
 
 .projects-error-dismiss:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: var(--focus-ring);
 }
 
 .projects-columns {
@@ -5522,7 +5534,7 @@ textarea.form-input {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) var(--detail-width, 400px);
+  grid-template-columns: var(--rail) minmax(0, 1fr) var(--detail-width, var(--detail));
   border-top: 1px solid var(--line);
 }
 
@@ -5733,11 +5745,6 @@ textarea.form-input {
   font: inherit;
 }
 
-.projects-inline-input:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
 /* Delete asks inside the row, which grows to fit the question. */
 .projects-row.is-confirming {
   flex-wrap: wrap;
@@ -5792,7 +5799,7 @@ textarea.form-input {
 }
 
 .projects-menu-item {
-  height: 28px;
+  height: var(--row-1);
   flex: none;
   display: flex;
   align-items: center;
@@ -5893,14 +5900,14 @@ textarea.form-input {
 }
 
 .paper-list-incomplete.is-on {
-  border-color: var(--border);
-  background: var(--bg-inset);
-  color: var(--text);
+  border-color: var(--line);
+  background: var(--surface-sunken);
+  color: var(--ink);
 }
 
 .paper-list-incomplete.is-on:hover {
   text-decoration: none;
-  border-color: var(--text-dim);
+  border-color: var(--ink-muted);
 }
 
 .paper-list-spacer {
@@ -5947,9 +5954,6 @@ textarea.form-input {
   padding: 0 6px;
   border-radius: var(--radius-m);
   background: var(--surface);
-  color: var(--ink-muted);
-  font-size: var(--fs-sm);
-  font-weight: 500;
   cursor: default;
 }
 
@@ -6185,23 +6189,13 @@ textarea.paper-field-input {
   resize: vertical;
 }
 
-.paper-field-input:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
-
-.paper-field-input[aria-invalid='true'] {
+.paper-field-input[aria-invalid='true'],
+.paper-field-input[aria-invalid='true']:focus-visible {
   border-color: var(--danger);
 }
 
-.paper-field-select {
-  height: 26px;
-  padding: 0 4px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  background: var(--surface-sunken);
-  color: var(--ink);
-  font: inherit;
+.paper-field-input[aria-invalid='true']:focus-visible {
+  box-shadow: 0 0 0 1px var(--danger);
 }
 
 /* Provenance: dim, small, and never in the way of the value. */
@@ -6260,7 +6254,7 @@ textarea.paper-field-input {
 .paper-suggested {
   margin-top: 10px;
   padding-top: 4px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 .paper-suggested-head {
@@ -6293,7 +6287,7 @@ textarea.paper-field-input {
   border: 0;
   border-radius: var(--radius-s);
   background: none;
-  color: var(--text-dim);
+  color: var(--ink-muted);
   opacity: 0;
   cursor: default;
 }
@@ -6304,7 +6298,7 @@ textarea.paper-field-input {
 }
 
 .paper-suggested-dismiss:hover {
-  color: var(--text);
+  color: var(--ink);
 }
 
 /* A project the citation graph suggests: one quiet line under the
@@ -6389,8 +6383,8 @@ textarea.paper-field-input {
   flex: none;
   padding: 0 5px;
   border-radius: var(--radius-s);
-  background: color-mix(in srgb, var(--warn) 18%, transparent);
-  color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn-ink);
   font-size: var(--fs-xs);
   line-height: 16px;
 }
@@ -6442,7 +6436,7 @@ textarea.paper-field-input {
 }
 
 .paper-gaps-note {
-  color: var(--text-dim);
+  color: var(--ink-muted);
 }
 
 .paper-actions {
@@ -6675,7 +6669,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border-radius: var(--radius-m);
   background: var(--surface-raised);
   color: var(--ink);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-popover);
   font-size: var(--fs-sm);
   white-space: nowrap;
   overflow: hidden;
@@ -6758,8 +6752,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   margin: 0 var(--col-gutter) 8px;
   padding: 6px 10px;
   border-radius: var(--radius-m);
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
-  color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
   font-size: var(--fs-sm);
 }
 
@@ -7106,7 +7100,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   box-sizing: border-box;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-l);
   background: var(--surface-raised);
   color: var(--ink);
   box-shadow: var(--shadow-popover);
@@ -7355,8 +7349,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 /* "- cited by >= 2 +", after a ghost kind's Off | On in the View popover.
-   Same outer height, border and track as .projects-launch-toggle (24px
-   segments + 2px padding + 1px border), so the row reads as one control. */
+   Same outer height and track as .projects-launch-toggle (the segmented
+   rule in design-system.css), so the row reads as one control. */
 .graph-stepper {
   display: inline-flex;
   align-items: center;
@@ -7391,13 +7385,13 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-stepper button:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
   cursor: default;
 }
 
 .graph-stepper button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .graph-stepper-value {
@@ -7750,11 +7744,11 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   max-height: min(360px, calc(100vh - 16px));
   overflow: auto;
   padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
   background: var(--surface-raised);
   color: var(--ink);
-  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-popover);
   font-size: var(--fs-sm);
 }
 
@@ -7822,8 +7816,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 /* An item suggested for the project: a real item, so a dot, but outlined
    and dashed like a ghost, and its lines dashed longer than cited-with's. */
 .graph-node.is-suggested .graph-node-dot {
-  fill: var(--bg-elev);
-  stroke: var(--text-dim);
+  fill: var(--surface-raised);
+  stroke: var(--ink-muted);
   stroke-opacity: 0.75;
   stroke-dasharray: 3 2;
 }
@@ -7969,7 +7963,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .hover-term-page {
-  color: var(--ink-muted, #5c6570);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
@@ -8532,7 +8526,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   overflow-y: auto;
   padding: 4px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-l);
   background: var(--surface-raised);
   box-shadow: var(--shadow-popover);
 }
@@ -8568,7 +8562,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   align-items: flex-start;
   justify-content: center;
   padding-top: 18vh;
-  background: rgba(0, 0, 0, 0.12);
+  background: var(--scrim);
 }
 
 .project-question-card {
@@ -8580,7 +8574,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border: 1px solid var(--line);
   border-radius: var(--radius-l);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-popover);
+  box-shadow: var(--shadow-dialog);
 }
 
 .project-question-title {
@@ -8851,7 +8845,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   overflow-y: auto;
   padding: 4px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-l);
   background: var(--surface-raised);
   box-shadow: var(--shadow-popover);
   color: var(--ink);
@@ -9135,14 +9129,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border-top: 1px solid var(--line);
 }
 
-.mk-section-label {
-  color: var(--ink-muted);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
 .mk-note-line,
 .mk-dim {
   color: var(--ink-muted);
@@ -9212,13 +9198,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .mk-overall-field {
   min-height: 44px;
   overflow: hidden;
-}
-
-.mk-overall-field::placeholder,
-.mk-textarea::placeholder,
-.mk-fix-input::placeholder {
-  color: var(--ink-muted);
-  opacity: 0.8;
 }
 
 /* Filter */
@@ -9414,7 +9393,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 0 6px;
   border: 1px solid color-mix(in srgb, var(--mk-ink) 45%, transparent);
   border-radius: var(--radius-l);
-  background: color-mix(in srgb, var(--mk-ink) 9%, transparent);
+  background-color: color-mix(in srgb, var(--mk-ink) 9%, transparent);
+  background-image: none;
   color: var(--mk-ink);
   font: inherit;
   font-size: var(--fs-xs);
@@ -9611,12 +9591,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   overflow: hidden;
 }
 
-.mk-textarea:focus,
-.mk-overall-field:focus,
-.mk-fix-input:focus {
-  border-color: color-mix(in srgb, var(--accent) 50%, var(--line));
-}
-
 .mk-fix-row {
   display: flex;
   align-items: center;
@@ -9638,7 +9612,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .mk-fix-input {
   flex: 1;
   min-width: 0;
-  height: 28px;
+  height: var(--control-lg);
 }
 
 .mk-preview {
@@ -9675,7 +9649,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   overflow-y: auto;
   padding: 4px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-l);
   background: var(--surface-raised);
   box-shadow: var(--shadow-popover);
 }
@@ -10099,10 +10073,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .prepare-kind {
   margin: 0;
-  font-size: var(--fs-xs);
-  color: var(--ink-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .prepare-field-row {
@@ -10130,10 +10100,14 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 0 6px;
   border: 1px solid var(--line);
   border-radius: var(--radius-s);
-  background: var(--surface-sunken);
+  background-color: var(--surface-sunken);
   color: var(--ink);
   font: inherit;
   font-size: var(--fs-sm);
+}
+
+select.prepare-input {
+  padding-right: 24px;
 }
 
 .prepare-input.prepare-narrow {
@@ -10216,7 +10190,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .prepare-mini:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
   cursor: default;
 }
 

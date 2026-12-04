@@ -18,11 +18,6 @@
 
 .cert-section h3 {
   margin: 0 0 6px;
-  color: var(--ink-muted);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
 }
 
 .cert-identities {
@@ -183,17 +178,6 @@
   color: var(--ink-muted);
 }
 
-.cert-field select {
-  height: var(--control-md);
-  padding: 0 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  background: var(--surface-sunken);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--fs-md);
-}
-
 .cert-field select option {
   background: var(--surface-raised);
   color: var(--ink);
@@ -218,9 +202,7 @@
 }
 
 .cert-dialog .cert-check input:focus-visible,
-.cert-dialog .cert-identity input:focus-visible,
-.cert-field select:focus-visible,
-.modal .cert-input:focus-visible {
+.cert-dialog .cert-identity input:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
 }
