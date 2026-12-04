@@ -1277,9 +1277,7 @@ html.is-dragging-tab * {
   flex: none;
   max-width: none;
   border-radius: var(--radius-m);
-  box-shadow:
-    0 4px 8px rgba(0, 0, 0, 0.18),
-    0 12px 24px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--shadow-popover);
 }
 
 .tab-detach-hint {
@@ -1464,7 +1462,7 @@ html.is-dragging-tab * {
   background: var(--page);
   cursor: default;
   overflow: hidden;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-page);
 }
 
 .thumb-slot.is-current .thumb-btn {
@@ -1540,7 +1538,7 @@ html.is-dragging-tab * {
   border: 1.5px solid var(--accent);
   border-radius: 50%;
   background: var(--surface-raised);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-page);
 }
 
 .thumb-viewport.is-static .thumb-viewport-grip {
@@ -1903,11 +1901,11 @@ html.is-dragging-tab * {
   max-height: min(320px, calc(100vh - 16px));
   overflow: auto;
   padding: 4px;
-  border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
   background: var(--surface-raised);
   color: var(--ink);
-  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-popover);
 }
 
 .citation-popover.is-internal {
@@ -3674,7 +3672,7 @@ html.is-dragging-tab * {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(10, 12, 16, 0.45);
+  background: var(--scrim);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -6667,7 +6665,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border-radius: var(--radius-m);
   background: var(--surface-raised);
   color: var(--ink);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-popover);
   font-size: var(--fs-sm);
   white-space: nowrap;
   overflow: hidden;
@@ -7742,11 +7740,11 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   max-height: min(360px, calc(100vh - 16px));
   overflow: auto;
   padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  border: 1px solid var(--line);
   border-radius: var(--radius-l);
   background: var(--surface-raised);
   color: var(--ink);
-  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-popover);
   font-size: var(--fs-sm);
 }
 
@@ -7961,7 +7959,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .hover-term-page {
-  color: var(--ink-muted, #5c6570);
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
 }
 
@@ -8560,7 +8558,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   align-items: flex-start;
   justify-content: center;
   padding-top: 18vh;
-  background: rgba(0, 0, 0, 0.12);
+  background: var(--scrim);
 }
 
 .project-question-card {
@@ -8572,7 +8570,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border: 1px solid var(--line);
   border-radius: var(--radius-l);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-popover);
+  box-shadow: var(--shadow-dialog);
 }
 
 .project-question-title {
