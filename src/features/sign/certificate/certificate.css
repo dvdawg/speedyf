@@ -18,11 +18,6 @@
 
 .cert-section h3 {
   margin: 0 0 6px;
-  color: var(--ink-muted);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
 }
 
 .cert-identities {

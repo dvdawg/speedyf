@@ -7,8 +7,8 @@ import { createSignal } from 'solid-js';
 const WIDTH_KEY = 'speedyf-projects-detail-width';
 export const DEFAULT_DETAIL_WIDTH = 400;
 export const MIN_DETAIL_WIDTH = 280;
-/** The projects column, which does not resize. */
-const LEFT_COLUMN = 220;
+/** The projects column, which does not resize (--rail in design-system.css). */
+const LEFT_COLUMN = 232;
 /** What the middle column keeps at least. */
 const MIN_MIDDLE = 300;
 

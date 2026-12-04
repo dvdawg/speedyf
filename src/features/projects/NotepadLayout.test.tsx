@@ -258,12 +258,12 @@ describe('resizing the detail column', () => {
     } as DOMRect);
     const edge = screen.getByRole('separator', { name: 'Resize the detail column' });
     fireEvent.pointerDown(edge, { clientX: 800, button: 0 });
-    fireEvent.pointerMove(window, { clientX: 700 });
-    fireEvent.pointerUp(window, { clientX: 700 });
-    expect(columns.style.getPropertyValue('--detail-width')).toBe('500px');
-    expect(localStorage.getItem('speedyf-projects-detail-width')).toBe('500');
+    fireEvent.pointerMove(window, { clientX: 720 });
+    fireEvent.pointerUp(window, { clientX: 720 });
+    expect(columns.style.getPropertyValue('--detail-width')).toBe('480px');
+    expect(localStorage.getItem('speedyf-projects-detail-width')).toBe('480');
     // Too narrow is held at the minimum.
-    fireEvent.pointerDown(edge, { clientX: 700, button: 0 });
+    fireEvent.pointerDown(edge, { clientX: 720, button: 0 });
     fireEvent.pointerMove(window, { clientX: 1150 });
     fireEvent.pointerUp(window, { clientX: 1150 });
     expect(columns.style.getPropertyValue('--detail-width')).toBe('280px');

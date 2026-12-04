@@ -11,9 +11,11 @@
 @import '@fontsource/ibm-plex-mono/500.css';
 
 /* ---------- design system: tokens ----------
-   Generated from the design system's tokens.json. Colours global.css already
-   defines (now --surface, --ink, --line ...) keep their values there; these are
-   the roles it lacked, and the sizes, spacing and type the system adds. */
+   Generated from the design system's tokens.json, trimmed to what is used.
+   Colours global.css already defines (--surface, --ink, --line ...) and the
+   window's bars (--bar-tabs, --traffic-light-inset) keep their values there;
+   these are the roles it lacked, and the sizes, spacing and type the system
+   adds. */
 :root {
   --line-strong: #7f8792;
   --ink-faint: #7c8591;
@@ -21,27 +23,17 @@
   --accent-ink: #5638d6;
   --scrim: rgba(10, 12, 16, 0.45);
   --success: #17704a;
-  --success-soft: rgba(23, 112, 74, 0.1);
   --warn-soft: rgba(161, 92, 0, 0.1);
   --warn-ink: #8a4f00;
   --danger-soft: rgba(198, 40, 40, 0.1);
   --danger-ink: #b42323;
-  --mark-highlight: #ffd54a;
-  --mark-pen: #e53935;
-  --mark-shape: #1e88e5;
-  --mark-note: #fb8c00;
-  --mark-text: #1a1a1a;
   --shadow-dialog: 0 2px 6px rgba(15, 20, 26, 0.12), 0 18px 48px rgba(15, 20, 26, 0.2);
   --space-2: 2px;
   --space-4: 4px;
   --space-6: 6px;
   --space-8: 8px;
   --space-12: 12px;
-  --space-16: 16px;
   --space-20: 20px;
-  --space-24: 24px;
-  --space-32: 32px;
-  --space-40: 40px;
   /* Controls: sm the segments inside a segmented track (whose 2px padding
      brings it to md), md every button and field, lg the document toolbar. */
   --control-sm: 20px;
@@ -49,21 +41,14 @@
   --control-lg: 28px;
   --row-1: 28px;
   --row-2: 44px;
-  --bar-tabs: 38px;
-  --traffic-light-inset: 84px;
-  --bar-tool: 40px;
-  --bar-context: 28px;
   --bar-status: 24px;
+  /* The Projects columns: the projects rail (LEFT_COLUMN in
+     detailWidth.ts) and the detail column's default (DEFAULT_DETAIL_WIDTH;
+     the dragged width arrives inline as --detail-width). */
   --rail: 232px;
-  --sidebar: 248px;
-  --detail: 360px;
-  --icon: 16px;
-  --thumb: 132px;
-  --z-sticky: 10;
-  --z-drawer: 20;
-  --z-popover: 40;
-  --z-dialog: 60;
-  --z-toast: 80;
+  --detail: 400px;
+  /* A page thumbnail's width (THUMB_W in PageThumbnails.tsx). */
+  --thumb: 148px;
   --radius-paper: 0px;
   --radius-full: 999px;
   --font-sans: 'IBM Plex Sans Variable', -apple-system, 'Segoe UI', system-ui, sans-serif;
@@ -83,7 +68,6 @@
   --accent-ink: #a797ff;
   --scrim: rgba(0, 0, 0, 0.55);
   --success: #4cc38a;
-  --success-soft: rgba(76, 195, 138, 0.16);
   --warn-soft: rgba(224, 162, 74, 0.16);
   --warn-ink: #e0a24a;
   --danger-soft: rgba(239, 111, 108, 0.16);
@@ -98,7 +82,6 @@
   --accent-ink: #b5aae6;
   --scrim: rgba(0, 0, 0, 0.55);
   --success: #7fb894;
-  --success-soft: rgba(127, 184, 148, 0.16);
   --warn-soft: rgba(207, 154, 85, 0.16);
   --warn-ink: #cf9a55;
   --danger-soft: rgba(217, 119, 112, 0.16);
@@ -185,9 +168,6 @@
 }
 .tab-pill-dirty {
   color: var(--ink-muted);
-}
-.tab-pill.is-active .tab-pill-close:hover {
-  background: var(--row-hover);
 }
 /* One centre line for the row. The tabs stand on the toolbar, so their
    middle is 23px down (38 - 30 / 2), not the strip's 19; the strip's
@@ -534,9 +514,6 @@ input[type='radio']:not(.page *):checked {
 }
 
 /* ---------- Projects ---------- */
-.projects-columns {
-  grid-template-columns: var(--rail) minmax(0, 1fr) var(--detail-width, 400px);
-}
 .projects-columns > .projects-col:nth-child(2),
 .projects-columns > .projects-col:nth-child(2) .paper-group-head {
   background: var(--surface-raised);
@@ -598,25 +575,13 @@ input[type='radio']:not(.page *):checked {
   border-radius: var(--radius-paper);
   box-shadow: var(--shadow-page);
 }
-.thumb-btn.is-current {
-  box-shadow:
-    0 0 0 2px var(--surface),
-    0 0 0 4px var(--accent);
-}
 .outline-row {
   min-height: var(--row-1);
   padding: 5px var(--space-8);
   border-radius: var(--radius-m);
 }
-.status-bar {
-  height: var(--bar-status);
-  font-size: var(--fs-xs);
-}
 
 /* ---------- sheets and the palette ---------- */
-.modal-backdrop {
-  background: var(--scrim);
-}
 .modal {
   box-shadow: var(--shadow-dialog);
 }
