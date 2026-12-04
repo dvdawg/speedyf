@@ -842,10 +842,10 @@ svg {
 
 .home-library-error {
   margin: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--danger);
+  padding: 6px 10px;
   border-radius: var(--radius-m);
-  color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
   font-size: var(--fs-sm);
 }
 
@@ -4284,11 +4284,10 @@ html.is-dragging-tab * {
 .ext-error,
 .ext-install-error {
   margin-top: 8px;
-  padding: 6px 8px;
-  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--line));
+  padding: 6px 10px;
   border-radius: var(--radius-m);
-  background: color-mix(in srgb, var(--danger) 8%, transparent);
-  color: var(--ink);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
   font-size: var(--fs-sm);
   line-height: 1.4;
 }
@@ -4478,9 +4477,10 @@ html.is-dragging-tab * {
   align-self: flex-start;
   margin-top: 1px;
   padding: 1px 6px;
-  border-radius: var(--radius-l);
-  background: var(--accent-soft);
+  border-radius: var(--radius-s);
+  background: var(--surface-sunken);
   color: var(--ink-muted);
+  font-weight: 500;
   font-size: var(--fs-xs);
   white-space: nowrap;
 }
@@ -5041,10 +5041,10 @@ textarea.form-input {
 }
 
 .paper-panel-error {
-  padding: 6px 8px;
-  border-radius: var(--radius-s);
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
-  color: var(--danger);
+  padding: 6px 10px;
+  border-radius: var(--radius-m);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -5452,7 +5452,7 @@ textarea.form-input {
 .projects-launch-toggle button.is-active {
   background: var(--surface-raised);
   color: var(--ink);
-  box-shadow: 0 1px 2px rgba(15, 20, 26, 0.12);
+  box-shadow: 0 0 0 1px var(--line);
 }
 
 .projects-launch-toggle button:focus-visible {
@@ -5482,14 +5482,14 @@ textarea.form-input {
   gap: 10px;
   margin: 0 28px 10px;
   padding: 6px 10px;
-  border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent);
   border-radius: var(--radius-m);
-  color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn-ink);
   font-size: var(--fs-sm);
 }
 
 .projects-notice {
-  border-color: var(--line);
+  background: var(--surface-sunken);
   color: var(--ink-muted);
 }
 
@@ -6381,8 +6381,8 @@ textarea.paper-field-input {
   flex: none;
   padding: 0 5px;
   border-radius: var(--radius-s);
-  background: color-mix(in srgb, var(--warn) 18%, transparent);
-  color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn-ink);
   font-size: var(--fs-xs);
   line-height: 16px;
 }
@@ -6750,8 +6750,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   margin: 0 var(--col-gutter) 8px;
   padding: 6px 10px;
   border-radius: var(--radius-m);
-  background: color-mix(in srgb, var(--danger) 10%, transparent);
-  color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger-ink);
   font-size: var(--fs-sm);
 }
 
@@ -7098,7 +7098,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   box-sizing: border-box;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-l);
   background: var(--surface-raised);
   color: var(--ink);
   box-shadow: var(--shadow-popover);
@@ -7347,8 +7347,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 /* "- cited by >= 2 +", after a ghost kind's Off | On in the View popover.
-   Same outer height, border and track as .projects-launch-toggle (24px
-   segments + 2px padding + 1px border), so the row reads as one control. */
+   Same outer height and track as .projects-launch-toggle (the segmented
+   rule in design-system.css), so the row reads as one control. */
 .graph-stepper {
   display: inline-flex;
   align-items: center;
@@ -7388,8 +7388,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-stepper button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .graph-stepper-value {
@@ -8524,7 +8524,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   overflow-y: auto;
   padding: 4px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-l);
   background: var(--surface-raised);
   box-shadow: var(--shadow-popover);
 }
@@ -8843,7 +8843,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   overflow-y: auto;
   padding: 4px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-l);
   background: var(--surface-raised);
   box-shadow: var(--shadow-popover);
   color: var(--ink);
@@ -9655,7 +9655,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   overflow-y: auto;
   padding: 4px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-l);
   background: var(--surface-raised);
   box-shadow: var(--shadow-popover);
 }

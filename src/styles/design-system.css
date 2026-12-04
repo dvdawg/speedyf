@@ -239,45 +239,61 @@
   color: var(--danger-ink);
 }
 
-/* ---------- segmented controls: one look for every view switch ---------- */
+/* ---------- segmented controls: one look for every view switch ----------
+   A sunken track with 2px padding; the chosen segment raised on it. Track
+   radius m, segment radius s: concentric across the 2px. */
 .projects-launch-toggle,
-.prepare-segmented {
+.prepare-segmented,
+.sign-modes,
+.graph-stepper {
   gap: var(--space-2);
   padding: var(--space-2);
   border: 0;
-  border-radius: var(--radius-l);
+  border-radius: var(--radius-m);
   background: var(--surface-sunken);
 }
 .projects-launch-toggle button,
-.prepare-segmented button {
+.prepare-segmented button,
+.sign-modes button {
   height: var(--control-sm);
   padding: 0 var(--space-8);
   border: 0;
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-s);
+  background: transparent;
   color: var(--ink-muted);
   font-weight: 500;
 }
-.projects-launch-toggle button:hover:not(.is-active) {
+.prepare-segmented button + button {
+  border-left: 0;
+}
+:is(.projects-launch-toggle, .prepare-segmented, .sign-modes) button:hover:not(.is-active) {
   color: var(--ink);
 }
 .projects-launch-toggle button.is-active,
-.prepare-segmented button.is-active {
+.prepare-segmented button.is-active,
+.sign-modes button.is-active {
   background: var(--surface-raised);
   color: var(--ink);
   box-shadow: 0 0 0 1px var(--line);
+}
+/* The graph's "- cited by >= 2 +": the same track, square segments. */
+.graph-stepper button {
+  width: var(--control-sm);
+  height: var(--control-sm);
 }
 /* The reader sidebar's views: an icon segmented control. */
 .sidebar-mode-toggle {
   margin: var(--space-8);
   padding: var(--space-2);
   border-bottom: 0;
-  border-radius: var(--radius-l);
+  border-radius: var(--radius-m);
   background: var(--surface-sunken);
 }
 .sidebar-mode-toggle .icon-btn {
   height: var(--control-sm);
   min-width: var(--control-sm);
   padding: 0 var(--space-4);
+  border-radius: var(--radius-s);
 }
 .sidebar-mode-toggle .icon-btn.is-active {
   background: var(--surface-raised);
