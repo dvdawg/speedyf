@@ -169,7 +169,7 @@
   color: var(--ink-muted);
 }
 /* One centre line for the row. The tabs stand on the toolbar, so their
-   middle is 23px down (38 - 30 / 2), not the strip's 19; the strip's
+   middle is 19px down (34 - 30 / 2), below the strip's own; the strip's
    buttons and the traffic lights (tauri.conf.json) sit on it too. */
 .tab-strip > .icon-btn {
   align-self: flex-end;
