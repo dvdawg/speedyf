@@ -473,6 +473,8 @@ pub struct EngineShared {
     pub gram_building: AtomicBool,
     /// The library folder watcher, once started (`start_library_watch`).
     pub library_watch: Mutex<Option<crate::library::watch::WatchHandle>>,
+    /// Whether a search for moved folders is under way (`find_moved_folders`).
+    relocating: AtomicBool,
 }
 
 impl EngineShared {
@@ -516,6 +518,112 @@ impl EngineShared {
         self.after_flush(flushed);
     }
 
+    /// The library's folders changed: the resolver follows, a scan starts
+    /// (or, with nothing to scan, the paper records settle now), text
+    /// extraction picks up, and the watcher watches the new set.
+    pub(crate) fn roots_changed(self: &Arc<Self>, should_scan: bool) {
+        let enabled = !self.library.lock().scan_roots().is_empty();
+        *self.citation_resolver.lock() = enabled.then(|| {
+            Box::new(LocalLibraryResolver::new(Arc::clone(&self.library)))
+                as Box<dyn CitationResolver>
+        });
+        let idle = |work: Work| {
+            let meta = JobMeta {
+                doc: 0,
+                gen: self.gens.current(0),
+                epoch: self.cancels.current(0),
+            };
+            self.queue.push(Priority::Idle, meta, work);
+        };
+        // The scan's end marks a removed folder's papers missing. With
+        // nothing left to scan there is no end to wait for, so do it now.
+        if should_scan {
+            idle(Work::LibraryScanNext);
+        } else {
+            self.finish_library_scan();
+        }
+        idle(Work::LibraryTextNext);
+        if let Some(watch) = self.library_watch.lock().as_ref() {
+            watch.rearm();
+        }
+    }
+
+    /// The folder that was `from` is at `to` now, in the library's folders,
+    /// the items' file paths and the projects' folders alike; then a scan
+    /// reattaches whatever moved within it. Whether anything changed.
+    pub(crate) fn relocate_folder(self: &Arc<Self>, from: &Path, to: &Path) -> bool {
+        let root = {
+            let mut library = self.library.lock();
+            library.relocate_root(from, to) || library.relocate_file(from, to)
+        };
+        let to = to.canonicalize().unwrap_or_else(|_| to.to_path_buf());
+        let flushed = {
+            let mut papers = self.papers.lock();
+            let moved = papers.relocate_folder(from, &to);
+            papers.flush(true).map(|saved| saved || moved)
+        };
+        let moved = matches!(flushed, Ok(true));
+        self.after_flush(flushed);
+        if root {
+            self.roots_changed(true);
+        }
+        root || moved
+    }
+
+    /// Look for the library's folders, the projects' linked folders and
+    /// the library's single files that are gone from where they were, on a thread of its own (it
+    /// walks folders and may ask Spotlight), and follow each one found
+    /// (`library::relocate`). One search at a time; a second call while
+    /// one runs is dropped.
+    pub fn find_moved_folders(self: &Arc<Self>) {
+        if self.relocating.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let shared = Arc::clone(self);
+        let spawned = std::thread::Builder::new()
+            .name("speedyf-relocate".into())
+            .spawn(move || {
+                let mut lost = shared.library.lock().lost_folders();
+                for folder in shared.papers.lock().lost_project_folders() {
+                    if !lost.iter().any(|root| folder.starts_with(root)) {
+                        lost.push(folder);
+                    }
+                }
+                for folder in lost {
+                    let known = shared.papers.lock().known_files_under(&folder);
+                    let Some(found) = crate::library::relocate::find_moved_folder(&folder, &known)
+                    else {
+                        continue;
+                    };
+                    log::info!(
+                        "library folder {} moved to {}",
+                        folder.display(),
+                        found.display()
+                    );
+                    shared.relocate_folder(&folder, &found);
+                }
+                let files = shared.library.lock().lost_files();
+                for file in files {
+                    let fingerprint = shared.papers.lock().fingerprint_of(&file);
+                    let Some(found) =
+                        crate::library::relocate::find_moved_file(&file, fingerprint.as_deref())
+                    else {
+                        continue;
+                    };
+                    log::info!(
+                        "library file {} moved to {}",
+                        file.display(),
+                        found.display()
+                    );
+                    shared.relocate_folder(&file, &found);
+                }
+                shared.relocating.store(false, Ordering::Release);
+            });
+        if spawned.is_err() {
+            self.relocating.store(false, Ordering::Release);
+        }
+    }
+
     pub(crate) fn after_flush(&self, flushed: AppResult<bool>) {
         match flushed {
             Ok(true) => self.notify_library_changed(),
@@ -552,6 +660,16 @@ impl crate::library::watch::WatchSink for EngineWatchSink {
         let Some(shared) = self.0.upgrade() else {
             return;
         };
+        // A library folder or single file itself went: moved, most likely.
+        // Look for it.
+        let root_gone = {
+            let roots = shared.library.lock().scan_roots();
+            gone.iter()
+                .any(|g| roots.iter().any(|root| root.starts_with(g)))
+        };
+        if root_gone {
+            shared.find_moved_folders();
+        }
         if shared.library.lock().queue_watched(files, gone) {
             shared.queue.push(
                 Priority::Idle,
@@ -709,6 +827,7 @@ impl EngineHandle {
             gram_index: Mutex::new(None),
             gram_building: AtomicBool::new(false),
             library_watch: Mutex::new(None),
+            relocating: AtomicBool::new(false),
         });
         let worker_shared = Arc::clone(&shared);
         std::thread::Builder::new()
@@ -731,6 +850,8 @@ impl EngineHandle {
         if text_work || cites_work {
             handle.submit(Priority::Idle, 0, Work::LibraryTextNext);
         }
+        // Folders gone since last time may only have moved.
+        handle.0.find_moved_folders();
         handle
     }
 
@@ -899,21 +1020,20 @@ impl EngineHandle {
                 library.remove_root(&path)?
             }
         };
-        let enabled = !self.0.library.lock().scan_roots().is_empty();
-        *self.0.citation_resolver.lock() = enabled.then(|| {
-            Box::new(LocalLibraryResolver::new(Arc::clone(&self.0.library)))
-                as Box<dyn CitationResolver>
-        });
-        // The scan's end marks the removed folder's papers missing. With
-        // nothing left to scan there is no end to wait for, so do it now.
-        if should_scan {
-            self.submit(Priority::Idle, 0, Work::LibraryScanNext);
-        } else {
-            self.0.finish_library_scan();
+        self.0.roots_changed(should_scan);
+        Ok(())
+    }
+
+    /// The user says where a library folder that went missing is now.
+    pub fn relocate_library_root(&self, from: String, to: String) -> AppResult<()> {
+        let to = PathBuf::from(to);
+        if !to.is_dir() {
+            return Err(AppError::Io(format!("not a folder: {}", to.display())));
         }
-        self.submit(Priority::Idle, 0, Work::LibraryTextNext);
-        if let Some(watch) = self.0.library_watch.lock().as_ref() {
-            watch.rearm();
+        if !self.0.relocate_folder(Path::new(&from), &to) {
+            return Err(AppError::Internal(format!(
+                "{from} is not a library folder"
+            )));
         }
         Ok(())
     }

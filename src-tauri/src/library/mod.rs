@@ -44,6 +44,7 @@ pub mod projects;
 pub mod ratelimit;
 pub mod references;
 pub mod related;
+pub mod relocate;
 pub mod review;
 pub mod sources;
 pub mod store;
@@ -256,6 +257,10 @@ pub struct ScanCandidate {
 pub struct LibraryState {
     app_data_dir: PathBuf,
     roots: Vec<PathBuf>,
+    /// Folders the user added that were gone at load, as configured: kept
+    /// in the root file, never scanned, until they are found again
+    /// (`relocate_root`) or removed.
+    lost: Vec<PathBuf>,
     /// Single PDFs the library holds where they are, without their folder:
     /// a talk's slides filed in a project from beside its .tex. Scanned,
     /// watched and kept like a root that is one file. Kept while the file
@@ -303,7 +308,7 @@ impl LibraryState {
             .as_ref()
             .map(|config| config.files.clone())
             .unwrap_or_default();
-        let configured: Vec<PathBuf> = config
+        let listed: Vec<PathBuf> = config
             .map(|config| {
                 // A v1 file names a single root; carry it forward rather than
                 // making the user pick their folder again.
@@ -315,10 +320,17 @@ impl LibraryState {
                 }
                 roots
             })
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|root| canonical_directory(root).ok())
-            .collect();
+            .unwrap_or_default();
+        let mut configured: Vec<PathBuf> = Vec::new();
+        let mut lost: Vec<PathBuf> = Vec::new();
+        for root in listed {
+            match canonical_directory(&root) {
+                Ok(root) if !configured.contains(&root) => configured.push(root),
+                Ok(_) => {}
+                Err(_) if !lost.contains(&root) => lost.push(root),
+                Err(_) => {}
+            }
+        }
         let scanned: Vec<PathBuf> = configured.iter().chain(&files).cloned().collect();
 
         let stored = match fs::read(app_data_dir.join(INDEX_FILE)) {
@@ -352,6 +364,7 @@ impl LibraryState {
         let mut state = Self {
             app_data_dir,
             roots: configured,
+            lost,
             files,
             entries,
             pending: VecDeque::new(),
@@ -388,6 +401,11 @@ impl LibraryState {
             scanning: self.scanning,
             text_indexed: cap(self.entries.values().filter(|e| e.text_indexed).count()),
             text_total: cap(self.entries.len()),
+            missing: self
+                .lost
+                .iter()
+                .map(|root| root.to_string_lossy().into_owned())
+                .collect(),
         }
     }
 
@@ -451,6 +469,7 @@ impl LibraryState {
     pub fn remove_root(&mut self, path: &Path) -> AppResult<bool> {
         let target = canonical_directory(path).unwrap_or_else(|_| path.to_path_buf());
         self.roots.retain(|root| root != &target);
+        self.lost.retain(|root| root != path && root != &target);
         let dropped: Vec<PathBuf> = self
             .entries
             .keys()
@@ -467,6 +486,68 @@ impl LibraryState {
         self.persist_index();
         self.schedule_scan();
         Ok(self.scanning)
+    }
+
+    /// Library folders that are gone from where they were: those gone at
+    /// load, and any that went since (a move the watcher saw).
+    pub fn lost_folders(&self) -> Vec<PathBuf> {
+        let mut lost = self.lost.clone();
+        lost.extend(self.roots.iter().filter(|root| !root.is_dir()).cloned());
+        lost
+    }
+
+    /// The single files the library holds that are gone from where they were.
+    pub fn lost_files(&self) -> Vec<PathBuf> {
+        self.files
+            .iter()
+            .filter(|file| !file.is_file())
+            .cloned()
+            .collect()
+    }
+
+    /// The single file that was `from` is at `to` now: it takes `from`'s
+    /// place and is scanned. False when `from` is not one of them.
+    pub fn relocate_file(&mut self, from: &Path, to: &Path) -> bool {
+        let Ok(to) = to.canonicalize() else {
+            return false;
+        };
+        let Some(index) = self.files.iter().position(|file| file == from) else {
+            return false;
+        };
+        if self.files.contains(&to) || contained_in_any(&self.roots, &to).is_some() {
+            self.files.remove(index);
+        } else {
+            self.files[index] = to;
+        }
+        self.persist_root();
+        self.schedule_scan();
+        true
+    }
+
+    /// The folder that was `from` is at `to` now: it takes `from`'s place
+    /// and is scanned. False when `from` is not a library folder or `to`
+    /// is not a folder.
+    pub fn relocate_root(&mut self, from: &Path, to: &Path) -> bool {
+        let Ok(to) = canonical_directory(to) else {
+            return false;
+        };
+        let known =
+            self.lost.iter().any(|root| root == from) || self.roots.iter().any(|root| root == from);
+        if !known {
+            return false;
+        }
+        self.lost.retain(|root| root != from);
+        match self.roots.iter().position(|root| root == from) {
+            Some(index) if !self.roots.contains(&to) => self.roots[index] = to,
+            Some(index) => {
+                self.roots.remove(index);
+            }
+            None if !self.roots.contains(&to) => self.roots.push(to),
+            None => {}
+        }
+        self.persist_root();
+        self.schedule_scan();
+        true
     }
 
     fn schedule_scan(&mut self) {
@@ -797,7 +878,8 @@ impl LibraryState {
     fn persist_root(&self) {
         let data = RootConfig {
             version: FORMAT_VERSION,
-            roots: self.roots.clone(),
+            // The lost ones too: a folder away is not a folder removed.
+            roots: self.roots.iter().chain(&self.lost).cloned().collect(),
             root: None,
             files: self.files.clone(),
         };
@@ -3048,6 +3130,61 @@ mod tests {
         assert_eq!(entry.title.as_deref(), Some("A paper"));
         // ...and it has no text yet, so the search pass will pick it up.
         assert!(!entry.text_indexed);
+    }
+
+    #[test]
+    fn a_folder_gone_at_load_is_kept_and_can_be_relocated() {
+        let app_data = tempfile::tempdir().expect("app data");
+        let home = tempfile::tempdir().expect("home");
+        let old = home.path().join("lit");
+        fs::create_dir_all(&old).unwrap();
+        let mut state = LibraryState::load(app_data.path().to_path_buf());
+        state.add_root(old.clone()).expect("add");
+        let old = old.canonicalize().unwrap();
+        let new = home.path().join("moved/lit");
+        fs::create_dir_all(new.parent().unwrap()).unwrap();
+        fs::rename(&old, &new).unwrap();
+        // Gone while running: still a root, and lost.
+        assert_eq!(state.lost_folders(), vec![old.clone()]);
+
+        // Gone at load: not scanned, but kept, reported, and written back.
+        let mut state = LibraryState::load(app_data.path().to_path_buf());
+        assert!(state.roots().is_empty());
+        assert_eq!(
+            state.status().missing,
+            vec![old.to_string_lossy().into_owned()]
+        );
+        state.add_root(home.path().to_path_buf()).expect("another");
+        let state2 = LibraryState::load(app_data.path().to_path_buf());
+        assert_eq!(state2.lost_folders(), vec![old.clone()]);
+
+        assert!(state.relocate_root(&old, &new));
+        assert!(state.lost_folders().is_empty());
+        assert!(state.roots().contains(&new.canonicalize().unwrap()));
+        assert!(!state.relocate_root(&old, &new));
+
+        // A single file moved with its folder.
+        // Outside every root: a file in one is left to it.
+        let outside = tempfile::tempdir().expect("outside");
+        let talk = outside.path().join("talk/t.pdf");
+        fs::create_dir_all(talk.parent().unwrap()).unwrap();
+        fs::write(&talk, b"%PDF t").unwrap();
+        let talk = state.add_file(&talk).unwrap();
+        let moved = outside.path().join("writing-talk.pdf");
+        fs::rename(&talk, &moved).unwrap();
+        assert_eq!(state.lost_files(), vec![talk.clone()]);
+        assert!(state.relocate_file(&talk, &moved));
+        assert!(state.lost_files().is_empty());
+        assert!(!state.relocate_file(&talk, &moved));
+
+        // Removing a lost folder forgets it.
+        let mut state = LibraryState::load(app_data.path().to_path_buf());
+        fs::remove_dir_all(&new).unwrap();
+        let lost = state.lost_folders();
+        assert_eq!(lost.len(), 1);
+        state.remove_root(&lost[0]).unwrap();
+        let state = LibraryState::load(app_data.path().to_path_buf());
+        assert!(state.status().missing.is_empty());
     }
 
     #[test]

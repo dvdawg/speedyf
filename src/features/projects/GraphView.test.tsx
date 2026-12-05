@@ -12,6 +12,7 @@
  */
 import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { LabelSide } from './graphLayout';
 
 vi.mock('../../lib/transport/engine', async () => {
   const { fakeEngine, isEngineError } = await import('./testFixtures');
@@ -31,7 +32,8 @@ vi.mock('../home/HomeScreen', () => ({
 }));
 
 const { default: GraphView, HIDE_DELAY, LABEL_ALL, SHOW_DELAY } = await import('./GraphView');
-const { LABEL_HEIGHT, labelWidth } = await import('./graphLayout');
+const { LABEL_HEIGHT, labelRect, labelWidth } = await import('./graphLayout');
+
 const { default: PaperList } = await import('./PaperList');
 const { projectsStore } = await import('./projectsStore');
 const { engine } = await import('../../lib/transport/engine');
@@ -161,9 +163,14 @@ describe('GraphView', () => {
       const p = at(container, g.getAttribute('data-id')!);
       const text = g.querySelector('text')!;
       const r = Number(g.querySelector('.graph-node-dot')!.getAttribute('r'));
-      const left = p.x - r;
-      const right = p.x + Number(text.getAttribute('x')) + labelWidth(text.textContent!);
-      return { left, right, top: p.y - LABEL_HEIGHT / 2, bottom: p.y + LABEL_HEIGHT / 2 };
+      const side = text.getAttribute('data-side') as LabelSide;
+      const label = labelRect(side, p.x, p.y, r, labelWidth(text.textContent!));
+      return {
+        left: Math.min(p.x - r, label.x),
+        right: Math.max(p.x + r, label.x + label.width),
+        top: Math.min(p.y - r, label.y),
+        bottom: Math.max(p.y + r, label.y + LABEL_HEIGHT),
+      };
     });
     for (let i = 0; i < boxes.length; i++) {
       for (let j = i + 1; j < boxes.length; j++) {
@@ -271,6 +278,21 @@ describe('GraphView', () => {
     expect(nodeFor(container, 'b').classList.contains('is-hover')).toBe(false);
   });
 
+  it('Escape lets go of the selection and the node’s focus', async () => {
+    const { container } = await drawn();
+    const b = nodeFor(container, 'b') as unknown as SVGGElement;
+    fireEvent.click(b);
+    b.focus();
+    expect(document.activeElement).toBe(b);
+    expect(projectsStore.state.selectedId).toBe('b');
+    fireEvent.keyDown(b, { key: 'Escape' });
+    expect(projectsStore.state.selectedId).toBeNull();
+    // The focus ring goes with it.
+    expect(document.activeElement).not.toBe(b);
+    expect(canvasOf(container).classList.contains('has-focus')).toBe(false);
+    expect(container.querySelector('.graph-edge-lit')).toBeNull();
+  });
+
   it('brings the selection’s citations forward, with a legend, until the background is clicked', async () => {
     const { container } = await drawn();
     expect(container.querySelector('.graph-legend')).toBeNull();
@@ -325,6 +347,15 @@ describe('GraphView', () => {
     // n12 cites n0, n1 and n2: it and all three are labelled.
     expect(labelled(container)).toEqual(expect.arrayContaining(['n12', 'n0', 'n1', 'n2']));
     expect(labelled(container)).not.toContain('n13');
+  });
+
+  it('past the threshold, labels more than the few most cited when they are many', async () => {
+    const graph = bigGraph(LABEL_ALL + 20);
+    // Twenty cited items, not three.
+    for (let i = 3; i < 20; i++) graph.edges.push({ from: `n${i + 20}`, to: `n${i}` });
+    libraryGraph.mockResolvedValueOnce(graph);
+    const { container } = await drawn(LABEL_ALL + 20);
+    expect(labelled(container).length).toBeGreaterThan(8);
   });
 
   it('shows more labels when zoomed in, without overlapping them', async () => {

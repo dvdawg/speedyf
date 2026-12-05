@@ -142,6 +142,8 @@ export interface EngineApi {
   resolveCitation(id: CitationId): Promise<ResolvedCitation | null>;
   /** Adds a folder to the library, or removes one. */
   changeLibraryRoot(path: string, add: boolean): Promise<void>;
+  /** Says where a library folder that went missing is now. */
+  relocateLibraryRoot(from: string, to: string): Promise<void>;
   /** Searches every document whose text has been indexed — or, with a
    * project id, only the files of that project's papers. */
   librarySearch(
@@ -373,6 +375,7 @@ export const engine: EngineApi = {
     }),
   resolveCitation: (id) => invoke('resolve_citation', { id }),
   changeLibraryRoot: (path, add) => invoke('change_library_root', { path, add }),
+  relocateLibraryRoot: (from, to) => invoke('relocate_library_root', { from, to }),
   librarySearch: (query, caseSensitive, projectId) =>
     invoke('library_search', { query, caseSensitive, projectId: projectId ?? null }),
   libraryStatus: () => invoke('library_status'),

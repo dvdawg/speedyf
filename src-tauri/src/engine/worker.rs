@@ -3872,6 +3872,7 @@ mod tests {
             gram_index: Mutex::new(None),
             gram_building: AtomicBool::new(false),
             library_watch: Mutex::new(None),
+            relocating: std::sync::atomic::AtomicBool::new(false),
         }
     }
 

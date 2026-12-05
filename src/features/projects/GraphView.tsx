@@ -16,8 +16,14 @@
  * keyboard, or the list: the selected item's citations come forward with
  * arrowheads, what it cites solid and what cites it dashed, its neighbours
  * are labelled, and the rest recedes. A click on the background lets the
- * emphasis go and keeps the store's selection, so the detail column stays.
+ * emphasis go and keeps the store's selection, so the detail column stays;
+ * Escape lets the selection itself go.
  * Nothing lights up during a pan or a drag but the dragged node.
+ *
+ * A label sits beside its dot, right or left, or above or below it,
+ * whichever side is clear of other labels and dots and crosses the
+ * fewest edges (graphLayout.ts placeLabels); it keeps its side until
+ * another is clearly better, so zooming does not make labels hop.
  *
  * Zoom spreads the positions, not the drawing: dots, strokes and labels
  * keep their size, so zooming in makes room and more labels fit. Zoom
@@ -97,6 +103,7 @@ import type {
 import GraphHoverCard, { GhostHoverCard } from './GraphHoverCard';
 import {
   LABEL_GAP,
+  LABEL_GAP_Y,
   LABEL_HEIGHT,
   labelWidth,
   layoutGraph,
@@ -104,7 +111,7 @@ import {
   placeLabels,
   uniqueLabels,
 } from './graphLayout';
-import type { LabelBox, NodeBox, Point } from './graphLayout';
+import type { LabelBox, LabelObstacles, LabelSide, NodeBox, Point } from './graphLayout';
 import { clearPositions, loadPositions, positionsKey, savePositions } from './graphPositions';
 import { registerGraphControls, registerGraphFind } from './screenIntents';
 import { fold, matchesTerms, queryTerms, rowSearchText } from './itemMatch';
@@ -155,7 +162,7 @@ const ARROW = 6;
 /** The head sits this far (px) ahead of where its line stops, clear of the
  * line's round cap. */
 const ARROW_GAP = 1;
-/** Labels at rest in a large graph: the most cited this many. */
+/** Labels under Few: the most cited this many. */
 const TOP_LABELS = 8;
 /** Up to this many connected items, every label is a candidate at rest:
  * the layout leaves room for all of them at zoom 1. */
@@ -900,23 +907,78 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
       .filter((id) => (into.get(id) ?? 0) > 0)
       .sort((a, b) => into.get(b)! - into.get(a)! || index.get(a)! - index.get(b)!);
   });
+  /** What labels keep clear of, at the zoom, before pan: every drawn
+   * dot, every drawn edge as the two halves of its curve, and the frame
+   * Fit allowed for, so a label never spills past what Fit shows. */
+  const labelObstacles = createMemo<LabelObstacles>(() => {
+    const k = zoom();
+    const resting = rest();
+    const dots: { id: string; x: number; y: number; r: number }[] = [];
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const [id, p] of resting) {
+      const x = p.x * k;
+      const y = p.y * k;
+      dots.push({ id, x, y, r: radius(id) });
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+    const segments: [number, number, number, number][] = [];
+    const lines = [
+      ...restEdges(),
+      ...restGhostEdges(),
+      ...restWithEdges(),
+      ...restSuggestedEdges(),
+      ...focusEdges().map((lit) => lit.edge),
+    ];
+    for (const e of lines) {
+      const a = resting.get(e.from);
+      const b = resting.get(e.to);
+      if (!a || !b) continue;
+      const [ax, ay, bx, by] = [a.x * k, a.y * k, b.x * k, b.y * k];
+      // The curve's middle, from its control point as edgePath sets it.
+      const bow = mutual()(e) ? BOW_MUTUAL : BOW;
+      const cx = (ax + bx) / 2 - (by - ay) * bow;
+      const cy = (ay + by) / 2 + (bx - ax) * bow;
+      const mx = (ax + 2 * cx + bx) / 4;
+      const my = (ay + 2 * cy + by) / 4;
+      segments.push([ax, ay, mx, my], [mx, my, bx, by]);
+    }
+    const r = reach();
+    const frame =
+      dots.length === 0
+        ? undefined
+        : { minX: minX - r.left, maxX: maxX + r.right, minY: minY - r.top, maxY: maxY + r.bottom };
+    return { dots, segments, frame };
+  });
   const labelled = createMemo(() => {
     const k = zoom();
     const resting = rest();
     const texts = labelText();
     const boxes: LabelBox[] = [];
+    const held = dragging();
     const add = (id: string, force: boolean) => {
       const p = resting.get(id);
       if (!p) return;
       boxes.push({
         id,
-        x: p.x * k + radius(id) + LABEL_GAP,
-        y: p.y * k - LABEL_HEIGHT / 2,
+        x: p.x * k,
+        y: p.y * k,
+        r: radius(id),
         width: labelWidth(isGhost(id) ? labelFor(id) : (texts.get(id) ?? '')),
-        height: LABEL_HEIGHT,
         force,
+        prefer: untrack(() => labelSide[id]) ?? (id === held ? 'right' : undefined),
+        fixed: id === held,
       });
     };
+    // A dragged node keeps its label in view, on the side it had, so it
+    // neither hops nor vanishes under the pointer.
+    if (held) add(held, true);
+    const place = () => placeLabels(boxes, labelObstacles());
     const h = hot();
     if (h) add(h, true);
     const selected = store.state.selectedId;
@@ -930,42 +992,66 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
       // stay quiet. Forced while few enough to read side by side.
       const force = m.size <= LABEL_ALL;
       for (const id of findOrder()) add(id, force);
-      return placeLabels(boxes);
+      return place();
     }
     // Ghost neighbours stay unlabelled: only the hovered or picked one speaks.
     if (f) for (const id of neighbours().get(f) ?? []) if (!isGhost(id)) add(id, true);
     const mode = prefs().labels;
     // Hover: nothing speaks until hovered or picked.
-    if (mode === 'hover') return placeLabels(boxes);
+    if (mode === 'hover') return place();
     // Few: the most cited, whatever the zoom.
     if (mode === 'few') {
       for (const id of ranked().slice(0, TOP_LABELS)) add(id, false);
-      return placeLabels(boxes);
+      return place();
     }
     const n = drawnNodes().length;
     if (n <= LABEL_ALL) {
       // Small enough to label whole: the most cited first, then the rest.
       for (const id of ranked()) add(id, false);
       for (const node of drawnNodes()) add(node.id, false);
-      return placeLabels(boxes);
+      return place();
     }
-    // Zooming in raises the quota, until everything that fits is shown.
-    const quota = k <= 1 ? TOP_LABELS : TOP_LABELS + Math.round(n * Math.min(1, (k - 1) / 1.5));
+    // Every cited item is a candidate, most cited first; placement hides
+    // what has no clear side. Zooming in raises the quota, until
+    // everything that fits is shown.
     const order = ranked();
+    const quota = Math.max(
+      order.length,
+      k <= 1 ? 0 : TOP_LABELS + Math.round(n * Math.min(1, (k - 1) / 1.5))
+    );
     for (const id of order.slice(0, quota)) add(id, false);
     // The uncited get a label in a graph small enough to label whole, or
     // once zoomed in; at rest in a large one they would be an arbitrary few.
     if ((n <= TOP_LABELS || k > 1) && quota > order.length) {
       for (const node of drawnNodes().slice(0, quota)) add(node.id, false);
     }
-    return placeLabels(boxes);
+    return place();
   });
   const [labelOn, setLabelOn] = createStore<Record<string, true>>({});
+  /** Each label's side, kept after it hides, so a fading label stays put. */
+  const [labelSide, setLabelSide] = createStore<Record<string, LabelSide>>({});
   createEffect(() => {
     const flags: Record<string, true> = {};
-    for (const id of labelled()) flags[id] = true;
+    const sides: Record<string, LabelSide> = {};
+    for (const [id, side] of labelled()) {
+      flags[id] = true;
+      if (untrack(() => labelSide[id]) !== side) sides[id] = side;
+    }
     setLabelOn(reconcile(flags));
+    if (Object.keys(sides).length > 0) setLabelSide(sides);
   });
+  /** The label's place against its dot, by its side. */
+  const labelAttrs = (id: string, r: number) => {
+    const side = labelSide[id] ?? 'right';
+    const offset = r + LABEL_GAP;
+    const offsetY = r + LABEL_GAP_Y + LABEL_HEIGHT / 2;
+    return {
+      x: side === 'right' ? offset : side === 'left' ? -offset : 0,
+      y: side === 'above' ? -offsetY : side === 'below' ? offsetY : 0,
+      'text-anchor': side === 'right' ? 'start' : side === 'left' ? 'end' : 'middle',
+      'data-side': side,
+    } as const;
+  };
 
   /* ---- hover card ---- */
   let showTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1017,12 +1103,16 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     const width = Math.min(CARD_WIDTH, W - 2 * CARD_MARGIN);
     const x = t.x + p.x;
     const y = t.y + p.y;
-    const reach = radius(id) + CARD_GAP;
+    // Clear of the node's own label when it sits on the card's side.
+    const label = untrack(() => (labelOn[id] ? labelSide[id] : undefined));
+    const past = labelWidth(labelFor(id) || (row ? nodeLabel(row) : '')) + LABEL_GAP;
+    const reachRight = radius(id) + CARD_GAP + (label === 'right' ? past : 0);
+    const reachLeft = radius(id) + CARD_GAP + (label === 'left' ? past : 0);
     let side: 'left' | 'right' = 'right';
-    let left = x + reach;
-    if (left + width > W - CARD_MARGIN && x - reach - width >= CARD_MARGIN) {
+    let left = x + reachRight;
+    if (left + width > W - CARD_MARGIN && x - reachLeft - width >= CARD_MARGIN) {
       side = 'left';
-      left = x - reach - width;
+      left = x - reachLeft - width;
     }
     left = clamp(left, CARD_MARGIN, Math.max(CARD_MARGIN, W - width - CARD_MARGIN));
     const top = clamp(y - 16, CARD_MARGIN, Math.max(CARD_MARGIN, H - cardHeight() - CARD_MARGIN));
@@ -1431,10 +1521,43 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     onCleanup(() => window.removeEventListener('pointerdown', onDown, true));
   });
 
+  /** Escape lets go of one thing at a time, the hover card with it: the
+   * picked missing work or the selected item, then the focus. A node the
+   * click left keyboard focus on lets go of it too, ring and all. */
   const onViewKeyDown = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || !focus()) return;
-    e.preventDefault();
-    store.leaveFocus();
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    dropCard();
+    const active = document.activeElement;
+    const release = () => {
+      if (active instanceof SVGElement && active.classList.contains('graph-node')) active.blur();
+    };
+    if (ghostPicked() !== null) {
+      e.preventDefault();
+      setDismissed(null);
+      store.selectGhost(null);
+      release();
+      return;
+    }
+    // Around a focus its own item is the selection that came with it:
+    // Escape goes back to the whole graph instead.
+    const selected = store.state.selectedId;
+    if (selected !== null && selected !== focus()?.paperId) {
+      e.preventDefault();
+      setDismissed(null);
+      store.select(null);
+      release();
+      return;
+    }
+    if (focus()) {
+      e.preventDefault();
+      store.leaveFocus();
+      return;
+    }
+    // Nothing left to let go of but the focus ring itself.
+    if (active instanceof SVGElement && active.classList.contains('graph-node')) {
+      e.preventDefault();
+      release();
+    }
   };
 
   return (
@@ -1684,7 +1807,7 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
                           <circle class="graph-node-ring" r={r() + 2.5} />
                         </Show>
                         <circle class="graph-node-dot" r={r()} />
-                        <text class="graph-node-label" x={r() + LABEL_GAP} dy="0.35em">
+                        <text class="graph-node-label" {...labelAttrs(node.id, r())} dy="0.35em">
                           {labelText().get(node.id) ?? nodeLabel(node)}
                         </text>
                       </g>
@@ -1727,7 +1850,11 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
                         <circle class="graph-node-hit" r={HIT_RADIUS} />
                         <circle class="graph-node-halo" r={GHOST_RADIUS + 4} />
                         <circle class="graph-node-dot" r={GHOST_RADIUS} />
-                        <text class="graph-node-label" x={GHOST_RADIUS + LABEL_GAP} dy="0.35em">
+                        <text
+                          class="graph-node-label"
+                          {...labelAttrs(id, GHOST_RADIUS)}
+                          dy="0.35em"
+                        >
                           {ghostLabel(work)}
                         </text>
                       </g>
@@ -1769,7 +1896,11 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
                         <circle class="graph-node-hit" r={HIT_RADIUS} />
                         <circle class="graph-node-halo" r={GHOST_RADIUS + 4} />
                         <circle class="graph-node-dot" r={GHOST_RADIUS} />
-                        <text class="graph-node-label" x={GHOST_RADIUS + LABEL_GAP} dy="0.35em">
+                        <text
+                          class="graph-node-label"
+                          {...labelAttrs(id, GHOST_RADIUS)}
+                          dy="0.35em"
+                        >
                           {citedWithLabel(work)}
                         </text>
                       </g>
@@ -1813,7 +1944,7 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
                         <circle class="graph-node-hit" r={HIT_RADIUS} />
                         <circle class="graph-node-halo" r={RADIUS_MIN + 4} />
                         <circle class="graph-node-dot" r={RADIUS_MIN} />
-                        <text class="graph-node-label" x={RADIUS_MIN + LABEL_GAP} dy="0.35em">
+                        <text class="graph-node-label" {...labelAttrs(id, RADIUS_MIN)} dy="0.35em">
                           {nodeLabel(s.row)}
                         </text>
                       </g>

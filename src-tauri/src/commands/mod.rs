@@ -251,6 +251,20 @@ pub async fn change_library_root(
         .map_err(|error| AppError::Internal(format!("library task failed: {error}")))?
 }
 
+/// Say where a library folder that went missing is now: it takes the old
+/// one's place, and the items' files follow it.
+#[tauri::command]
+pub async fn relocate_library_root(
+    state: tauri::State<'_, EngineState>,
+    from: String,
+    to: String,
+) -> AppResult<()> {
+    let engine = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.relocate_library_root(from, to))
+        .await
+        .map_err(|error| AppError::Internal(format!("library task failed: {error}")))?
+}
+
 /// Search every indexed document in the library.
 ///
 /// On a blocking thread rather than the engine thread - it reads text sidecars

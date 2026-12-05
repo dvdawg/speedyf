@@ -1581,6 +1581,92 @@ impl PaperStore {
         changed
     }
 
+    /// The files the store knows under `folder`, relative to it, for
+    /// confirming where the folder went (`relocate`).
+    pub fn known_files_under(&self, folder: &Path) -> Vec<super::relocate::KnownFile> {
+        self.papers
+            .iter()
+            .flat_map(|paper| &paper.files)
+            .filter_map(|file| {
+                let rel = Path::new(&file.path).strip_prefix(folder).ok()?;
+                Some(super::relocate::KnownFile {
+                    rel: rel.to_path_buf(),
+                    fingerprint: file.fingerprint.clone(),
+                })
+            })
+            .collect()
+    }
+
+    /// The fingerprint the store has for the file at `path`.
+    pub fn fingerprint_of(&self, path: &Path) -> Option<String> {
+        self.papers
+            .iter()
+            .flat_map(|paper| &paper.files)
+            .find(|file| Path::new(&file.path) == path)
+            .and_then(|file| file.fingerprint.clone())
+    }
+
+    /// The projects' linked folders that are gone from where they were.
+    pub fn lost_project_folders(&self) -> Vec<PathBuf> {
+        let mut lost: Vec<PathBuf> = Vec::new();
+        for folder in self.projects.iter().filter_map(|p| p.folder.as_deref()) {
+            let folder = PathBuf::from(folder);
+            if !folder.is_dir() && !lost.contains(&folder) {
+                lost.push(folder);
+            }
+        }
+        lost
+    }
+
+    /// The folder that was `from` is at `to` now: every file under `from`
+    /// that is at the same place under `to` follows it there, found, and
+    /// every project folder and synced .bib under `from` moves with it.
+    /// Files not found at the same place stay as they are, for the scan to
+    /// reattach by fingerprint or to leave missing. Whether anything moved.
+    pub fn relocate_folder(&mut self, from: &Path, to: &Path) -> bool {
+        if !self.writable() {
+            return false;
+        }
+        let now = now_rfc3339();
+        let mut changed = false;
+        for paper in &mut self.papers {
+            let mut touched = false;
+            for file in &mut paper.files {
+                let Some(moved) = super::relocate::rebase(Path::new(&file.path), from, to) else {
+                    continue;
+                };
+                if !moved.is_file() {
+                    continue;
+                }
+                file.path = moved.to_string_lossy().into_owned();
+                file.missing = false;
+                stamp_missing_since(file, &now);
+                touched = true;
+            }
+            if touched {
+                paper.order_files();
+                paper.touch();
+                changed = true;
+            }
+        }
+        for project in &mut self.projects {
+            for path in [&mut project.folder, &mut project.bib_path] {
+                let Some(moved) = path
+                    .as_deref()
+                    .and_then(|p| super::relocate::rebase(Path::new(p), from, to))
+                else {
+                    continue;
+                };
+                *path = Some(moved.to_string_lossy().into_owned());
+                changed = true;
+            }
+        }
+        if changed {
+            self.mark_dirty();
+        }
+        changed
+    }
+
     /// Remove every item all of whose files have been missing for at least
     /// [`MISSING_GRACE`] at `now` (unix seconds), unless dropping it would
     /// lose something: it is in a project, has the user's edits or a
@@ -3080,6 +3166,48 @@ mod tests {
             Some(MetaSource::FirstPage)
         );
         assert_eq!(meta_title(&store.papers[0]).1, Some(MetaSource::FirstPage));
+    }
+
+    #[test]
+    fn a_moved_folder_takes_its_files_and_projects_along() {
+        let dir = tempfile::tempdir().unwrap();
+        let new = dir.path().join("writing/lit");
+        std::fs::create_dir_all(new.join("sub")).unwrap();
+        std::fs::write(new.join("sub/a.pdf"), b"%PDF a").unwrap();
+        let mut store = new_store();
+        assert!(store.reconcile_file(&entry("/old/lit/sub/a.pdf", Some("fa"))));
+        assert!(store.reconcile_file(&entry("/old/lit/b.pdf", Some("fb"))));
+        assert!(store.reconcile_file(&entry("/elsewhere/c.pdf", Some("fc"))));
+        store.mark_missing(&HashSet::new());
+        let project = store.create_project("P").unwrap().id;
+        store
+            .set_project_folder(&project, Some("/old/lit".into()))
+            .unwrap();
+        assert_eq!(
+            store.lost_project_folders(),
+            vec![PathBuf::from("/old/lit")]
+        );
+        let known = store.known_files_under(Path::new("/old/lit"));
+        assert_eq!(known.len(), 2);
+
+        assert!(store.relocate_folder(Path::new("/old/lit"), &new));
+        let file = |name: &str| {
+            store
+                .papers
+                .iter()
+                .flat_map(|p| &p.files)
+                .find(|f| f.name == name)
+                .unwrap()
+                .clone()
+        };
+        let a = file("a.pdf");
+        assert_eq!(a.path, new.join("sub/a.pdf").to_string_lossy());
+        assert!(!a.missing && a.missing_since.is_none());
+        // Not at the same place: left for the scan.
+        assert_eq!(file("b.pdf").path, "/old/lit/b.pdf");
+        assert_eq!(file("c.pdf").path, "/elsewhere/c.pdf");
+        let folder = store.projects[0].folder.clone();
+        assert_eq!(folder.as_deref(), Some(new.to_string_lossy().as_ref()));
     }
 
     #[test]
