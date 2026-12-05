@@ -278,12 +278,17 @@ describe('GraphView', () => {
     expect(nodeFor(container, 'b').classList.contains('is-hover')).toBe(false);
   });
 
-  it('Escape lets go of the selection, then of nothing more', async () => {
+  it('Escape lets go of the selection and the node’s focus', async () => {
     const { container } = await drawn();
-    fireEvent.click(nodeFor(container, 'b'));
+    const b = nodeFor(container, 'b') as unknown as SVGGElement;
+    fireEvent.click(b);
+    b.focus();
+    expect(document.activeElement).toBe(b);
     expect(projectsStore.state.selectedId).toBe('b');
-    fireEvent.keyDown(nodeFor(container, 'b'), { key: 'Escape' });
+    fireEvent.keyDown(b, { key: 'Escape' });
     expect(projectsStore.state.selectedId).toBeNull();
+    // The focus ring goes with it.
+    expect(document.activeElement).not.toBe(b);
     expect(canvasOf(container).classList.contains('has-focus')).toBe(false);
     expect(container.querySelector('.graph-edge-lit')).toBeNull();
   });

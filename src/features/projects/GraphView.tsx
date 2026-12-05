@@ -1517,14 +1517,20 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
   });
 
   /** Escape lets go of one thing at a time, the hover card with it: the
-   * picked missing work or the selected item, then the focus. */
+   * picked missing work or the selected item, then the focus. A node the
+   * click left keyboard focus on lets go of it too, ring and all. */
   const onViewKeyDown = (e: KeyboardEvent) => {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
     dropCard();
+    const active = document.activeElement;
+    const release = () => {
+      if (active instanceof SVGElement && active.classList.contains('graph-node')) active.blur();
+    };
     if (ghostPicked() !== null) {
       e.preventDefault();
       setDismissed(null);
       store.selectGhost(null);
+      release();
       return;
     }
     // Around a focus its own item is the selection that came with it:
@@ -1534,11 +1540,19 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
       e.preventDefault();
       setDismissed(null);
       store.select(null);
+      release();
       return;
     }
-    if (!focus()) return;
-    e.preventDefault();
-    store.leaveFocus();
+    if (focus()) {
+      e.preventDefault();
+      store.leaveFocus();
+      return;
+    }
+    // Nothing left to let go of but the focus ring itself.
+    if (active instanceof SVGElement && active.classList.contains('graph-node')) {
+      e.preventDefault();
+      release();
+    }
   };
 
   return (
