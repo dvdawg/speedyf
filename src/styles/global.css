@@ -7019,6 +7019,12 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   color: var(--ink);
 }
 
+/* The View button while its menu is open. */
+.graph-control.is-on {
+  background: var(--surface-sunken);
+  color: var(--ink);
+}
+
 .graph-control:disabled {
   opacity: 0.45;
   cursor: default;
