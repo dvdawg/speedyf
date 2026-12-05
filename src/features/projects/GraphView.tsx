@@ -162,7 +162,7 @@ const ARROW = 6;
 /** The head sits this far (px) ahead of where its line stops, clear of the
  * line's round cap. */
 const ARROW_GAP = 1;
-/** Labels at rest in a large graph: the most cited this many. */
+/** Labels under Few: the most cited this many. */
 const TOP_LABELS = 8;
 /** Up to this many connected items, every label is a candidate at rest:
  * the layout leaves room for all of them at zoom 1. */
@@ -1011,9 +1011,14 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
       for (const node of drawnNodes()) add(node.id, false);
       return place();
     }
-    // Zooming in raises the quota, until everything that fits is shown.
-    const quota = k <= 1 ? TOP_LABELS : TOP_LABELS + Math.round(n * Math.min(1, (k - 1) / 1.5));
+    // Every cited item is a candidate, most cited first; placement hides
+    // what has no clear side. Zooming in raises the quota, until
+    // everything that fits is shown.
     const order = ranked();
+    const quota = Math.max(
+      order.length,
+      k <= 1 ? 0 : TOP_LABELS + Math.round(n * Math.min(1, (k - 1) / 1.5))
+    );
     for (const id of order.slice(0, quota)) add(id, false);
     // The uncited get a label in a graph small enough to label whole, or
     // once zoomed in; at rest in a large one they would be an arbitrary few.

@@ -349,6 +349,15 @@ describe('GraphView', () => {
     expect(labelled(container)).not.toContain('n13');
   });
 
+  it('past the threshold, labels more than the few most cited when they are many', async () => {
+    const graph = bigGraph(LABEL_ALL + 20);
+    // Twenty cited items, not three.
+    for (let i = 3; i < 20; i++) graph.edges.push({ from: `n${i + 20}`, to: `n${i}` });
+    libraryGraph.mockResolvedValueOnce(graph);
+    const { container } = await drawn(LABEL_ALL + 20);
+    expect(labelled(container).length).toBeGreaterThan(8);
+  });
+
   it('shows more labels when zoomed in, without overlapping them', async () => {
     libraryGraph.mockResolvedValueOnce(bigGraph(LABEL_ALL + 20));
     const { container } = await drawn(LABEL_ALL + 20);
