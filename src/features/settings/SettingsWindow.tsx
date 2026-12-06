@@ -15,9 +15,11 @@ import { installWebviewGuards } from '../../app/webviewGuards';
 import { installAppMenu } from '../../app/appMenu';
 import { revealWhenPainted } from '../windows/windowState';
 import { IS_MAC } from '../../lib/platform';
+import { followSleepyIcon } from '../../app/sleepyIcon';
 
 export default function SettingsWindow() {
   createEffect(() => applyPageAppearance(document.documentElement));
+  followSleepyIcon();
 
   onMount(() => {
     const stops = [

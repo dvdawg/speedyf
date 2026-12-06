@@ -22,6 +22,7 @@ import { engine } from '../lib/transport/engine';
 import { ui } from '../stores/uiStore';
 import { applyPageAppearance, followSettingsFromOtherWindows, settings } from '../stores/settings';
 import { installShortcuts } from './shortcuts';
+import { followSleepyIcon } from './sleepyIcon';
 import { installAppMenu } from './appMenu';
 import { installWebviewGuards } from './webviewGuards';
 import { installContextMenuGuard } from '../lib/nativeMenu';
@@ -78,6 +79,7 @@ export default function App() {
   // theme: follow system, or forced light/dark. `effectiveTheme` tracks the
   // system preference itself, so this one effect covers both.
   createEffect(() => applyPageAppearance(document.documentElement));
+  followSleepyIcon();
 
   // The window title names the active tab's document. On macOS unsaved
   // changes are the dot in the close button and the file is the proxy icon

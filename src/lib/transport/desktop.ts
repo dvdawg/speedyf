@@ -29,6 +29,10 @@ export const desktop = {
   noteRecentDocument: (path: string): Promise<void> =>
     quietly(invoke('note_recent_document', { path }), undefined),
   clearRecentDocuments: (): Promise<void> => quietly(invoke('clear_recent_documents'), undefined),
+  /** The orbital tucked into bed as the app icon while SleepyF is on, or
+   * the usual icon again (sleepy_icon.rs). */
+  setSleepyIcon: (on: boolean): Promise<void> =>
+    quietly(invoke('set_sleepy_icon', { on }), undefined),
   /** Shows `path` selected in Finder or Explorer. Rejects with a message
    * when the file is gone, which the caller shows. */
   revealInFileManager: (path: string): Promise<void> => invoke('reveal_in_file_manager', { path }),
