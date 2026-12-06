@@ -1,0 +1,37 @@
+{
+  "id": "dev.speedyf.beamer",
+  "apiVersion": 1,
+  "name": "Beamer",
+  "version": "1.0.0",
+  "description": "Presents slide decks the way they were written: overlay steps count as one slide, the talk ends before the appendix, and notes written with \\note show beside the slides.",
+  "author": "speedyf",
+  "entry": "worker.js",
+  "icon": "icon.svg",
+  "permissions": ["document:read", "document:contributeSlides"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "slides",
+        "title": "Beamer: Read a Deck for Presenting"
+      }
+    ],
+    "slideProvider": { "command": "slides" },
+    "settings": [
+      {
+        "key": "notesSide",
+        "title": "Notes on the page",
+        "type": "select",
+        "default": "auto",
+        "options": ["auto", "right", "left", "bottom", "top", "none"],
+        "description": "Where a deck built with \"show notes on second screen\" carries its notes. Auto finds them on the right of double-width pages, Beamer's default."
+      },
+      {
+        "key": "backups",
+        "title": "Find the end of the talk",
+        "type": "checkbox",
+        "default": "true",
+        "description": "Treat the appendix, and references just before it, as backup slides after the talk."
+      }
+    ]
+  }
+}

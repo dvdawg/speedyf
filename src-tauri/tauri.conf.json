@@ -47,7 +47,8 @@
       "../extensions/dev.speedyf.notation/*": "extensions/dev.speedyf.notation/",
       "../extensions/dev.speedyf.mathlatex/*": "extensions/dev.speedyf.mathlatex/",
       "../extensions/dev.speedyf.notepad/*": "extensions/dev.speedyf.notepad/",
-      "../extensions/dev.speedyf.markup/*": "extensions/dev.speedyf.markup/"
+      "../extensions/dev.speedyf.markup/*": "extensions/dev.speedyf.markup/",
+      "../extensions/dev.speedyf.beamer/*": "extensions/dev.speedyf.beamer/"
     },
     "fileAssociations": [
       {
