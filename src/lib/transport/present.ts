@@ -21,4 +21,6 @@ export const presentApi = {
   start: (presenter: number | null, audience: number | null): Promise<void> =>
     invoke('present_start', { presenter, audience }),
   stop: (): Promise<void> => invoke('present_stop'),
+  /** Points at the top of this window's screen to keep clear: the notch. */
+  safeTop: (): Promise<number> => invoke<number>('present_safe_top').catch(() => 0),
 };

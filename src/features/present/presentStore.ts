@@ -60,6 +60,8 @@ interface PresentState {
   pausedAt: number | null;
   /** The talk's length, for the timer; null when not set. */
   targetMin: number | null;
+  /** Points at the top of the screen to keep clear (a MacBook's notch). */
+  safeTop: number;
 }
 
 const [state, setState] = createStore<PresentState>({
@@ -76,6 +78,7 @@ const [state, setState] = createStore<PresentState>({
   startedAt: 0,
   pausedAt: null,
   targetMin: null,
+  safeTop: 0,
 });
 export { state as present };
 
@@ -274,6 +277,7 @@ export async function startPresenting(t: TabRecord): Promise<void> {
   void loadNotes(doc.path, doc.docId);
   try {
     await presentApi.start(presenter, audience);
+    setState('safeTop', await presentApi.safeTop());
   } catch (err) {
     await stopPresenting();
     showError(`Could not start presenting: ${String(err)}`);
@@ -284,7 +288,7 @@ export async function stopPresenting(): Promise<void> {
   if (!state.active) return;
   const t = tab();
   const page = state.page;
-  setState({ active: false, grid: false, typed: '', blank: null });
+  setState({ active: false, grid: false, typed: '', blank: null, safeTop: 0 });
   await flushNotes();
   await presentApi.stop().catch(() => undefined);
   pauseBounds(false);
@@ -315,6 +319,7 @@ export async function swapDisplays(): Promise<void> {
   setState({ presenter, audience, view: 'presenter' });
   try {
     await presentApi.start(presenter, audience);
+    setState('safeTop', await presentApi.safeTop());
   } catch (err) {
     showError(`Could not move the presentation: ${String(err)}`);
   }

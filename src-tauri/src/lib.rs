@@ -416,6 +416,7 @@ pub fn run() {
             present::present_displays,
             present::present_start,
             present::present_stop,
+            present::present_safe_top,
             present::present_notes_read,
             present::present_notes_write,
             windows::window_roster,

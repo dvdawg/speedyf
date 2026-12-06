@@ -249,6 +249,64 @@ pub fn on_destroyed(app: &tauri::AppHandle, label: &str) {
     }
 }
 
+/// How much of the top of this window's screen is out of bounds: the camera
+/// housing on a notched MacBook, which simple full screen does not avoid.
+/// Zero on any other screen and platform.
+#[tauri::command]
+pub async fn present_safe_top(window: tauri::WebviewWindow) -> f64 {
+    #[cfg(target_os = "macos")]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let target = window.clone();
+        let posted = window.run_on_main_thread(move || {
+            let _ = tx.send(safe_top_on_main(&target));
+        });
+        if posted.is_err() {
+            return 0.0;
+        }
+        rx.recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap_or(0.0)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = window;
+        0.0
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn safe_top_on_main(window: &tauri::WebviewWindow) -> f64 {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyObject, Sel};
+    use objc2_foundation::NSEdgeInsets;
+    let Ok(pointer) = window.ns_window() else {
+        return 0.0;
+    };
+    // SAFETY: on the main thread; `pointer` is this window's live NSWindow
+    // or null, and its screen is an NSScreen or nil.
+    unsafe {
+        let Some(ns_window) = (pointer as *const AnyObject).as_ref() else {
+            return 0.0;
+        };
+        let screen: *mut AnyObject = msg_send![ns_window, screen];
+        let Some(screen) = screen.as_ref() else {
+            return 0.0;
+        };
+        // safeAreaInsets arrived in macOS 12.
+        let responds: bool =
+            msg_send![screen, respondsToSelector: Sel::register(c"safeAreaInsets")];
+        if !responds {
+            return 0.0;
+        }
+        let insets: NSEdgeInsets = msg_send![screen, safeAreaInsets];
+        if insets.top.is_finite() {
+            insets.top.max(0.0)
+        } else {
+            0.0
+        }
+    }
+}
+
 /// Speaker notes live beside the PDF in pdfpc's format (`talk.pdfpc` for
 /// `talk.pdf`), so they travel with the file and are shared with pdfpc.
 /// Only ever the sidecar of a `.pdf`: nothing else can be named this way.

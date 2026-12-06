@@ -22,17 +22,21 @@ function Overlay() {
     window.addEventListener('resize', onResize);
     onCleanup(() => window.removeEventListener('resize', onResize));
   });
+  // Everything sits below the notch, where the screen has one.
+  const h = () => Math.max(0, size().h - present.safeTop);
   return (
     <div class="present-root" classList={{ 'is-slides': present.view === 'slides' }}>
-      <Show
-        when={present.view === 'presenter'}
-        fallback={<SlidesView width={size().w} height={size().h} />}
-      >
-        <PresenterView width={size().w} height={size().h} />
-      </Show>
-      <Show when={present.grid}>
-        <SlideGrid />
-      </Show>
+      <div class="present-safe" style={{ top: `${present.safeTop}px` }}>
+        <Show
+          when={present.view === 'presenter'}
+          fallback={<SlidesView width={size().w} height={h()} />}
+        >
+          <PresenterView width={size().w} height={h()} />
+        </Show>
+        <Show when={present.grid}>
+          <SlideGrid />
+        </Show>
+      </div>
     </div>
   );
 }
