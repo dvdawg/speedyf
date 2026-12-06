@@ -16,6 +16,7 @@ import {
   present,
   presentNow,
   resetTimer,
+  setGrid,
   setTalkLength,
   slideRef,
   stopPresenting,
@@ -182,9 +183,14 @@ function Status(props: { box: Box; slide: number }) {
           <Show
             when={present.typed}
             fallback={
-              <span class="presenter-count">
+              <button
+                type="button"
+                class="presenter-count"
+                onClick={() => setGrid(true)}
+                title="All slides (G)"
+              >
                 {count().n} <span>/ {count().of}</span>
-              </span>
+              </button>
             }
           >
             <span class="presenter-count is-typing">

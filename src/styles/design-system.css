@@ -921,10 +921,23 @@ input[type='radio']:not(.page *):checked {
   text-overflow: ellipsis;
 }
 .presenter-count {
+  align-self: flex-start;
+  margin-left: calc(-1 * var(--space-4));
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  transition: background-color 120ms;
   font-size: 2.3em;
   font-weight: 500;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
+}
+.presenter-count:not(.is-typing):hover {
+  background: var(--row-hover);
 }
 .presenter-count span {
   font-weight: 400;
@@ -1156,4 +1169,7 @@ input[type='radio']:not(.page *):checked {
   content: '';
   flex: 1;
   border-top: 1px solid var(--line);
+}
+.present-hud .present-hud-count {
+  color: #e8eaed;
 }

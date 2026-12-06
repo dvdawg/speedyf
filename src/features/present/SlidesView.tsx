@@ -15,6 +15,7 @@ import {
   next,
   present,
   previous,
+  setGrid,
   slideRef,
   stopPresenting,
   swapDisplays,
@@ -82,9 +83,14 @@ export default function SlidesView(props: { width: number; height: number }) {
         <button type="button" class="icon-btn" onClick={previous} aria-label="Previous slide">
           <IconChevronLeft />
         </button>
-        <span class="present-hud-count">
+        <button
+          type="button"
+          class="icon-btn present-hud-count"
+          onClick={() => setGrid(true)}
+          title="All slides (G)"
+        >
           {present.typed ? `Go to ${present.typed}` : `${count().n} / ${count().of}`}
-        </span>
+        </button>
         <button type="button" class="icon-btn" onClick={next} aria-label="Next slide">
           <IconChevronRight />
         </button>
