@@ -72,6 +72,7 @@ const BINDINGS: readonly Binding[] = [
     whileTyping: true,
     preventAlways: true,
   },
+  { key: 'p', mod: true, alt: true, id: 'view.present', preventAlways: true },
   { key: 'p', mod: true, shift: false, id: 'file.print', whileTyping: true, preventAlways: true },
   { key: 's', mod: true, shift: false, id: 'file.save', whileTyping: true, preventAlways: true },
   { key: 's', mod: true, shift: true, id: 'file.saveAs', whileTyping: true, preventAlways: true },

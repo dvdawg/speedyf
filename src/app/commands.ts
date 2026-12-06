@@ -62,6 +62,7 @@ import { tabsStore, type TabRecord } from '../stores/tabsStore';
 import type { Paper } from '../types/engine';
 import { canGoBack, canGoForward, goBack, goForward } from '../features/viewer/navHistory';
 import { toggleShortcutSheet } from '../features/shortcuts/shortcutSheetStore';
+import { startPresenting } from '../features/present/presentStore';
 
 /** Listed rather than only typed so a test can check every group is used —
  * an empty heading is a palette section nobody can reach. */
@@ -534,6 +535,17 @@ const ALL_COMMANDS: readonly Command[] = [
     enabled: (ctx) => ctx.tab !== null,
     checked: (ctx) => ctx.tab !== null && ui.sidebarOpen,
     run: () => setUi('sidebarOpen', !ui.sidebarOpen),
+  },
+  {
+    id: 'view.present',
+    title: 'Start Presenting',
+    group: 'View',
+    shortcut: 'mod+alt+p',
+    keywords: ['present', 'slideshow', 'slides', 'talk', 'projector', 'presenter view'],
+    enabled: (ctx) => loaded(ctx) && (state(ctx)?.pages.length ?? 0) > 0,
+    run: (ctx) => {
+      if (ctx.tab) void startPresenting(ctx.tab);
+    },
   },
   {
     id: 'view.keyboardShortcuts',

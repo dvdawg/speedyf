@@ -153,6 +153,7 @@ const DOCUMENT_MENUS: readonly MenuNode[] = [
     sep,
     cmd('view.commandPalette'),
     sep,
+    cmd('view.present'),
     native('Fullscreen'),
   ]),
   submenu('Go', [
