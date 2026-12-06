@@ -9,6 +9,7 @@ mod library;
 mod markup_capture;
 #[cfg(debug_assertions)]
 mod markup_selftest;
+mod present;
 mod printing;
 mod search;
 mod sleepy_icon;
@@ -259,6 +260,7 @@ pub fn run() {
             app.manage(commands::projectfiles::ProjectFilesState(project_files));
             app.manage(EngineState(engine));
             app.manage(windows::Windows::default());
+            app.manage(present::Presenting::default());
             app.manage(markup_capture::PrintJobs::default());
             app.manage(commands::markup::MarkupKeys::default());
             #[cfg(target_os = "macos")]
@@ -411,6 +413,9 @@ pub fn run() {
             windows::open_in_new_window,
             windows::send_tab_to_window,
             windows::update_window_tabs,
+            present::present_displays,
+            present::present_start,
+            present::present_stop,
             windows::window_roster,
             windows::focus_window_for_path,
             windows::reveal_window,

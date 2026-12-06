@@ -826,6 +826,7 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             state.0.lock().unwrap().focused = Some(window.label().into())
         }
         tauri::WindowEvent::Destroyed => {
+            crate::present::on_destroyed(app, window.label());
             let mut registry = state.0.lock().unwrap();
             registry.ready.remove(window.label());
             registry.pending_opens.remove(window.label());

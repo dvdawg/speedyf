@@ -1,0 +1,250 @@
+//! Presenting a document: the window it is open in goes full screen as the
+//! presenter's view, and a second, borderless window covers the projector.
+//!
+//! "Full screen" here is the simple kind on macOS: the window takes its
+//! screen's frame in place, with no new Space and no animation, so switching
+//! displays is instant and the laptop's other windows stay where they were.
+//! Elsewhere it is the platform's ordinary full screen on the window's
+//! current monitor.
+//!
+//! The projector window holds no document and takes no keys: it shows what
+//! the presenter's window tells it to (`present:frame` events, sent from the
+//! webview), which keeps every decision about slides in one place.
+
+use std::sync::Mutex;
+use tauri::{Emitter, LogicalPosition, LogicalSize, Manager, Position, Size};
+
+/// The label of the one projector window.
+pub const AUDIENCE_LABEL: &str = "present-audience";
+
+/// One display, as the presenter's window picks between them.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayDto {
+    /// Position in the system's list, which is what the other commands take.
+    pub index: usize,
+    pub name: String,
+    /// The display's frame in logical pixels.
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    /// Whether the presenting window is on this display now.
+    pub current: bool,
+}
+
+/// The window presenting, and where it was before it went full screen.
+struct Session {
+    owner: String,
+    frame: Option<(LogicalPosition<f64>, LogicalSize<f64>)>,
+}
+
+#[derive(Default)]
+pub struct Presenting(Mutex<Option<Session>>);
+
+fn logical_frame(monitor: &tauri::Monitor) -> (f64, f64, f64, f64) {
+    let scale = monitor.scale_factor();
+    let pos = monitor.position();
+    let size = monitor.size();
+    (
+        pos.x as f64 / scale,
+        pos.y as f64 / scale,
+        size.width as f64 / scale,
+        size.height as f64 / scale,
+    )
+}
+
+fn displays(window: &tauri::WebviewWindow) -> Vec<(tauri::Monitor, DisplayDto)> {
+    let current = window.current_monitor().ok().flatten();
+    let current_frame = current.as_ref().map(logical_frame);
+    window
+        .available_monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .enumerate()
+        .map(|(index, monitor)| {
+            let (x, y, width, height) = logical_frame(&monitor);
+            let dto = DisplayDto {
+                index,
+                name: monitor.name().cloned().unwrap_or_default(),
+                x,
+                y,
+                width,
+                height,
+                current: current_frame == Some((x, y, width, height)),
+            };
+            (monitor, dto)
+        })
+        .collect()
+}
+
+/// The displays attached now, for choosing where each window goes.
+#[tauri::command]
+pub fn present_displays(window: tauri::WebviewWindow) -> Vec<DisplayDto> {
+    displays(&window).into_iter().map(|(_, dto)| dto).collect()
+}
+
+/// Puts `window` inside `frame`, small and central, so that the monitor full
+/// screen picks is that one. Positions are only reliable as a point inside a
+/// display on every platform; the size is the full-screen mode's business.
+fn place_on(window: &tauri::WebviewWindow, frame: &DisplayDto) {
+    let (w, h) = (frame.width / 2.0, frame.height / 2.0);
+    let _ = window.set_size(Size::Logical(LogicalSize::new(w, h)));
+    let _ = window.set_position(Position::Logical(LogicalPosition::new(
+        frame.x + frame.width / 4.0,
+        frame.y + frame.height / 4.0,
+    )));
+}
+
+fn find(window: &tauri::WebviewWindow, index: Option<usize>) -> Option<DisplayDto> {
+    let index = index?;
+    displays(window)
+        .into_iter()
+        .map(|(_, dto)| dto)
+        .find(|d| d.index == index)
+}
+
+fn open_audience(app: &tauri::AppHandle, frame: &DisplayDto) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window(AUDIENCE_LABEL) {
+        let _ = existing.set_simple_fullscreen(false);
+        place_on(&existing, frame);
+        let _ = existing.set_simple_fullscreen(true);
+        return Ok(());
+    }
+    let window = tauri::WebviewWindowBuilder::new(
+        app,
+        AUDIENCE_LABEL,
+        tauri::WebviewUrl::App("index.html?window=audience".into()),
+    )
+    .title("Presentation")
+    .decorations(false)
+    .focused(false)
+    // Clicks on the projector must never take the keys from the presenter.
+    .focusable(false)
+    .skip_taskbar(true)
+    .background_color(tauri::window::Color(0, 0, 0, 255))
+    .inner_size(frame.width / 2.0, frame.height / 2.0)
+    .position(frame.x + frame.width / 4.0, frame.y + frame.height / 4.0)
+    .build()
+    .map_err(|e| e.to_string())?;
+    window
+        .set_simple_fullscreen(true)
+        .map_err(|e| e.to_string())
+}
+
+fn close_audience(app: &tauri::AppHandle) {
+    if let Some(audience) = app.get_webview_window(AUDIENCE_LABEL) {
+        // Out of full screen first: on macOS that hands the menu bar and Dock
+        // back in the order they were hidden.
+        let _ = audience.set_simple_fullscreen(false);
+        let _ = audience.destroy();
+    }
+}
+
+/// Starts presenting from `window`, or rearranges a presentation under way:
+/// the presenter's view on display `presenter` (or wherever the window is),
+/// the slides on display `audience` (or nowhere, with one display).
+#[tauri::command]
+pub fn present_start(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Presenting>,
+    presenter: Option<usize>,
+    audience: Option<usize>,
+) -> Result<(), String> {
+    let app = window.app_handle().clone();
+    let mut session = state.0.lock().unwrap();
+    // One presentation at a time: another window's ends here.
+    if let Some(other) = session.as_ref().filter(|s| s.owner != window.label()) {
+        let owner = other.owner.clone();
+        let frame = other.frame;
+        drop(session);
+        if let Some(previous) = app.get_webview_window(&owner) {
+            finish(&app, &previous, frame);
+        }
+        session = state.0.lock().unwrap();
+        *session = None;
+    }
+    if session.is_none() {
+        let frame = match (
+            window.outer_position(),
+            window.inner_size(),
+            window.scale_factor(),
+        ) {
+            (Ok(pos), Ok(size), Ok(scale)) => Some((pos.to_logical(scale), size.to_logical(scale))),
+            _ => None,
+        };
+        *session = Some(Session {
+            owner: window.label().into(),
+            frame,
+        });
+    }
+    drop(session);
+
+    let presenter = find(&window, presenter);
+    let audience = find(&window, audience);
+    let _ = window.set_simple_fullscreen(false);
+    if let Some(frame) = presenter.as_ref().filter(|d| !d.current) {
+        place_on(&window, frame);
+    }
+    window
+        .set_simple_fullscreen(true)
+        .map_err(|e| e.to_string())?;
+    match audience {
+        Some(frame) => open_audience(&app, &frame)?,
+        None => close_audience(&app),
+    }
+    let _ = window.set_focus();
+    Ok(())
+}
+
+fn finish(
+    app: &tauri::AppHandle,
+    window: &tauri::WebviewWindow,
+    frame: Option<(LogicalPosition<f64>, LogicalSize<f64>)>,
+) {
+    close_audience(app);
+    let _ = window.set_simple_fullscreen(false);
+    if let Some((position, size)) = frame {
+        let _ = window.set_size(Size::Logical(size));
+        let _ = window.set_position(Position::Logical(position));
+    }
+    #[cfg(target_os = "macos")]
+    crate::desktop::place_traffic_lights(&window.as_ref().window());
+    let _ = window.set_focus();
+}
+
+/// Ends the presentation `window` is giving: the projector window closes and
+/// this one goes back to the frame it had.
+#[tauri::command]
+pub fn present_stop(window: tauri::WebviewWindow, state: tauri::State<'_, Presenting>) {
+    let session = state.0.lock().unwrap().take();
+    let frame = match session {
+        Some(s) if s.owner == window.label() => s.frame,
+        Some(other) => {
+            // Not ours: leave it running.
+            *state.0.lock().unwrap() = Some(other);
+            return;
+        }
+        None => None,
+    };
+    finish(window.app_handle(), &window, frame);
+}
+
+/// A presenting window that closes takes the projector window with it.
+pub fn on_destroyed(app: &tauri::AppHandle, label: &str) {
+    if label == AUDIENCE_LABEL {
+        // Closed by the presenter, or from outside (a display unplugged):
+        // either way the presenter's window carries on alone.
+        let _ = app.emit("present:audience-gone", ());
+        return;
+    }
+    let Some(state) = app.try_state::<Presenting>() else {
+        return;
+    };
+    let mut session = state.0.lock().unwrap();
+    if session.as_ref().is_some_and(|s| s.owner == label) {
+        *session = None;
+        drop(session);
+        close_audience(app);
+    }
+}
