@@ -248,3 +248,70 @@ pub fn on_destroyed(app: &tauri::AppHandle, label: &str) {
         close_audience(app);
     }
 }
+
+/// Speaker notes live beside the PDF in pdfpc's format (`talk.pdfpc` for
+/// `talk.pdf`), so they travel with the file and are shared with pdfpc.
+/// Only ever the sidecar of a `.pdf`: nothing else can be named this way.
+fn notes_path(pdf: &str) -> Option<std::path::PathBuf> {
+    let path = std::path::Path::new(pdf);
+    let is_pdf = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+    (path.is_absolute() && is_pdf).then(|| path.with_extension("pdfpc"))
+}
+
+/// Far more than any talk's notes; a bigger file is not one we wrote.
+const MAX_NOTES_BYTES: u64 = 2 * 1024 * 1024;
+
+/// The notes file beside `path`, or None when there is none.
+#[tauri::command]
+pub fn present_notes_read(path: String) -> Result<Option<String>, String> {
+    let Some(file) = notes_path(&path) else {
+        return Ok(None);
+    };
+    match std::fs::metadata(&file) {
+        Ok(meta) if meta.len() > MAX_NOTES_BYTES => {
+            Err(format!("{} is too large to be notes", file.display()))
+        }
+        Ok(_) => std::fs::read_to_string(&file)
+            .map(Some)
+            .map_err(|e| format!("cannot read {}: {e}", file.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("cannot read {}: {e}", file.display())),
+    }
+}
+
+/// Replaces the notes file beside `path`, atomically.
+#[tauri::command]
+pub fn present_notes_write(path: String, contents: String) -> Result<(), String> {
+    let file = notes_path(&path).ok_or_else(|| "notes belong beside a PDF".to_string())?;
+    if contents.len() as u64 > MAX_NOTES_BYTES {
+        return Err("notes are limited to 2 MB".into());
+    }
+    crate::library::projectfiles::write_atomic(&file, contents.as_bytes())
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notes_sit_beside_a_pdf_and_nothing_else() {
+        let dir = std::env::temp_dir();
+        let pdf = dir.join("freya.pdf");
+        assert_eq!(
+            notes_path(pdf.to_str().unwrap()),
+            Some(dir.join("freya.pdfpc"))
+        );
+        let upper = dir.join("FREYA.PDF");
+        assert_eq!(
+            notes_path(upper.to_str().unwrap()),
+            Some(dir.join("FREYA.pdfpc"))
+        );
+        assert_eq!(notes_path("relative.pdf"), None);
+        assert_eq!(notes_path(dir.join("freya.txt").to_str().unwrap()), None);
+        assert_eq!(notes_path(dir.join("freya").to_str().unwrap()), None);
+    }
+}

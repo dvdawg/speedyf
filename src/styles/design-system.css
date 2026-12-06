@@ -739,9 +739,68 @@ input[type='radio']:not(.page *):checked {
 .presenter-notes {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
   font-size: 1.3em;
   line-height: 1.55;
+}
+.presenter-notes-pdf {
+  flex: none;
+  max-height: 60%;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.presenter-notes hr {
+  flex: none;
+  width: 100%;
+  margin: var(--space-12) 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.presenter-notes-mine {
+  position: relative;
+  flex: 1;
+  min-height: 3em;
+  display: flex;
+}
+.presenter-notes-mine textarea {
+  flex: 1;
+  margin: 0 calc(-1 * var(--space-6));
+  padding: var(--space-2) var(--space-6);
+  border: 0;
+  border-radius: var(--radius-s);
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  line-height: inherit;
+  transition: background-color 120ms;
+}
+.presenter-notes-mine textarea:hover,
+.presenter-notes-mine textarea:focus {
+  background: var(--surface-sunken);
+}
+.presenter-notes-mine textarea::placeholder {
+  color: var(--ink-faint);
+  opacity: 1;
+}
+/* WebKit draws no caret in an empty field (see .note-block): draw one. */
+.presenter-notes-mine.is-empty:has(> textarea:focus)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.3em;
+  width: 1.5px;
+  height: 1.1em;
+  background: var(--ink);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .presenter-notes-mine.is-empty:has(> textarea:focus)::before {
+    animation: note-caret-blink 1.05s step-end infinite;
+  }
 }
 
 .presenter-status {
