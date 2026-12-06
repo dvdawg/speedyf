@@ -146,6 +146,22 @@ export const deck = createRoot(() => {
   return memo;
 });
 
+/** Whether a tab's document looks like a slide deck: more than one page,
+ * most of them landscape. Only such a document offers Present in the
+ * toolbar; any document can still be presented from the menu. */
+export function looksLikeDeck(t: TabRecord | null): boolean {
+  const doc = t?.documentStore.state;
+  if (!doc?.loaded || doc.pages.length < 2) return false;
+  let wide = 0;
+  for (const p of doc.pages) {
+    const turned = (p.baseRotation + p.userRotation) % 180 !== 0;
+    const w = turned ? p.heightPt : p.widthPt;
+    const h = turned ? p.widthPt : p.heightPt;
+    if (w >= h * 1.15) wide += 1;
+  }
+  return wide > doc.pages.length / 2;
+}
+
 /** Everything needed to draw display page `page` anywhere. */
 export function slideRef(page: number): SlideRef | null {
   const t = tab();

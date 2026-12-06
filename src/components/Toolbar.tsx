@@ -22,6 +22,7 @@ import {
   IconRect,
   IconRedo,
   IconRotate,
+  IconPresent,
   IconSave,
   IconSaveAs,
   IconSearch,
@@ -35,6 +36,7 @@ import {
 import { saveDocument } from '../features/document/controller';
 import { openFromDialog } from '../features/document/tabsController';
 import { activeTab, tabsStore } from '../stores/tabsStore';
+import { looksLikeDeck, startPresenting } from '../features/present/presentStore';
 import {
   canGoBack,
   canGoForward,
@@ -334,6 +336,17 @@ export default function Toolbar() {
           >
             <IconRotate />
           </IconButton>
+          <Show when={looksLikeDeck(activeTab())}>
+            <IconButton
+              label={`Start presenting (${formatShortcut('mod+alt+p')})`}
+              onClick={() => {
+                const tab = activeTab();
+                if (tab) void startPresenting(tab);
+              }}
+            >
+              <IconPresent />
+            </IconButton>
+          </Show>
         </>
       ),
     },
