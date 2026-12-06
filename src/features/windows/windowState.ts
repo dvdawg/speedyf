@@ -110,7 +110,15 @@ export async function applyBounds(bounds: WindowBounds): Promise<void> {
  * had while it was neither. */
 let lastNormal: WindowBounds | null = null;
 
+/** While a presentation has this window full screen on purpose, its frame is
+ * not the one to come back to: the last normal one stands. */
+let boundsPaused = false;
+export function pauseBounds(paused: boolean): void {
+  boundsPaused = paused;
+}
+
 async function currentBounds(): Promise<WindowBounds | null> {
+  if (boundsPaused) return lastNormal;
   const win = getCurrentWindow();
   try {
     const [maximized, fullscreen, minimized] = await Promise.all([

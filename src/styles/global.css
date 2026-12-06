@@ -457,6 +457,7 @@ svg {
 
 :root[data-sleepy='on'] :is(.page-img, .page-tile, .page-blank, .page-loading),
 :root[data-sleepy='on'] :is(.thumb-btn img, .thumb-blank),
+:root[data-sleepy='on'] .present-root:not(.is-slides) .slide-image,
 :root[data-sleepy='on']
   :is(
     .citation-preview-action.is-internal,

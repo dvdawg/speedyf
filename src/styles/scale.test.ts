@@ -100,6 +100,7 @@ describe('cursors', () => {
    * takes you somewhere (another file, an item, an author, a citation). */
   const LINKS = [
     '.citation-hotspot',
+    '.present-link',
     '.page-space.is-over-hover-span .text-layer',
     '.paper-panel-link',
     '.paper-verdict-link',

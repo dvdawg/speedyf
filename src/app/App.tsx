@@ -65,6 +65,9 @@ import { windowTransferPending } from '../features/windows/windowController';
 import { showError } from '../stores/modalStore';
 import { TabContext } from './TabContext';
 import { installPlatformTitlebar } from '../lib/titlebar';
+import PresentOverlay from '../features/present/PresentOverlay';
+import { installPresentKeys } from '../features/present/presentKeys';
+import { installPresentEvents } from '../features/present/presentStore';
 
 export default function App() {
   /** What the overlay says while a file is held over the window; null when
@@ -103,6 +106,8 @@ export default function App() {
 
   onMount(() => {
     const cleanupShortcuts = installShortcuts();
+    const cleanupPresentKeys = installPresentKeys();
+    installPresentEvents();
     const cleanupTitlebar = installPlatformTitlebar();
     const cleanupGuards = installWebviewGuards();
     const cleanupContextMenu = installContextMenuGuard();
@@ -262,6 +267,7 @@ export default function App() {
     onCleanup(() => {
       disposed = true;
       cleanupShortcuts();
+      cleanupPresentKeys();
       cleanupTitlebar();
       cleanupGuards();
       cleanupContextMenu();
@@ -349,6 +355,7 @@ export default function App() {
             </div>
           )}
         </Show>
+        <PresentOverlay />
         <Modals />
         <CommandPalette />
         <ShortcutSheet />

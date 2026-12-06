@@ -324,3 +324,23 @@ export const IconOverflow = () =>
       <path d="M8.5 4.5 12 8l-3.5 3.5" />
     </>
   );
+/** Presenting: a screen on a stand. */
+export const IconPresent = () =>
+  base(
+    <>
+      <rect x="1.5" y="2.5" width="13" height="8.5" rx="1" />
+      <path d="M8 11v2.5M5.5 13.5h5" />
+    </>
+  );
+export const IconPause = () => base(<path d="M5.5 3.5v9M10.5 3.5v9" />);
+export const IconPlay = () => base(<path d="M5 3.2v9.6L12.5 8z" />);
+/** Two arrows passing: swap which display shows what. */
+export const IconSwap = () =>
+  base(
+    <>
+      <path d="M2.5 5.5h10M10 3l2.5 2.5L10 8" />
+      <path d="M13.5 10.5h-10M6 8l-2.5 2.5L6 13" />
+    </>
+  );
+/** A curved arrow back: return from a followed link. */
+export const IconReturn = () => base(<path d="M6 4.5 3 7.5l3 3M3 7.5h6.5a3.5 3.5 0 0 1 0 7H8" />);
