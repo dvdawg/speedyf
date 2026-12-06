@@ -11,6 +11,7 @@ mod markup_capture;
 mod markup_selftest;
 mod printing;
 mod search;
+mod sleepy_icon;
 #[cfg(target_os = "macos")]
 mod system_quit;
 mod titlebar;
@@ -398,6 +399,7 @@ pub fn run() {
             commands::extension_document_identifiers,
             commands::extension_contributed_text,
             commands::forget_contributed_text,
+            sleepy_icon::set_sleepy_icon,
             titlebar::titlebar_double_click,
             windows::take_pending_opens,
             windows::new_window,
