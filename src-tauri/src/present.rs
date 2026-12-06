@@ -33,10 +33,30 @@ pub struct DisplayDto {
     pub current: bool,
 }
 
-/// The window presenting, and where it was before it went full screen.
+/// The window presenting, and how it was before: where, and whether it was
+/// already full screen (then it stays so afterwards).
 struct Session {
     owner: String,
     frame: Option<(LogicalPosition<f64>, LogicalSize<f64>)>,
+    was_fullscreen: bool,
+}
+
+/// Puts `window` into or out of the system's full screen and waits for it to
+/// get there. On macOS that is an animated move to a Space of its own; a
+/// window cannot be moved to another display halfway through it.
+fn set_fullscreen_and_wait(window: &tauri::WebviewWindow, on: bool) {
+    if window.is_fullscreen().unwrap_or(!on) == on {
+        return;
+    }
+    let _ = window.set_fullscreen(on);
+    for _ in 0..60 {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        if window.is_fullscreen().unwrap_or(on) == on {
+            // AppKit reports the new state before the animation settles.
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            return;
+        }
+    }
 }
 
 #[derive(Default)]
@@ -142,10 +162,11 @@ fn close_audience(app: &tauri::AppHandle) {
 }
 
 /// Starts presenting from `window`, or rearranges a presentation under way:
-/// the presenter's view on display `presenter` (or wherever the window is),
-/// the slides on display `audience` (or nowhere, with one display).
+/// the presenter's view full screen on display `presenter` (or wherever the
+/// window is), the slides on display `audience` (or nowhere, with one
+/// display). Async so the main thread is free to animate while this waits.
 #[tauri::command]
-pub fn present_start(
+pub async fn present_start(
     window: tauri::WebviewWindow,
     state: tauri::State<'_, Presenting>,
     presenter: Option<usize>,
@@ -157,9 +178,10 @@ pub fn present_start(
     if let Some(other) = session.as_ref().filter(|s| s.owner != window.label()) {
         let owner = other.owner.clone();
         let frame = other.frame;
+        let was_fullscreen = other.was_fullscreen;
         drop(session);
         if let Some(previous) = app.get_webview_window(&owner) {
-            finish(&app, &previous, frame);
+            finish(&app, &previous, frame, was_fullscreen);
         }
         session = state.0.lock().unwrap();
         *session = None;
@@ -176,19 +198,21 @@ pub fn present_start(
         *session = Some(Session {
             owner: window.label().into(),
             frame,
+            was_fullscreen: window.is_fullscreen().unwrap_or(false),
         });
     }
     drop(session);
 
     let presenter = find(&window, presenter);
     let audience = find(&window, audience);
-    let _ = window.set_simple_fullscreen(false);
+    // The projector window first leaves the display the presenter may be
+    // moving to.
+    close_audience(&app);
     if let Some(frame) = presenter.as_ref().filter(|d| !d.current) {
+        set_fullscreen_and_wait(&window, false);
         place_on(&window, frame);
     }
-    window
-        .set_simple_fullscreen(true)
-        .map_err(|e| e.to_string())?;
+    set_fullscreen_and_wait(&window, true);
     match audience {
         Some(frame) => open_audience(&app, &frame)?,
         None => close_audience(&app),
@@ -201,12 +225,15 @@ fn finish(
     app: &tauri::AppHandle,
     window: &tauri::WebviewWindow,
     frame: Option<(LogicalPosition<f64>, LogicalSize<f64>)>,
+    was_fullscreen: bool,
 ) {
     close_audience(app);
-    let _ = window.set_simple_fullscreen(false);
-    if let Some((position, size)) = frame {
-        let _ = window.set_size(Size::Logical(size));
-        let _ = window.set_position(Position::Logical(position));
+    if !was_fullscreen {
+        set_fullscreen_and_wait(window, false);
+        if let Some((position, size)) = frame {
+            let _ = window.set_size(Size::Logical(size));
+            let _ = window.set_position(Position::Logical(position));
+        }
     }
     #[cfg(target_os = "macos")]
     crate::desktop::place_traffic_lights(&window.as_ref().window());
@@ -216,18 +243,22 @@ fn finish(
 /// Ends the presentation `window` is giving: the projector window closes and
 /// this one goes back to the frame it had.
 #[tauri::command]
-pub fn present_stop(window: tauri::WebviewWindow, state: tauri::State<'_, Presenting>) {
+pub async fn present_stop(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Presenting>,
+) -> Result<(), String> {
     let session = state.0.lock().unwrap().take();
-    let frame = match session {
-        Some(s) if s.owner == window.label() => s.frame,
+    let (frame, was_fullscreen) = match session {
+        Some(s) if s.owner == window.label() => (s.frame, s.was_fullscreen),
         Some(other) => {
             // Not ours: leave it running.
             *state.0.lock().unwrap() = Some(other);
-            return;
+            return Ok(());
         }
-        None => None,
+        None => (None, false),
     };
-    finish(window.app_handle(), &window, frame);
+    finish(window.app_handle(), &window, frame, was_fullscreen);
+    Ok(())
 }
 
 /// A presenting window that closes takes the projector window with it.
@@ -249,9 +280,11 @@ pub fn on_destroyed(app: &tauri::AppHandle, label: &str) {
     }
 }
 
-/// How much of the top of this window's screen is out of bounds: the camera
-/// housing on a notched MacBook, which simple full screen does not avoid.
-/// Zero on any other screen and platform.
+/// How far this window reaches into the top of its screen that is out of
+/// bounds: the camera housing on a notched MacBook. The system's full screen
+/// already keeps a window below it, which this then reports as zero; the
+/// projector window's borderless full screen does not. Zero on any other
+/// screen and platform.
 #[tauri::command]
 pub async fn present_safe_top(window: tauri::WebviewWindow) -> f64 {
     #[cfg(target_os = "macos")]
@@ -278,7 +311,7 @@ pub async fn present_safe_top(window: tauri::WebviewWindow) -> f64 {
 fn safe_top_on_main(window: &tauri::WebviewWindow) -> f64 {
     use objc2::msg_send;
     use objc2::runtime::{AnyObject, Sel};
-    use objc2_foundation::NSEdgeInsets;
+    use objc2_foundation::{NSEdgeInsets, NSRect};
     let Ok(pointer) = window.ns_window() else {
         return 0.0;
     };
@@ -299,8 +332,15 @@ fn safe_top_on_main(window: &tauri::WebviewWindow) -> f64 {
             return 0.0;
         }
         let insets: NSEdgeInsets = msg_send![screen, safeAreaInsets];
-        if insets.top.is_finite() {
-            insets.top.max(0.0)
+        let screen_frame: NSRect = msg_send![screen, frame];
+        let window_frame: NSRect = msg_send![ns_window, frame];
+        // AppKit's y runs upward: the unsafe band is the top `insets.top` of
+        // the screen, and the window's top edge may or may not reach into it.
+        let safe_line = screen_frame.origin.y + screen_frame.size.height - insets.top;
+        let window_top = window_frame.origin.y + window_frame.size.height;
+        let overlap = window_top - safe_line;
+        if overlap.is_finite() {
+            overlap.clamp(0.0, insets.top.max(0.0))
         } else {
             0.0
         }
