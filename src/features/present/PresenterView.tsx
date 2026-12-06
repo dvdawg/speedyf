@@ -248,11 +248,17 @@ function Status(props: { box: Box; slide: number }) {
   );
 }
 
-/** "/ 15:00" after the timer; click to set the talk's length. */
+/** "/ 15:00" after the timer; click to set the talk's length, in minutes. */
 function TalkLength() {
   const [editing, setEditing] = createSignal(false);
   let input: HTMLInputElement | undefined;
+  let cancelled = false;
   const commit = () => {
+    if (cancelled) {
+      cancelled = false;
+      setEditing(false);
+      return;
+    }
     const raw = input?.value.trim() ?? '';
     setTalkLength(raw === '' ? null : Number(raw));
     setEditing(false);
@@ -264,6 +270,7 @@ function TalkLength() {
         <button
           type="button"
           class="presenter-length"
+          classList={{ 'is-unset': present.targetMin === null }}
           onClick={() => {
             setEditing(true);
             queueMicrotask(() => input?.select());
@@ -275,21 +282,30 @@ function TalkLength() {
       }
     >
       <span class="presenter-length-edit">
+        /
         <input
           ref={input}
-          type="number"
-          min="1"
-          max="999"
+          type="text"
+          inputmode="numeric"
+          maxlength="3"
           value={present.targetMin ?? ''}
           placeholder="15"
+          aria-label="Talk length in minutes"
+          onInput={(e) => {
+            const digits = e.currentTarget.value.replace(/\D/g, '');
+            if (digits !== e.currentTarget.value) e.currentTarget.value = digits;
+          }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') commit();
-            else if (e.key === 'Escape') setEditing(false);
+            if (e.key === 'Enter') e.currentTarget.blur();
+            else if (e.key === 'Escape') {
+              cancelled = true;
+              e.currentTarget.blur();
+            }
             e.stopPropagation();
           }}
           onBlur={commit}
         />
-        min
+        <span>min</span>
       </span>
     </Show>
   );
