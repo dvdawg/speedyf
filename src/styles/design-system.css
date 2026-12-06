@@ -1007,7 +1007,7 @@ input[type='radio']:not(.page *):checked {
   background: var(--surface-sunken);
   color: var(--ink);
   font: inherit;
-  text-align: center;
+  text-align: left;
 }
 .presenter-length-edit input:focus {
   border-color: var(--accent);
