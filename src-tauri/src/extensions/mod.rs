@@ -172,6 +172,11 @@ pub enum Permission {
     /// against its pages and preview on hover (`termProvider`).
     #[serde(rename = "document:contributeTerms")]
     DocumentContributeTerms,
+    /// What the document being presented is as a talk - which pages are one
+    /// slide, where it ends, speaker notes - for SpeedyF's presenter mode
+    /// (`slideProvider`).
+    #[serde(rename = "document:contributeSlides")]
+    DocumentContributeSlides,
     /// The library's projects, which items each holds, and those items'
     /// cite keys (with their history), titles, authors and years - never a
     /// path. Also the reader's item and opening an item at a place.
@@ -369,6 +374,15 @@ pub struct TermProviderContribution {
     pub command: String,
 }
 
+/// The command SpeedyF invokes when a document is presented, for what it
+/// is as a talk (`slideProvider`). Needs `document:contributeSlides`.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SlideProviderContribution {
+    /// One of this extension's declared command ids.
+    pub command: String,
+}
+
 /// Deliberately strict on both counts.
 ///
 /// `camelCase` because that is what the rest of the manifest uses, and an
@@ -418,6 +432,10 @@ pub struct Contributions {
     /// and previewed on hover. The command is invoked with `{ document }`.
     #[serde(default)]
     pub term_provider: Option<TermProviderContribution>,
+    /// What a presented document is as a talk: slide grouping, the end of
+    /// the talk, notes. The command is invoked with `{ document }`.
+    #[serde(default)]
+    pub slide_provider: Option<SlideProviderContribution>,
     /// Drawers on the right side of the reader.
     #[serde(default)]
     pub reader_panes: Vec<ReaderPaneContribution>,
@@ -481,6 +499,7 @@ pub enum ManifestError {
     BadPanelId(String),
     ProviderNeedsPermission,
     TermProviderNeedsPermission,
+    SlideProviderNeedsPermission,
     BadNetworkHost(String),
     EditorNeedsPermission,
     ItemLinesNeedsPermission,
@@ -533,6 +552,10 @@ impl std::fmt::Display for ManifestError {
             ManifestError::TermProviderNeedsPermission => write!(
                 f,
                 "termProvider needs the \"document:contributeTerms\" permission"
+            ),
+            ManifestError::SlideProviderNeedsPermission => write!(
+                f,
+                "slideProvider needs the \"document:contributeSlides\" permission"
             ),
             ManifestError::BadNetworkHost(host) => write!(
                 f,
@@ -685,6 +708,17 @@ pub fn parse_manifest(source: &str) -> Result<Manifest, ManifestError> {
             .contains(&Permission::DocumentContributeTerms)
         {
             return Err(ManifestError::TermProviderNeedsPermission);
+        }
+    }
+    if let Some(provider) = &manifest.contributes.slide_provider {
+        if !seen.contains(provider.command.as_str()) {
+            return Err(ManifestError::UnknownBoundCommand(provider.command.clone()));
+        }
+        if !manifest
+            .permissions
+            .contains(&Permission::DocumentContributeSlides)
+        {
+            return Err(ManifestError::SlideProviderNeedsPermission);
         }
     }
     for command in [
@@ -2091,6 +2125,36 @@ mod tests {
         assert_eq!(
             ungranted.unwrap_err(),
             ManifestError::TermProviderNeedsPermission
+        );
+    }
+
+    #[test]
+    fn reads_a_slide_provider_that_needs_its_command_and_its_permission() {
+        let m = parse_manifest(&manifest_json(
+            r#","permissions":["document:contributeSlides"],
+               "contributes":{"commands":[{"id":"slides","title":"Slides"}],
+               "slideProvider":{"command":"slides"}}"#,
+        ))
+        .expect("valid");
+        assert_eq!(
+            m.contributes.slide_provider.map(|p| p.command).as_deref(),
+            Some("slides")
+        );
+        let undeclared = parse_manifest(&manifest_json(
+            r#","permissions":["document:contributeSlides"],
+               "contributes":{"slideProvider":{"command":"slides"}}"#,
+        ));
+        assert_eq!(
+            undeclared.unwrap_err(),
+            ManifestError::UnknownBoundCommand("slides".into())
+        );
+        let ungranted = parse_manifest(&manifest_json(
+            r#","contributes":{"commands":[{"id":"slides","title":"Slides"}],
+               "slideProvider":{"command":"slides"}}"#,
+        ));
+        assert_eq!(
+            ungranted.unwrap_err(),
+            ManifestError::SlideProviderNeedsPermission
         );
     }
 

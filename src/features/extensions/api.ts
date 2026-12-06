@@ -621,6 +621,9 @@ export const API_PERMISSIONS: Readonly<Record<string, string>> = {
   // A term provider's answer for the document it was asked about: terms
   // SpeedyF matches against that document's pages and previews on hover.
   'terms.contribute': 'document:contributeTerms',
+  // A slide provider's answer for the document being presented: which pages
+  // are one slide, where the talk ends, notes. Read only while presenting.
+  'slides.contribute': 'document:contributeSlides',
   'clipboard.write': 'clipboard:write',
   'storage.get': 'storage',
   'storage.set': 'storage',
@@ -631,6 +634,7 @@ export const API_PERMISSIONS: Readonly<Record<string, string>> = {
   'region.glyphs': 'document:layout',
   'document.mathTags': 'document:layout',
   'document.identifiers': 'document:read',
+  'document.pages': 'document:read',
   // Outbound HTTPS, made by the core to the hosts the manifest lists.
   'net.fetch': 'network',
   // Projects, what each holds, and the reader's item: no paths, ever.

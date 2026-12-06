@@ -31,10 +31,32 @@ interface Props {
 
 export default function LinkLayer(props: Props) {
   const [links] = createResource(() => props.slide, linksFor);
-  const zoom = () => {
+  const clip = () => props.slide.clip ?? { x: 0, y: 0, w: 1, h: 1 };
+  const pageCss = () => {
     const turned = props.slide.rotation === 90 || props.slide.rotation === 270;
-    const w = turned ? props.slide.heightPt : props.slide.widthPt;
+    return turned
+      ? { w: props.slide.heightPt, h: props.slide.widthPt }
+      : { w: props.slide.widthPt, h: props.slide.heightPt };
+  };
+  /** CSS pixels per point: the slide's part of the page fills `width`. */
+  const zoom = () => {
+    const w = pageCss().w * clip().w;
     return w > 0 ? props.width / w : 1;
+  };
+  /** Links on the slide's part of the page, in its coordinates. */
+  const visible = () => {
+    const z = zoom();
+    const ox = clip().x * pageCss().w * z;
+    const oy = clip().y * pageCss().h * z;
+    const w = pageCss().w * clip().w * z;
+    const h = pageCss().h * clip().h * z;
+    return (links()?.links ?? [])
+      .map((link) => {
+        const [x, y, lw, lh] = link.rect;
+        const r = pdfRectToCssRect({ x, y, w: lw, h: lh }, props.slide, z);
+        return { link, rect: { x: r.x - ox, y: r.y - oy, w: r.w, h: r.h } };
+      })
+      .filter(({ rect }) => rect.x + rect.w > 0 && rect.y + rect.h > 0 && rect.x < w && rect.y < h);
   };
   const follow = (target: PageLinks['links'][number]['target']) => {
     if (target.kind === 'internal') {
@@ -47,12 +69,9 @@ export default function LinkLayer(props: Props) {
   };
   return (
     <div class="present-links">
-      <For each={links()?.links ?? []}>
-        {(link) => {
-          const rect = () => {
-            const [x, y, w, h] = link.rect;
-            return pdfRectToCssRect({ x, y, w, h }, props.slide, zoom());
-          };
+      <For each={visible()}>
+        {({ link, rect: r }) => {
+          const rect = () => r;
           return (
             <button
               type="button"

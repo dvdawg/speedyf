@@ -616,6 +616,23 @@ pub async fn get_outline(
         .await
 }
 
+/// Every source page's label, or null where the document gives none.
+#[tauri::command]
+pub async fn get_page_labels(
+    state: tauri::State<'_, EngineState>,
+    doc_id: DocId,
+) -> AppResult<Vec<Option<String>>> {
+    state
+        .0
+        .call_async(Priority::AdjacentPage, doc_id, move |respond| {
+            Work::PageLabels {
+                doc: doc_id,
+                respond,
+            }
+        })
+        .await
+}
+
 /// An outline generated from the document's headings, one idle slice per
 /// call: the reader calls again until `done`. Only asked for when the PDF's
 /// own outline is missing or trivial.
@@ -879,6 +896,9 @@ pub struct ExtensionDto {
     /// The bare command id SpeedyF invokes for the terms the open document
     /// defines, when the extension is a term provider.
     pub term_provider: Option<String>,
+    /// The bare command id SpeedyF invokes when the open document is
+    /// presented, when the extension is a slide provider.
+    pub slide_provider: Option<String>,
     /// `speedyf-ext://` URL for the extension's icon, when it ships one.
     pub icon_url: Option<String>,
     /// Why this extension cannot run, if it cannot.
@@ -963,11 +983,19 @@ fn palette_commands(manifest: &Manifest) -> Vec<PaletteCommandDto> {
         .term_provider
         .as_ref()
         .map(|provider| provider.command.as_str());
+    let slides = manifest
+        .contributes
+        .slide_provider
+        .as_ref()
+        .map(|provider| provider.command.as_str());
     manifest
         .contributes
         .commands
         .iter()
-        .filter(|c| Some(c.id.as_str()) != provider && Some(c.id.as_str()) != terms && !c.hidden)
+        .filter(|c| {
+            let id = Some(c.id.as_str());
+            id != provider && id != terms && id != slides && !c.hidden
+        })
         .map(|c| PaletteCommandDto {
             id: extensions::qualified_command_id(&manifest.id, &c.id),
             local_id: c.id.clone(),
@@ -1037,6 +1065,7 @@ fn describe(root: &std::path::Path, installed: InstalledExtension, builtin: bool
         network: Vec::new(),
         reference_provider: None,
         term_provider: None,
+        slide_provider: None,
         icon_url: None,
         error: None,
         builtin,
@@ -1078,6 +1107,11 @@ fn describe(root: &std::path::Path, installed: InstalledExtension, builtin: bool
         term_provider: manifest
             .contributes
             .term_provider
+            .as_ref()
+            .map(|provider| provider.command.clone()),
+        slide_provider: manifest
+            .contributes
+            .slide_provider
             .as_ref()
             .map(|provider| provider.command.clone()),
         icon_url: manifest

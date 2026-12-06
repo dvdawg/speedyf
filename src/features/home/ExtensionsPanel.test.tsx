@@ -47,6 +47,7 @@ function extension(overrides: Partial<ExtensionRecord>): ExtensionRecord {
     manifest: null,
     referenceProvider: null,
     termProvider: null,
+    slideProvider: null,
     readerPanes: [],
     projectViews: [],
     itemDetailLines: null,

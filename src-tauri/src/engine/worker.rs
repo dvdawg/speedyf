@@ -383,6 +383,7 @@ fn fail_work(work: Work, err: impl Fn() -> AppError) {
         Work::FindRedactions { respond, .. } => respond(Err(err())),
         Work::ScanHiddenInfo { respond, .. } => respond(Err(err())),
         Work::Outline { respond, .. } => respond(Err(err())),
+        Work::PageLabels { respond, .. } => respond(Err(err())),
         Work::GeneratedOutline { respond, .. } => respond(Err(err())),
         Work::FormalEnvs { respond, .. } => respond(Err(err())),
         Work::Figures { respond, .. } => respond(Err(err())),
@@ -568,6 +569,7 @@ fn handle_work(state: &mut WorkerState, shared: &EngineShared, meta: JobMeta, wo
         } => respond(do_find_redactions(state, doc, &query)),
         Work::ScanHiddenInfo { doc, respond } => respond(do_scan_hidden_info(state, doc)),
         Work::Outline { doc, respond } => respond(do_outline(state, doc)),
+        Work::PageLabels { doc, respond } => respond(do_page_labels(state, doc)),
         Work::GeneratedOutline { doc, respond } => {
             respond(do_generated_outline(state, shared, doc))
         }
@@ -3196,6 +3198,16 @@ fn do_outline(state: &mut WorkerState, doc: DocId) -> AppResult<Vec<OutlineNodeD
         return Ok(bookmarks);
     }
     Ok(nest_headings(headings_from_destinations(state, doc)))
+}
+
+fn do_page_labels(state: &mut WorkerState, doc: DocId) -> AppResult<Vec<Option<String>>> {
+    let (raw, count) = {
+        let d = state.doc(doc)?;
+        (d.raw, d.page_count)
+    };
+    Ok((0..count)
+        .map(|index| crate::engine::outline_gen::extract::page_label(state.bindings, raw, index))
+        .collect())
 }
 
 /// One slice of outline generation for a document with no outline of its

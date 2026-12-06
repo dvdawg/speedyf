@@ -318,6 +318,12 @@ pub enum Work {
         doc: DocId,
         respond: Respond<Vec<OutlineNodeDto>>,
     },
+    /// Every source page's label ("iv", "12", "A-3"), or None for a page
+    /// the document gives none.
+    PageLabels {
+        doc: DocId,
+        respond: Respond<Vec<Option<String>>>,
+    },
     /// One idle slice of generating an outline from the document's headings,
     /// for PDFs that ship none (`outline_gen`).
     GeneratedOutline {

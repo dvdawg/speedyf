@@ -23,15 +23,9 @@ import { presentApi, type DisplayInfo } from '../../lib/transport/present';
 import { pauseBounds } from '../windows/windowState';
 import { jumpToPage } from '../viewer/navHistory';
 import { showError } from '../../stores/modalStore';
-import {
-  advance,
-  buildDeck,
-  endPageOf,
-  pageForSlideNumber,
-  retreat,
-  type Deck,
-  type DeckHints,
-} from './deck';
+import { advance, buildDeck, endPageOf, pageForSlideNumber, retreat, type Deck } from './deck';
+import type { SlideHints } from '../extensions/slideProvider';
+import { flushNotes, loadNotes } from './notesStore';
 import {
   AUDIENCE_GONE_EVENT,
   AUDIENCE_LABEL,
@@ -90,14 +84,30 @@ export { tab as presentingTab };
 
 /* ---- what a slide provider adds ---- */
 
-/** Format-specific knowledge of a deck: which pages are one slide, where the
- * talk ends. Core knows only pages and the outline. */
-export type SlideProvider = (tab: TabRecord) => DeckHints | null;
-let provider: SlideProvider | null = null;
-const [providerTick, setProviderTick] = createSignal(0);
-export function setSlideProvider(next: SlideProvider | null): void {
-  provider = next;
-  setProviderTick((n) => n + 1);
+/** Hints a slide provider (an extension that knows a format, such as Beamer)
+ * contributed for a document: which pages are one slide, where the talk
+ * ends, notes. Core knows only pages and the outline. */
+const [contributed, setContributed] = createSignal<{ docId: number; hints: SlideHints } | null>(
+  null
+);
+export function storeSlideHints(docId: number, hints: SlideHints | null): void {
+  setContributed(hints ? { docId, hints } : null);
+}
+function hintsNow(): SlideHints | null {
+  const c = contributed();
+  const doc = tab()?.documentStore.state;
+  return c && doc && c.docId === doc.docId ? c.hints : null;
+}
+
+/** The document being presented, for the slide provider to be asked about. */
+export function presentingDocId(): number | null {
+  const doc = tab()?.documentStore.state;
+  return state.active && doc?.loaded ? doc.docId : null;
+}
+
+/** The provider's notes for display page `page`, if any. */
+export function providedNotes(page: number): string | null {
+  return hintsNow()?.notes[page] ?? null;
 }
 
 /** Top-level outline entries, as display pages. An outline generated from
@@ -123,18 +133,13 @@ function outlineSections(t: TabRecord): { title: string; page: number }[] {
 
 export const deck = createRoot(() => {
   const memo = createMemo<Deck>(() => {
-    providerTick();
     const t = tab();
     if (!t) return buildDeck(0);
     const count = t.documentStore.state.pages.length;
-    let hints: DeckHints | null = null;
-    try {
-      hints = provider ? provider(t) : null;
-    } catch {
-      hints = null;
-    }
+    const hints = hintsNow();
     return buildDeck(count, {
-      ...hints,
+      ...(hints?.slideStarts ? { slideStarts: hints.slideStarts } : {}),
+      ...(hints && hints.endPage !== undefined ? { endPage: hints.endPage } : {}),
       sections: hints?.sections ?? outlineSections(t),
     });
   });
@@ -155,6 +160,7 @@ export function slideRef(page: number): SlideRef | null {
     rotation: ((p.baseRotation + p.userRotation) % 360) as Rotation,
     widthPt: p.widthPt,
     heightPt: p.heightPt,
+    clip: hintsNow()?.slideRegion ?? null,
   };
 }
 
@@ -249,6 +255,7 @@ export async function startPresenting(t: TabRecord): Promise<void> {
     targetMin: storedLength(doc.path),
   });
   pauseBounds(true);
+  void loadNotes(doc.path, doc.docId);
   try {
     await presentApi.start(presenter, audience);
   } catch (err) {
@@ -262,6 +269,7 @@ export async function stopPresenting(): Promise<void> {
   const t = tab();
   const page = state.page;
   setState({ active: false, grid: false, typed: '', blank: null });
+  await flushNotes();
   await presentApi.stop().catch(() => undefined);
   pauseBounds(false);
   setTab(null);

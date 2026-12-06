@@ -186,6 +186,8 @@ export interface EngineApi {
   /** What hidden information the document carries. */
   scanHiddenInfo(docId: number): Promise<HiddenInfo>;
   getOutline(docId: number): Promise<OutlineNode[]>;
+  /** Each source page's label ("iv", "12"), or null where there is none. */
+  getPageLabels(docId: number): Promise<(string | null)[]>;
   /** One idle slice of generating an outline from the page headings; call
    * again until `done`. */
   getGeneratedOutline(docId: number): Promise<GeneratedOutline>;
@@ -400,6 +402,7 @@ export const engine: EngineApi = {
   findRedactions: (docId, query) => invoke('find_redactions', { docId, query }),
   scanHiddenInfo: (docId) => invoke('scan_hidden_info', { docId }),
   getOutline: (docId) => invoke('get_outline', { docId }),
+  getPageLabels: (docId) => invoke('get_page_labels', { docId }),
   getGeneratedOutline: (docId) => invoke('get_generated_outline', { docId }),
   getAnnotations: (docId) => invoke('get_annotations', { docId }),
   getFormalEnvs: (docId) => invoke('get_formal_envs', { docId }),

@@ -121,7 +121,7 @@ pub fn read_page(
 }
 
 /// The page's label ("iv", "17", "A-3"), when the document defines labels.
-fn page_label(
+pub(crate) fn page_label(
     b: &dyn PdfiumLibraryBindings,
     document: FPDF_DOCUMENT,
     index: u32,

@@ -18,6 +18,15 @@ export interface SlideRef {
   /** Unrotated crop-box size in points. */
   widthPt: number;
   heightPt: number;
+  /** The part of the (displayed) page that is the slide, as fractions, when
+   * the rest carries notes; null for the whole page. */
+  clip?: { x: number; y: number; w: number; h: number } | null;
+}
+
+/** Displayed page size in points, before any clip. */
+function displayedPt(ref: SlideRef): { w: number; h: number } {
+  const turned = ref.rotation === 90 || ref.rotation === 270;
+  return turned ? { w: ref.heightPt, h: ref.widthPt } : { w: ref.widthPt, h: ref.heightPt };
 }
 
 export type Blank = 'black' | 'white' | null;
@@ -37,8 +46,9 @@ export const AUDIENCE_LABEL = 'present-audience';
 /** Displayed (rotated) aspect ratio, width over height. */
 export function slideAspect(ref: SlideRef | null): number {
   if (!ref || ref.widthPt <= 0 || ref.heightPt <= 0) return 16 / 9;
-  const turned = ref.rotation === 90 || ref.rotation === 270;
-  return turned ? ref.heightPt / ref.widthPt : ref.widthPt / ref.heightPt;
+  const { w, h } = displayedPt(ref);
+  const clip = ref.clip ?? { w: 1, h: 1 };
+  return (w * clip.w) / (h * clip.h);
 }
 
 /** The engine's ceiling on a render scale (`parse_render_query`). */
@@ -48,9 +58,10 @@ const MAX_PIXELS = 10_000_000;
 
 /** Render scale for showing `ref` `cssWidth` CSS pixels wide. */
 export function slideScaleMilli(ref: SlideRef, cssWidth: number, dpr: number): number {
-  const turned = ref.rotation === 90 || ref.rotation === 270;
-  const wPt = turned ? ref.heightPt : ref.widthPt;
-  const hPt = turned ? ref.widthPt : ref.heightPt;
+  const clip = ref.clip ?? { x: 0, y: 0, w: 1, h: 1 };
+  const page = displayedPt(ref);
+  const wPt = page.w * clip.w;
+  const hPt = page.h * clip.h;
   if (wPt <= 0 || hPt <= 0) return 1000;
   let scale = (cssWidth * Math.max(1, dpr)) / wPt;
   const pixels = wPt * scale * (hPt * scale);
@@ -60,16 +71,32 @@ export function slideScaleMilli(ref: SlideRef, cssWidth: number, dpr: number): n
   return Math.max(250, Math.min(MAX_SCALE_MILLI, Math.round(milli)));
 }
 
+/** The engine's largest tile side (`parse_render_query`). */
+const MAX_TILE = 4096;
+
 export function slideUrl(ref: SlideRef, cssWidth: number, dpr: number): string | null {
   if (ref.src === null) return null;
-  return renderUrl({
+  const scaleMilli = slideScaleMilli(ref, cssWidth, dpr);
+  const base = {
     docId: ref.docId,
     srcIndex: ref.src,
     rotation: ref.rotation,
-    scaleMilli: slideScaleMilli(ref, cssWidth, dpr),
+    scaleMilli,
     generation: ref.generation,
-    kind: 'page',
-  });
+  };
+  const clip = ref.clip;
+  if (!clip) return renderUrl({ ...base, kind: 'page' });
+  // Only the slide's part of the page: a tile of the page raster.
+  const page = displayedPt(ref);
+  const devW = Math.max(1, Math.round((page.w * scaleMilli) / 1000));
+  const devH = Math.max(1, Math.round((page.h * scaleMilli) / 1000));
+  const tile = {
+    x: Math.round(clip.x * devW),
+    y: Math.round(clip.y * devH),
+    w: Math.min(MAX_TILE, Math.max(1, Math.round(clip.w * devW))),
+    h: Math.min(MAX_TILE, Math.max(1, Math.round(clip.h * devH))),
+  };
+  return renderUrl({ ...base, kind: 'tile', tile });
 }
 
 /** Rasters kept decoded in memory, so the slide after this one is on screen

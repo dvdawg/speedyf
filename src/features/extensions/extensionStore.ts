@@ -74,6 +74,8 @@ import { revealPlace } from '../../stores/revealStore';
 import { parseUi, type UiDescription } from './ui';
 import { ReferenceQueue, chooseProvider, idleWait, readerBusy } from './referenceProvider';
 import { TermSession, chooseTermProvider } from './termProvider';
+import { SlideSession, chooseSlideProvider } from './slideProvider';
+import { presentingDocId, storeSlideHints } from '../present/presentStore';
 import { clearAllTerms, setDocumentTerms, spansFor, termsVersion } from '../hovers/hoverStore';
 import { docStatements, type Rect, type Statement } from './paperDocs';
 import { splitStatementRects, splitStatementText, statementAt, xrefsIn } from './selectionContext';
@@ -203,6 +205,9 @@ export interface ExtensionRecord {
   /** The bare command id SpeedyF invokes for the terms the open document
    * defines, when this extension is a term provider. */
   termProvider: string | null;
+  /** The bare command id SpeedyF invokes for what a document is as a talk,
+   * when this extension is a slide provider. */
+  slideProvider: string | null;
   readerPanes: ExtensionPane[];
   projectViews: ExtensionView[];
   /** The bare command invoked for a line in the Projects item detail. */
@@ -291,6 +296,7 @@ interface ExtensionDto {
   settings: ExtensionSetting[];
   referenceProvider?: string | null;
   termProvider?: string | null;
+  slideProvider?: string | null;
   iconUrl: string | null;
   error: string | null;
 }
@@ -318,6 +324,7 @@ export async function loadExtensions(): Promise<void> {
           keybindings: dto.manifest?.contributes?.keybindings ?? [],
           referenceProvider: dto.referenceProvider ?? null,
           termProvider: dto.termProvider ?? null,
+          slideProvider: dto.slideProvider ?? null,
           ...surfacesOf(dto),
           error: dto.error ?? null,
           log: previous.get(dto.id) ?? [],
@@ -327,6 +334,7 @@ export async function loadExtensions(): Promise<void> {
     );
     syncReferenceProvider();
     syncTermProvider();
+    syncSlideProvider();
   } catch (err) {
     setState('loaded', true);
     console.error('could not list extensions', err);
@@ -416,6 +424,28 @@ function syncTermProvider(): void {
     );
   }
   termSession.setProvider(chooseTermProvider(state.extensions));
+}
+
+/** What a presented document is as a talk, through the active slide
+ * provider: asked when a presentation starts. */
+const slideSession = new SlideSession({
+  invoke: async (choice, value) => {
+    const extension = record(choice.extensionId);
+    if (!extension?.enabled) throw new Error('the slide provider is not enabled');
+    await hostFor(extension).invoke(choice.command, { value });
+  },
+  store: storeSlideHints,
+  log: (id, level, message) => appendLog(id, level, message),
+});
+
+let trackingSlides = false;
+
+function syncSlideProvider(): void {
+  if (!trackingSlides) {
+    trackingSlides = true;
+    createRoot(() => createEffect(() => slideSession.notePresenting(presentingDocId())));
+  }
+  slideSession.setProvider(chooseSlideProvider(state.extensions));
 }
 
 /** Batch jobs extensions offer over a whole document. */
@@ -1219,6 +1249,15 @@ async function handleCall(extension: ExtensionRecord, call: CallMessage): Promis
     return termSession.contribute(extension.id, call.args, view);
   }
 
+  if (call.api === 'slides.contribute') {
+    if (!canCallApi(extension.permissions, call.api)) {
+      throw new Error(apiRefusalReason(extension.permissions, call.api));
+    }
+    const doc = activeTab()?.documentStore.state;
+    const view = doc?.loaded ? { docId: doc.docId, pageCount: doc.pages.length } : null;
+    return slideSession.contribute(extension.id, call.args, view);
+  }
+
   if (call.api === 'document.contributeText') {
     if (!canCallApi(extension.permissions, call.api)) {
       throw new Error(apiRefusalReason(extension.permissions, call.api));
@@ -1635,6 +1674,20 @@ async function readApi(api: string, args: unknown): Promise<unknown> {
 
     case 'document.outline':
       return toOutline(await engine.getOutline(doc.docId));
+
+    case 'document.pages': {
+      // Size and label of every page as the reader sees them. Labels are the
+      // file's own ("iv", "12"), read by source page.
+      const labels = await engine.getPageLabels(doc.docId).catch(() => [] as (string | null)[]);
+      return doc.pages.map((p) => {
+        const turned = (p.baseRotation + p.userRotation) % 180 !== 0;
+        return {
+          width: turned ? p.heightPt : p.widthPt,
+          height: turned ? p.widthPt : p.heightPt,
+          label: p.srcIndex === null ? null : (labels[p.srcIndex] ?? null),
+        };
+      });
+    }
 
     case 'document.figures':
       return toFigures(await engine.getFigures(doc.docId));
