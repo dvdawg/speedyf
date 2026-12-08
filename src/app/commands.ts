@@ -13,7 +13,7 @@
  */
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { newWindow } from '../features/windows/windowController';
-import { desktop } from '../lib/transport/desktop';
+import { openSettings } from '../features/home/openSettings';
 import { openPalette } from '../features/palette/paletteStore';
 import { saveDocument } from '../features/document/controller';
 import {
@@ -64,7 +64,7 @@ import { canGoBack, canGoForward, goBack, goForward } from '../features/viewer/n
 import { toggleShortcutSheet } from '../features/shortcuts/shortcutSheetStore';
 import { startPresenting } from '../features/present/presentStore';
 import { installUpdate, updateState } from '../features/update/updateStore';
-import { menuTitle } from '../features/update/updateText';
+import { CANT_UPDATE, menuTitle } from '../features/update/updateText';
 
 /** Listed rather than only typed so a test can check every group is used —
  * an empty heading is a palette section nobody can reach. */
@@ -680,7 +680,7 @@ const ALL_COMMANDS: readonly Command[] = [
     shortcut: 'mod+,',
     keywords: ['preferences', 'options', 'configure'],
     enabled: () => true,
-    run: () => void desktop.openSettings(),
+    run: () => openSettings(),
   },
   {
     id: 'app.installUpdate',
@@ -693,7 +693,7 @@ const ALL_COMMANDS: readonly Command[] = [
     keywords: ['update', 'upgrade', 'pull', 'rebuild', 'git'],
     enabled: () => updateState.status?.supported ?? false,
     get disabledReason() {
-      return updateState.status?.unsupportedReason ?? "This copy of SpeedyF can't install updates.";
+      return updateState.status?.unsupportedReason ?? CANT_UPDATE;
     },
     run: () => installUpdate(),
   },

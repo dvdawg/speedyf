@@ -45,7 +45,10 @@ vi.mock('../features/document/tabsController', () => ({
 
 // The full-text hand-off opens a Home panel; Home itself is a component
 // tree this node test has no DOM for.
-vi.mock('../features/home/HomeScreen', () => ({ showHomePanel: vi.fn() }));
+const showHomePanel = vi.fn();
+vi.mock('../features/home/HomeScreen', () => ({
+  showHomePanel: (id: string) => showHomePanel(id),
+}));
 
 const { COMMANDS, COMMAND_GROUPS, commandById, formatShortcut, runCommand } =
   await import('./commands');
@@ -161,6 +164,16 @@ describe('command registry', () => {
     const update = commandById('app.installUpdate');
     expect(update?.title).toBe('Install Update...');
     expect(update?.enabled(empty)).toBe(false);
+  });
+
+  it('opens Settings as a page on Home, from Projects too', () => {
+    updateSettings({ launchScreen: 'projects' });
+    goHome.mockClear();
+    showHomePanel.mockClear();
+    expect(runCommand('app.settings', empty)).toBe(true);
+    expect(showHomePanel).toHaveBeenCalledWith('settings');
+    expect(settings.launchScreen).toBe('home');
+    expect(goHome).toHaveBeenCalledOnce();
   });
 
   it('refuses to run a disabled command', () => {

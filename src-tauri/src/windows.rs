@@ -132,12 +132,9 @@ impl WindowBounds {
     }
 }
 
-/// The label of the one Settings window.
-pub const SETTINGS_LABEL: &str = "settings";
-
 /// Whether `label` names a document window (the main one or a `speedyf-N`),
-/// as opposed to the Settings window, which holds no documents and must never
-/// be the window a file opens in.
+/// as opposed to the projector window a presentation opens, which holds no
+/// documents and must never be the window a file opens in.
 pub fn is_document_window(label: &str) -> bool {
     label == "main" || label.starts_with("speedyf-")
 }
@@ -1222,7 +1219,7 @@ mod tests {
     fn only_document_windows_take_files() {
         assert!(is_document_window("main"));
         assert!(is_document_window("speedyf-12"));
-        assert!(!is_document_window(SETTINGS_LABEL));
+        assert!(!is_document_window(crate::present::AUDIENCE_LABEL));
     }
 
     #[test]

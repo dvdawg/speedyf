@@ -64,6 +64,15 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe('SettingsPanel updates', () => {
+  it('leads the page with Install Update', () => {
+    const { container } = render(() => <SettingsPanel />);
+    const first = container.querySelector('.home-panel-body > .home-setting');
+    expect(first?.textContent).toContain('Updates');
+    expect(first?.querySelector('button')?.textContent).toBe('Install Update...');
+  });
+});
+
 describe('SettingsPanel lookups', () => {
   it('says what leaves the machine', () => {
     render(() => <SettingsPanel />);

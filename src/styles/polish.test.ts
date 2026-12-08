@@ -207,3 +207,34 @@ describe('polish: scrollbars', () => {
     expect(css).not.toMatch(/\.viewer[^{,]*::-webkit-scrollbar/);
   });
 });
+
+describe('polish: extension cards', () => {
+  const system = readFileSync(
+    join(process.cwd(), 'src', 'styles', 'design-system.css'),
+    'utf8'
+  ).replace(/\/\*[\s\S]*?\*\//g, '');
+
+  it('paints each card in the accent colour, with text in its ink', () => {
+    const [card] = blocks(css, '.ext-row {');
+    expect(card).toMatch(/background:\s*var\(--accent\);/);
+    expect(card).toMatch(/color:\s*var\(--on-accent\);/);
+  });
+
+  it('keeps an enabled switch visible on the accent', () => {
+    // An accent track on an accent card would vanish: the card's switch
+    // turns the colours round, in every theme.
+    const [checked] = blocks(system, '.ext-row input.ext-switch:checked');
+    expect(checked).toMatch(/background:\s*var\(--on-accent\)\s/);
+    expect(system).toMatch(
+      /:root:is\(\[data-theme='dark'\], \[data-sleepy='on'\]\) \.ext-row input\.ext-switch:checked/
+    );
+  });
+
+  it('sets errors, warnings and form fields on a surface of their own', () => {
+    const [insets] = blocks(system, '.ext-row :is(.ext-error, .ext-network');
+    expect(insets).toMatch(/background:\s*var\(--surface\);/);
+    const [fields] = blocks(system, '.ext-row :is(.ext-settings');
+    expect(fields).toMatch(/background:\s*var\(--surface\);/);
+    expect(fields).toMatch(/color:\s*var\(--ink\);/);
+  });
+});

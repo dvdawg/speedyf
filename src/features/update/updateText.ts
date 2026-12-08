@@ -24,6 +24,28 @@ export function menuTitle(status: UpdateStatus | null): string {
   }
 }
 
+/** Said where this copy can't update and the app gave no reason (outside a
+ * webview, before the first answer). */
+export const CANT_UPDATE = "This copy of SpeedyF can't install updates.";
+
+/** The Updates row on the Settings page: why this copy can't update, or what
+ * Install Update does and where the job stands. */
+export function settingText(status: UpdateStatus | null): string {
+  if (!status?.supported) return status?.unsupportedReason ?? CANT_UPDATE;
+  switch (status.phase.kind) {
+    case 'running':
+      return 'SpeedyF is pulling and rebuilding itself. You can keep working.';
+    case 'ready':
+      return 'The new build is ready. It installs when SpeedyF restarts.';
+    case 'upToDate':
+      return 'SpeedyF is up to date.';
+    case 'failed':
+      return 'The last update failed. Details says why; Install Update tries again.';
+    default:
+      return 'Pull the newest SpeedyF from GitHub, rebuild it, and restart into it. You can keep working while it builds.';
+  }
+}
+
 /** The status bar's line, while there is something to deal with. */
 export function statusBarLabel(status: UpdateStatus | null): string | null {
   switch (status?.phase.kind) {

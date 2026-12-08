@@ -25,6 +25,7 @@ import {
 import type { DateFormat, LaunchScreen, SleepyMode, ThemePref } from '../../stores/settings';
 import type { BibtexOptions, LibraryBackup, LibraryDataInfo } from '../../types/engine';
 import { formatDate } from './format';
+import UpdateSetting from '../update/UpdateSetting';
 
 const message = (error: unknown) =>
   isEngineError(error) ? error.message : error instanceof Error ? error.message : String(error);
@@ -191,6 +192,8 @@ export default function SettingsPanel() {
         <h2>Settings</h2>
       </div>
       <div class="home-panel-body">
+        <UpdateSetting />
+
         <div class="home-setting">
           <label class="home-setting-text" for="setting-theme">
             <span class="home-setting-title">Theme</span>

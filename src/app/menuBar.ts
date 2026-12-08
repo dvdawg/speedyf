@@ -49,8 +49,6 @@ export type MenuNode =
   | { kind: 'recent' }
   | { kind: 'submenu'; text: string; items: readonly MenuNode[]; role?: 'window' | 'help' };
 
-export type WindowKind = 'document' | 'settings';
-
 const cmd = (id: string, extra?: Partial<Extract<MenuNode, { kind: 'command' }>>): MenuNode => ({
   kind: 'command',
   id,
@@ -65,23 +63,20 @@ const submenu = (text: string, items: readonly MenuNode[], role?: 'window' | 'he
   ...(role ? { role } : {}),
 });
 
-const APP_MENU = (kind: WindowKind): MenuNode =>
-  submenu('SpeedyF', [
-    { kind: 'about' },
-    // Its panel and status line live in document windows.
-    ...(kind === 'document' ? [cmd('app.installUpdate')] : []),
-    sep,
-    // The Settings window's own menu has it too: Cmd+, there raises it.
-    ...(kind === 'document' ? [cmd('app.settings')] : []),
-    sep,
-    native('Services'),
-    sep,
-    native('Hide'),
-    native('HideOthers'),
-    native('ShowAll'),
-    sep,
-    { kind: 'quit' },
-  ]);
+const APP_MENU: MenuNode = submenu('SpeedyF', [
+  { kind: 'about' },
+  cmd('app.installUpdate'),
+  sep,
+  cmd('app.settings'),
+  sep,
+  native('Services'),
+  sep,
+  native('Hide'),
+  native('HideOthers'),
+  native('ShowAll'),
+  sep,
+  { kind: 'quit' },
+]);
 
 const DOCUMENT_MENUS: readonly MenuNode[] = [
   submenu('File', [
@@ -279,25 +274,10 @@ const DOCUMENT_MENUS: readonly MenuNode[] = [
   submenu('Help', [cmd('view.keyboardShortcuts')], 'help'),
 ];
 
-/** The Settings window holds text fields and nothing else: its menus are the
- * system's editing items and the ways out of it. */
-const SETTINGS_MENUS: readonly MenuNode[] = [
-  submenu('File', [cmd('file.newWindow'), sep, native('CloseWindow')]),
-  submenu('Edit', [
-    native('Undo'),
-    native('Redo'),
-    sep,
-    native('Cut'),
-    native('Copy'),
-    native('Paste'),
-    native('SelectAll'),
-  ]),
-  submenu('Window', [native('Minimize'), sep, native('BringAllToFront')], 'window'),
-];
-
-/** The whole menu bar for a window of `kind`. */
-export function menuBar(kind: WindowKind): MenuNode[] {
-  return [APP_MENU(kind), ...(kind === 'document' ? DOCUMENT_MENUS : SETTINGS_MENUS)];
+/** The whole menu bar. Every window is a document window: Settings is a
+ * page of Home (HomeScreen.tsx), not a window with menus of its own. */
+export function menuBar(): MenuNode[] {
+  return [APP_MENU, ...DOCUMENT_MENUS];
 }
 
 /** Every command id the menu bar references, in order. */

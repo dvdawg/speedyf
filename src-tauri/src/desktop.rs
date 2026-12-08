@@ -1,43 +1,14 @@
 //! What makes SpeedyF behave like a desktop application rather than a web
-//! page in a frame: the Settings window, the document state the title bar
-//! shows on macOS (the edited dot in the close button and the proxy icon),
-//! the system's list of recent documents (the Dock menu on macOS), and
-//! showing a file in Finder or Explorer.
+//! page in a frame: the document state the title bar shows on macOS (the
+//! edited dot in the close button and the proxy icon), the system's list of
+//! recent documents (the Dock menu on macOS), and showing a file in Finder or
+//! Explorer.
 //!
 //! The menus themselves are built by the frontend from its command registry
 //! (src/app/appMenu.ts); Rust only installs a bare menu for the moment before
 //! the first window has loaded.
-use crate::windows::{reveal_eventually, SETTINGS_LABEL};
 use std::path::Path;
 use tauri::Manager;
-
-/// Opens the Settings window, or raises it when it is already open: there is
-/// only ever one.
-#[tauri::command]
-pub async fn open_settings(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(SETTINGS_LABEL) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-        return Ok(());
-    }
-    tauri::WebviewWindowBuilder::new(
-        &app,
-        SETTINGS_LABEL,
-        tauri::WebviewUrl::App("index.html?window=settings".into()),
-    )
-    .title("Settings")
-    .inner_size(640.0, 720.0)
-    .min_inner_size(520.0, 420.0)
-    .minimizable(false)
-    .maximizable(false)
-    .center()
-    .visible(false)
-    .build()
-    .map_err(|e| e.to_string())?;
-    reveal_eventually(&app, SETTINGS_LABEL);
-    Ok(())
-}
 
 /// What the title bar says about the window's active document: whether it
 /// has unsaved changes, and which file it is. On macOS that is the dot in

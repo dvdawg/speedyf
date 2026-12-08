@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UpdatePhase, UpdateStatus } from '../../lib/transport/update';
-import { menuTitle, resultNotice, statusBarLabel, stepRows } from './updateText';
+import { menuTitle, resultNotice, settingText, statusBarLabel, stepRows } from './updateText';
 
 function status(phase: UpdatePhase, extra: Partial<UpdateStatus> = {}): UpdateStatus {
   return {
@@ -26,6 +26,33 @@ describe('the update menu item', () => {
   it('follows a running job and a ready build', () => {
     expect(menuTitle(status({ kind: 'running', step: 'build' }))).toBe('Update in Progress...');
     expect(menuTitle(status({ kind: 'ready', commit: 'abc' }))).toBe('Restart to Update...');
+  });
+});
+
+describe('the Updates row in Settings', () => {
+  it('says why this copy cannot update', () => {
+    const why = 'This is a development build. Pull and rebuild it the usual way.';
+    expect(
+      settingText(status({ kind: 'idle' }, { supported: false, unsupportedReason: why }))
+    ).toBe(why);
+    expect(settingText(null)).toBe("This copy of SpeedyF can't install updates.");
+  });
+
+  it('says what Install Update does, and where a job stands', () => {
+    expect(settingText(status({ kind: 'idle' }))).toBe(
+      'Pull the newest SpeedyF from GitHub, rebuild it, and restart into it. You can keep working while it builds.'
+    );
+    expect(settingText(status({ kind: 'cancelled' }))).toBe(settingText(status({ kind: 'idle' })));
+    expect(settingText(status({ kind: 'running', step: 'build' }))).toBe(
+      'SpeedyF is pulling and rebuilding itself. You can keep working.'
+    );
+    expect(settingText(status({ kind: 'ready', commit: 'abc' }))).toBe(
+      'The new build is ready. It installs when SpeedyF restarts.'
+    );
+    expect(settingText(status({ kind: 'upToDate' }))).toBe('SpeedyF is up to date.');
+    expect(settingText(status({ kind: 'failed', step: 'build', message: 'x' }))).toBe(
+      'The last update failed. Details says why; Install Update tries again.'
+    );
   });
 });
 

@@ -28,9 +28,8 @@ export interface WindowSummary {
 }
 
 export const MAIN_LABEL = 'main';
-export const SETTINGS_LABEL = 'settings';
-
-/** A window that holds documents, as opposed to the Settings window. */
+/** A window that holds documents, as opposed to the projector window a
+ * presentation opens. */
 export function isDocumentWindow(label: string): boolean {
   return label === MAIN_LABEL || label.startsWith('speedyf-');
 }

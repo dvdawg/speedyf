@@ -15,24 +15,27 @@ import LaunchToggle from '../projects/LaunchToggle';
 import RecentsPanel from './RecentsPanel';
 import LibraryPanel from './LibraryPanel';
 import ExtensionsPanel from './ExtensionsPanel';
-import { desktop } from '../../lib/transport/desktop';
+import SettingsPanel from './SettingsPanel';
 
-export type PanelId = 'recents' | 'library' | 'extensions';
+export type PanelId = 'recents' | 'library' | 'extensions' | 'settings';
 
 const SECTIONS: { id: PanelId; label: string; icon: Component }[] = [
   { id: 'recents', label: 'Recents', icon: IconHome },
   { id: 'library', label: 'Library', icon: IconList },
   { id: 'extensions', label: 'Extensions', icon: IconExtension },
+  { id: 'settings', label: 'Settings', icon: IconSettings },
 ];
 
 const PANELS: Record<PanelId, Component> = {
   recents: RecentsPanel,
   library: LibraryPanel,
   extensions: ExtensionsPanel,
+  settings: SettingsPanel,
 };
 
 /** A panel another screen asked Home to show. The Projects screen hands its
- * search to the Library panel this way. The request is consumed as soon as
+ * search to the Library panel this way, and Cmd+, asks for Settings
+ * (`openSettings`). The request is consumed as soon as
  * it is honoured, so a later plain visit lands on Recents as before. */
 const [requestedPanel, setRequestedPanel] = createSignal<PanelId | null>(null);
 
@@ -79,11 +82,6 @@ export default function HomeScreen() {
               </button>
             )}
           </For>
-          {/* Settings live in a window of their own (Cmd+, / Ctrl+,). */}
-          <button type="button" class="home-nav-item" onClick={() => void desktop.openSettings()}>
-            <IconSettings />
-            <span>Settings...</span>
-          </button>
         </nav>
       </aside>
       <main class="home-panel">

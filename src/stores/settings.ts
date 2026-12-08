@@ -170,8 +170,8 @@ export function updateSettings(patch: Partial<Settings>) {
   } catch {
     /* storage unavailable (private mode) — settings stay session-only */
   }
-  // Every other window (and the Settings window) re-reads: a change made in
-  // one shows in all of them at once.
+  // Every other window re-reads: a change made on one window's Settings page
+  // shows in all of them at once.
   void emit(SETTINGS_CHANGED, { from: instance }).catch(() => undefined);
 }
 

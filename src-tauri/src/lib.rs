@@ -427,7 +427,6 @@ pub fn run() {
             windows::request_quit,
             windows::is_quitting,
             windows::cancel_quit,
-            desktop::open_settings,
             desktop::set_document_state,
             desktop::note_recent_document,
             desktop::clear_recent_documents,

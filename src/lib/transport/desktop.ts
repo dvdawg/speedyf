@@ -1,7 +1,7 @@
 /**
  * Typed transport to the desktop integration in Rust
  * (`src-tauri/src/desktop.rs` and the window lifecycle in `windows.rs`):
- * the Settings window, quitting through every window's close guard, the
+ * quitting through every window's close guard, the
  * title bar's document state, the system's recent documents, and showing a
  * file in Finder or Explorer.
  *
@@ -14,8 +14,6 @@ import { invoke } from '@tauri-apps/api/core';
 const quietly = <T>(promise: Promise<T>, fallback: T): Promise<T> => promise.catch(() => fallback);
 
 export const desktop = {
-  /** Opens the Settings window, or raises the one already open. */
-  openSettings: (): Promise<void> => quietly(invoke('open_settings'), undefined),
   /** Shows this window: it was built hidden and has now painted. */
   revealWindow: (): Promise<void> => quietly(invoke('reveal_window'), undefined),
   /** Asks every window to close, each through its own unsaved-changes guard. */

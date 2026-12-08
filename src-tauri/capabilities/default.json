@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Minimal capabilities for SpeedyF windows (documents and Settings): core events/window basics and native menus, plus native dialogs. No filesystem plugin - all file access flows through narrow, typed Rust commands.",
-  "windows": ["main", "speedyf-*", "settings", "present-audience"],
+  "description": "Minimal capabilities for SpeedyF windows (documents and the presentation audience window): core events/window basics and native menus, plus native dialogs. No filesystem plugin - all file access flows through narrow, typed Rust commands.",
+  "windows": ["main", "speedyf-*", "present-audience"],
   "permissions": [
     "core:default",
     "core:window:allow-close",

@@ -145,7 +145,7 @@ export default function App() {
     });
 
     let stopMenu: (() => void) | undefined;
-    void installAppMenu('document', () => ({ tab: activeTab() }))
+    void installAppMenu(() => ({ tab: activeTab() }))
       .then((stop) => {
         if (disposed) stop();
         else stopMenu = stop;

@@ -4161,11 +4161,15 @@ html.is-dragging-tab * {
   gap: 8px;
 }
 
+/* Each card is the accent colour, its text in the accent's own ink. What
+   sits inside it is turned round to match in design-system.css ("Extension
+   cards"), which loads after this file. */
 .ext-row {
   padding: 12px 14px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--accent);
   border-radius: var(--radius-m);
-  background: var(--surface-raised);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .ext-row.is-disabled {
@@ -4173,7 +4177,7 @@ html.is-dragging-tab * {
 }
 
 .ext-row.is-broken {
-  border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
+  border-color: var(--danger);
 }
 
 .ext-row-head {
@@ -10288,13 +10292,4 @@ select.prepare-input {
   .prepare-proposal-actions {
     transition: none;
   }
-}
-
-/* ---- Settings window (features/settings/SettingsWindow.tsx) ---- */
-.settings-window {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  background: var(--surface);
-  overflow: hidden;
 }

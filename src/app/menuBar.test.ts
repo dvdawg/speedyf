@@ -27,15 +27,13 @@ function findNode(nodes: readonly MenuNode[], id: string): CommandNode | null {
 
 describe('the menu bar', () => {
   it('references only commands that exist, so a renamed command breaks here', () => {
-    for (const kind of ['document', 'settings'] as const) {
-      for (const id of menuCommandIds(menuBar(kind))) {
-        expect(commandById(id), id).toBeDefined();
-      }
+    for (const id of menuCommandIds(menuBar())) {
+      expect(commandById(id), id).toBeDefined();
     }
   });
 
   it('offers every registered command somewhere in a document window', () => {
-    const bar = menuBar('document');
+    const bar = menuBar();
     const ids = menuCommandIds(bar);
     // Undo and Redo reach the library's own on the Home screen.
     const chained = ids.flatMap((id) => findNode(bar, id)?.before ?? []);
@@ -44,24 +42,21 @@ describe('the menu bar', () => {
     expect(missing).toEqual([]);
   });
 
-  it('puts Install Update under About in document windows only', () => {
-    const appMenu = (kind: 'document' | 'settings') => {
-      const first = menuBar(kind)[0];
-      return first?.kind === 'submenu' ? first.items : [];
-    };
-    const items = appMenu('document');
+  it('puts Install Update under About, and Settings in the app menu', () => {
+    const first = menuBar()[0];
+    const items = first?.kind === 'submenu' ? first.items : [];
     const about = items.findIndex((n) => n.kind === 'about');
     expect(items[about + 1]).toEqual({ kind: 'command', id: 'app.installUpdate' });
-    expect(menuCommandIds(menuBar('settings'))).not.toContain('app.installUpdate');
+    expect(menuCommandIds(items)).toContain('app.settings');
   });
 
   it('lists each command once', () => {
-    const ids = menuCommandIds(menuBar('document'));
+    const ids = menuCommandIds(menuBar());
     expect(ids.length).toBe(new Set(ids).size);
   });
 
   it('has the standard macOS menus in order', () => {
-    const titles = menuBar('document').map((n) => (n.kind === 'submenu' ? n.text : n.kind));
+    const titles = menuBar().map((n) => (n.kind === 'submenu' ? n.text : n.kind));
     expect(titles).toEqual([
       'SpeedyF',
       'File',
@@ -74,13 +69,11 @@ describe('the menu bar', () => {
       'Window',
       'Help',
     ]);
-    const settingsTitles = menuBar('settings').map((n) => (n.kind === 'submenu' ? n.text : ''));
-    expect(settingsTitles).toEqual(['SpeedyF', 'File', 'Edit', 'Window']);
   });
 
   it('gives each menu key to one item only', () => {
     const seen = new Map<string, string>();
-    for (const id of menuCommandIds(menuBar('document'))) {
+    for (const id of menuCommandIds(menuBar())) {
       const shortcut = commandById(id)?.shortcut;
       const accelerator = shortcut ? toAccelerator(shortcut) : null;
       if (!accelerator) continue;
@@ -112,7 +105,7 @@ describe('toAccelerator', () => {
 });
 
 describe('item state', () => {
-  const bar = menuBar('document');
+  const bar = menuBar();
 
   it('reads title, enabled state and key from the registry', () => {
     const save = itemState(findNode(bar, 'file.save')!, noTab)!;

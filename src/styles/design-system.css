@@ -512,6 +512,65 @@ input[type='radio']:not(.page *):checked {
   font-weight: 500;
 }
 
+/* ---------- Extension cards: on the accent ----------
+   The cards are the accent colour (global.css, .ext-row). Text and quiet
+   controls take the accent's ink; the switch turns its colours round, since
+   an accent track would vanish on an accent card; and what has colours of its
+   own to keep (an error, the internet warning, form fields, the command list
+   and the log) sits on a surface of its own inside the card. */
+.ext-row :is(.ext-version, .ext-description, .ext-facts, .ext-details) {
+  color: color-mix(in srgb, var(--on-accent) 90%, transparent);
+}
+.ext-row .ext-badge {
+  background: color-mix(in srgb, var(--on-accent) 18%, transparent);
+  color: var(--on-accent);
+}
+.ext-row .ext-action {
+  color: var(--on-accent);
+}
+.ext-row .ext-action:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--on-accent) 18%, transparent);
+  color: var(--on-accent);
+}
+.ext-row .ext-action.is-danger,
+.ext-row .ext-action.is-danger:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--danger-ink);
+}
+.ext-row .ext-details {
+  border-top-color: color-mix(in srgb, var(--on-accent) 30%, transparent);
+}
+.ext-row :is(.ext-error, .ext-network) {
+  border-color: transparent;
+  background: var(--surface);
+}
+.ext-row .ext-error {
+  color: var(--danger-ink);
+}
+.ext-row .ext-network {
+  color: var(--warn-ink);
+}
+.ext-row :is(.ext-settings, .ext-commands, .ext-log) {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  color: var(--ink);
+}
+.ext-row input.ext-switch {
+  background: color-mix(in srgb, var(--on-accent) 30%, transparent)
+    radial-gradient(circle at 7px 50%, var(--on-accent) 0 5px, transparent 5.5px) no-repeat;
+  background-size: 100% 100%;
+  border-color: transparent;
+}
+.ext-row input.ext-switch:checked,
+:root:is([data-theme='dark'], [data-sleepy='on']) .ext-row input.ext-switch:checked {
+  background: var(--on-accent)
+    radial-gradient(circle at 19px 50%, var(--accent) 0 5px, transparent 5.5px) no-repeat;
+  background-size: 100% 100%;
+  border-color: var(--on-accent);
+}
+
 /* ---------- Projects ---------- */
 .projects-columns > .projects-col:nth-child(2),
 .projects-columns > .projects-col:nth-child(2) .paper-group-head {

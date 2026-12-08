@@ -72,3 +72,11 @@
 .update-log-toggle {
   margin-right: auto;
 }
+
+/* The Updates row on the Settings page (UpdateSetting.tsx): its buttons keep
+   their width beside a long description. */
+.update-setting-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}

@@ -8,8 +8,7 @@
  *
  * Each window builds its own menu bar and makes it the app's whenever it
  * gains focus, so the menu always describes the focused window: its tab, its
- * selection, its undo stack. The Settings window has a smaller one of its
- * own. Windows and Linux get none at all - their toolbar and the command
+ * selection, its undo stack. Windows and Linux get none at all - their toolbar and the command
  * palette are the menus there - so on those platforms this does nothing. */
 import { createEffect, createRoot, createSignal } from 'solid-js';
 import { getVersion } from '@tauri-apps/api/app';
@@ -31,14 +30,7 @@ import { quickOpenOpen } from '../features/palette/quickOpenStore';
 import { windowTransferPending } from '../features/windows/windowController';
 import { openInNewTabOrFocus } from '../features/document/tabsController';
 import { type CommandCtx } from './commands';
-import {
-  commandToRun,
-  itemState,
-  menuBar,
-  type ItemState,
-  type MenuNode,
-  type WindowKind,
-} from './menuBar';
+import { commandToRun, itemState, menuBar, type ItemState, type MenuNode } from './menuBar';
 import { recentMenuEntries } from './recentMenu';
 
 type CommandNode = Extract<MenuNode, { kind: 'command' }>;
@@ -74,7 +66,7 @@ const CREDITS =
 
 /** Builds this window's menu bar and keeps it current. Resolves to a
  * function that stops following its state. */
-export async function installAppMenu(kind: WindowKind, ctx: () => CommandCtx): Promise<() => void> {
+export async function installAppMenu(ctx: () => CommandCtx): Promise<() => void> {
   if (!IS_MAC) return () => undefined;
 
   const [typing, setTyping] = createSignal(false);
@@ -149,7 +141,7 @@ export async function installAppMenu(kind: WindowKind, ctx: () => CommandCtx): P
 
   // Built once, reading the state as it is now; the effects below follow it.
   // eslint-disable-next-line solid/reactivity
-  const top = (await Promise.all(menuBar(kind).map(build))).filter(
+  const top = (await Promise.all(menuBar().map(build))).filter(
     (item): item is NativeMenuItem => item !== null
   );
   const menu = await Menu.new({ items: top });

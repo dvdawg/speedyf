@@ -71,7 +71,7 @@ import { recentStore } from '../stores/recentStore';
 
 describe('installAppMenu', () => {
   it('builds the menu bar and keeps Open Recent following the recent list', async () => {
-    const dispose = await installAppMenu('document', () => ({ tab: null }));
+    const dispose = await installAppMenu(() => ({ tab: null }));
     // Opening a file records it, which rebuilds Open Recent at once.
     expect(() => recentStore.recordOpen({ path: '/papers/a.pdf', name: 'a.pdf' })).not.toThrow();
     dispose();
