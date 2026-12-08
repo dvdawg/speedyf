@@ -1,7 +1,7 @@
 /** The presenter's view: the slide showing, the next one, notes, and where
  * the talk stands - position, section, time. Sized from the slide's shape
  * (layout.ts), so any deck fills the screen without a gap. */
-import { createEffect, createSignal, For, on, Show } from 'solid-js';
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import SlideImage, { devicePixelRatio } from './SlideImage';
 import LinkLayer from './LinkLayer';
 import Notes from './Notes';
@@ -160,13 +160,44 @@ function Column(props: { box: Box }) {
   );
 }
 
+/** Height of everything in the status block below the strip, before it is
+ * first measured: the progress line, counter and timer, and buttons. */
+const STATUS_CHROME = 150;
+
 function Status(props: { box: Box; slide: number }) {
   const d = () => deck();
+  /** The strip gets what the rest of the block leaves it: a wide screen
+   * would otherwise make its thumbnails tall enough to push the timer and
+   * buttons off the bottom. */
+  const [chrome, setChrome] = createSignal(STATUS_CHROME);
+  let block: HTMLDivElement | undefined;
+  onMount(() => {
+    if (!block) return;
+    const parts = ['.presenter-track', '.presenter-mid', '.presenter-actions']
+      .map((sel) => block!.querySelector<HTMLElement>(sel))
+      .filter((el): el is HTMLElement => el !== null);
+    const measure = () => {
+      let total = 0;
+      for (const el of parts) {
+        total += el.offsetHeight;
+        if (el.classList.contains('presenter-track')) {
+          const style = getComputedStyle(el);
+          total += parseFloat(style.marginTop) + parseFloat(style.marginBottom);
+        }
+      }
+      if (total > 0) setChrome(Math.ceil(total));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    for (const el of parts) observer.observe(el);
+    onCleanup(() => observer.disconnect());
+  });
   const section = () => sectionAt(d(), props.slide)?.title ?? '';
   const count = () => counter(d(), props.slide);
   const over = () => present.targetMin !== null && elapsedSeconds() > present.targetMin * 60;
   return (
     <div
+      ref={block}
       class="presenter-status"
       style={{
         left: `${props.box.x}px`,
@@ -175,7 +206,7 @@ function Status(props: { box: Box; slide: number }) {
         height: `${props.box.h}px`,
       }}
     >
-      <Strip width={props.box.w} slide={props.slide} />
+      <Strip width={props.box.w} maxHeight={props.box.h - chrome()} slide={props.slide} />
       <Track slide={props.slide} />
       <div class="presenter-mid">
         <div class="presenter-where">
@@ -318,16 +349,25 @@ function TalkLength() {
 }
 
 /** The slides around this one; click to go. A hairline marks the talk's end. */
-function Strip(props: { width: number; slide: number }) {
+/** The line of slide numbers under the strip's thumbnails. */
+const STRIP_LABEL = 20;
+/** Thumbnails smaller than this are not worth showing at all. */
+const STRIP_MIN = 24;
+
+function Strip(props: { width: number; maxHeight: number; slide: number }) {
   const cellW = () => (props.width - (STRIP_CELLS - 1) * STRIP_GAP) / STRIP_CELLS;
   const aspect = () => slideAspect(slideRef(present.page));
-  const cellH = () => Math.round(cellW() / aspect());
+  const cellH = () =>
+    Math.max(
+      STRIP_MIN,
+      Math.min(Math.round(cellW() / aspect()), Math.floor(props.maxHeight - STRIP_LABEL))
+    );
   const cells = () => {
     const first = props.slide - Math.floor(STRIP_CELLS / 2);
     return Array.from({ length: STRIP_CELLS }, (_, i) => first + i);
   };
   return (
-    <div class="presenter-strip" style={{ height: `${cellH() + 20}px` }}>
+    <div class="presenter-strip" style={{ height: `${cellH() + STRIP_LABEL}px` }}>
       <For each={cells()}>
         {(s) => {
           const info = () => deck().slides[s];

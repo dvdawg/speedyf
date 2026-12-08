@@ -43,7 +43,14 @@ struct Session {
 
 /// Puts `window` into or out of the system's full screen and waits for it to
 /// get there. On macOS that is an animated move to a Space of its own; a
-/// window cannot be moved to another display halfway through it.
+/// window cannot be moved, or sent back, halfway through it, so this waits
+/// for AppKit to say the animation is over.
+#[cfg(target_os = "macos")]
+fn set_fullscreen_and_wait(window: &tauri::WebviewWindow, on: bool) {
+    mac::set_fullscreen_and_wait(window, on);
+}
+
+#[cfg(not(target_os = "macos"))]
 fn set_fullscreen_and_wait(window: &tauri::WebviewWindow, on: bool) {
     if window.is_fullscreen().unwrap_or(!on) == on {
         return;
@@ -107,6 +114,15 @@ pub fn present_displays(window: tauri::WebviewWindow) -> Vec<DisplayDto> {
 /// Puts `window` inside `frame`, small and central, so that the monitor full
 /// screen picks is that one. Positions are only reliable as a point inside a
 /// display on every platform; the size is the full-screen mode's business.
+/// On macOS Tauri's moves and resizes land later, after anything AppKit is
+/// told directly, so the frame is set on the main thread and waited for.
+#[cfg(target_os = "macos")]
+fn place_on(window: &tauri::WebviewWindow, frame: &DisplayDto) {
+    let frame = frame.clone();
+    mac::with_ns_window(window, move |w| mac::place_centered(w, &frame));
+}
+
+#[cfg(not(target_os = "macos"))]
 fn place_on(window: &tauri::WebviewWindow, frame: &DisplayDto) {
     let (w, h) = (frame.width / 2.0, frame.height / 2.0);
     let _ = window.set_size(Size::Logical(LogicalSize::new(w, h)));
@@ -124,14 +140,31 @@ fn find(window: &tauri::WebviewWindow, index: Option<usize>) -> Option<DisplayDt
         .find(|d| d.index == index)
 }
 
+/// Makes `window` cover the display `frame`. On macOS: borderless, exactly
+/// the screen's frame, above the menu bar and Dock, in the Space it opens in
+/// (swiping to another desktop there leaves it, as with any window), without
+/// touching the app's presentation options (the presenter's window has its
+/// own full screen) and without a queued move to undo it afterwards.
+#[cfg(target_os = "macos")]
+fn cover(window: &tauri::WebviewWindow, frame: &DisplayDto) -> Result<(), String> {
+    let frame = frame.clone();
+    mac::with_ns_window(window, move |w| mac::cover(w, &frame))
+        .ok_or_else(|| "the projector window did not answer".to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn cover(window: &tauri::WebviewWindow, frame: &DisplayDto) -> Result<(), String> {
+    let _ = window.set_fullscreen(false);
+    place_on(window, frame);
+    window.set_fullscreen(true).map_err(|e| e.to_string())?;
+    window.show().map_err(|e| e.to_string())
+}
+
 fn open_audience(app: &tauri::AppHandle, frame: &DisplayDto) -> Result<(), String> {
     if let Some(existing) = app.get_webview_window(AUDIENCE_LABEL) {
-        let _ = existing.set_simple_fullscreen(false);
-        place_on(&existing, frame);
-        let _ = existing.set_simple_fullscreen(true);
-        return Ok(());
+        return cover(&existing, frame);
     }
-    let window = tauri::WebviewWindowBuilder::new(
+    let builder = tauri::WebviewWindowBuilder::new(
         app,
         AUDIENCE_LABEL,
         tauri::WebviewUrl::App("index.html?window=audience".into()),
@@ -143,21 +176,35 @@ fn open_audience(app: &tauri::AppHandle, frame: &DisplayDto) -> Result<(), Strin
     .focusable(false)
     .skip_taskbar(true)
     .background_color(tauri::window::Color(0, 0, 0, 255))
-    .inner_size(frame.width / 2.0, frame.height / 2.0)
-    .position(frame.x + frame.width / 4.0, frame.y + frame.height / 4.0)
-    .build()
-    .map_err(|e| e.to_string())?;
-    window
-        .set_simple_fullscreen(true)
-        .map_err(|e| e.to_string())
+    // Shown by `cover` once it is in place, never half-placed.
+    .visible(false);
+    // On macOS `cover` sets the frame. A position given here is applied
+    // again after the window is built, late, and would undo it.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder
+        .inner_size(frame.width / 2.0, frame.height / 2.0)
+        .position(frame.x + frame.width / 4.0, frame.y + frame.height / 4.0);
+    let window = builder.build().map_err(|e| e.to_string())?;
+    cover(&window, frame)
 }
 
 fn close_audience(app: &tauri::AppHandle) {
-    if let Some(audience) = app.get_webview_window(AUDIENCE_LABEL) {
-        // Out of full screen first: on macOS that hands the menu bar and Dock
-        // back in the order they were hidden.
-        let _ = audience.set_simple_fullscreen(false);
-        let _ = audience.destroy();
+    let Some(audience) = app.get_webview_window(AUDIENCE_LABEL) else {
+        return;
+    };
+    let _ = audience.destroy();
+}
+
+/// Closes the projector window and waits until it is gone for good, so that
+/// nothing reaches the dying one under the same label. Never on the main
+/// thread, which is what removes it.
+fn close_audience_and_wait(app: &tauri::AppHandle) {
+    close_audience(app);
+    for _ in 0..40 {
+        if app.get_webview_window(AUDIENCE_LABEL).is_none() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
     }
 }
 
@@ -207,7 +254,7 @@ pub async fn present_start(
     let audience = find(&window, audience);
     // The projector window first leaves the display the presenter may be
     // moving to.
-    close_audience(&app);
+    close_audience_and_wait(&app);
     if let Some(frame) = presenter.as_ref().filter(|d| !d.current) {
         set_fullscreen_and_wait(&window, false);
         place_on(&window, frame);
@@ -344,6 +391,185 @@ fn safe_top_on_main(window: &tauri::WebviewWindow) -> f64 {
         } else {
             0.0
         }
+    }
+}
+
+/// The AppKit side of placing the two windows, done directly and in order
+/// on the main thread: tao queues its own moves and resizes behind anything
+/// said to AppKit directly, and reports full screen as reached the moment it
+/// is asked for, so neither can be relied on mid-transition.
+#[cfg(target_os = "macos")]
+mod mac {
+    use super::DisplayDto;
+    use block2::RcBlock;
+    use objc2::msg_send;
+    use objc2::runtime::AnyObject;
+    use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+    use std::time::Duration;
+
+    /// NSWindowStyleMaskFullScreen.
+    const FULL_SCREEN_MASK: usize = 1 << 14;
+    /// NSStatusWindowLevel: above the menu bar (24) and the Dock (20).
+    const ABOVE_MENU_BAR: isize = 25;
+
+    /// Runs `f` with this window's NSWindow on the main thread and waits for
+    /// its answer. Never call it from the main thread itself.
+    pub fn with_ns_window<T: Send + 'static>(
+        window: &tauri::WebviewWindow,
+        f: impl FnOnce(&AnyObject) -> T + Send + 'static,
+    ) -> Option<T> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let target = window.clone();
+        window
+            .run_on_main_thread(move || {
+                let Ok(pointer) = target.ns_window() else {
+                    return;
+                };
+                // SAFETY: on the main thread; this window's live NSWindow
+                // or null.
+                if let Some(ns_window) = unsafe { (pointer as *const AnyObject).as_ref() } {
+                    let _ = tx.send(f(ns_window));
+                }
+            })
+            .ok()?;
+        rx.recv_timeout(Duration::from_secs(2)).ok()
+    }
+
+    fn near(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1.0
+    }
+
+    /// The NSScreen frame (AppKit's coordinates, y up from the bottom of the
+    /// primary screen) of the display `frame` describes in Tauri's (y down
+    /// from its top): the exact match, else the one holding its centre.
+    fn screen_frame(frame: &DisplayDto) -> Option<NSRect> {
+        // SAFETY: main thread (every caller is inside `with_ns_window`);
+        // `screens` is an NSArray of NSScreen.
+        unsafe {
+            let class = objc2::class!(NSScreen);
+            let screens: *mut AnyObject = msg_send![class, screens];
+            let screens = screens.as_ref()?;
+            let count: usize = msg_send![screens, count];
+            let frames: Vec<NSRect> = (0..count)
+                .filter_map(|i| {
+                    let screen: *mut AnyObject = msg_send![screens, objectAtIndex: i];
+                    let screen = screen.as_ref()?;
+                    let rect: NSRect = msg_send![screen, frame];
+                    Some(rect)
+                })
+                .collect();
+            let top = frames.first()?.size.height;
+            let flipped_y = |r: &NSRect| top - (r.origin.y + r.size.height);
+            let exact = frames.iter().find(|r| {
+                near(r.origin.x, frame.x)
+                    && near(flipped_y(r), frame.y)
+                    && near(r.size.width, frame.width)
+                    && near(r.size.height, frame.height)
+            });
+            let (cx, cy) = (frame.x + frame.width / 2.0, frame.y + frame.height / 2.0);
+            let holding = || {
+                frames.iter().find(|r| {
+                    let y = flipped_y(r);
+                    r.origin.x <= cx
+                        && cx < r.origin.x + r.size.width
+                        && y <= cy
+                        && cy < y + r.size.height
+                })
+            };
+            exact.or_else(holding).copied()
+        }
+    }
+
+    /// Half the display's size, in its middle: somewhere full screen will
+    /// then pick that display.
+    pub fn place_centered(ns_window: &AnyObject, frame: &DisplayDto) {
+        let Some(screen) = screen_frame(frame) else {
+            return;
+        };
+        let size = NSSize::new(screen.size.width / 2.0, screen.size.height / 2.0);
+        let origin = NSPoint::new(
+            screen.origin.x + size.width / 2.0,
+            screen.origin.y + size.height / 2.0,
+        );
+        // SAFETY: main thread; a live NSWindow.
+        unsafe {
+            let _: () = msg_send![ns_window, setFrame: NSRect::new(origin, size), display: true];
+        }
+    }
+
+    /// The whole display, over the menu bar and Dock, and shown.
+    pub fn cover(ns_window: &AnyObject, frame: &DisplayDto) {
+        let Some(screen) = screen_frame(frame) else {
+            return;
+        };
+        // SAFETY: main thread; a live NSWindow.
+        unsafe {
+            let _: () = msg_send![ns_window, setLevel: ABOVE_MENU_BAR];
+            let _: () = msg_send![ns_window, setMovable: false];
+            let _: () = msg_send![ns_window, setFrame: screen, display: true];
+            let _: () = msg_send![ns_window, orderFrontRegardless];
+        }
+    }
+
+    fn is_fullscreen(ns_window: &AnyObject) -> bool {
+        // SAFETY: main thread; a live NSWindow.
+        let mask: usize = unsafe { msg_send![ns_window, styleMask] };
+        mask & FULL_SCREEN_MASK != 0
+    }
+
+    /// An observer token, carried back from the main thread to remove it.
+    struct Token(usize);
+    // SAFETY: only ever dereferenced on the main thread, in `with_ns_window`.
+    unsafe impl Send for Token {}
+
+    /// Asks for full screen on or off and waits for AppKit's "did enter" or
+    /// "did exit", which come once the animation has finished.
+    pub fn set_fullscreen_and_wait(window: &tauri::WebviewWindow, on: bool) {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let name = if on {
+            "NSWindowDidEnterFullScreenNotification"
+        } else {
+            "NSWindowDidExitFullScreenNotification"
+        };
+        let token = with_ns_window(window, move |ns_window| {
+            if is_fullscreen(ns_window) == on {
+                return None;
+            }
+            let block = RcBlock::new(move |_note: *mut AnyObject| {
+                let _ = tx.send(());
+            });
+            let name = NSString::from_str(name);
+            let nothing: *const AnyObject = std::ptr::null();
+            // SAFETY: main thread; the centre copies the block and keeps
+            // the observer it returns until it is removed below.
+            unsafe {
+                let class = objc2::class!(NSNotificationCenter);
+                let centre: *mut AnyObject = msg_send![class, defaultCenter];
+                let observer: *mut AnyObject = msg_send![
+                    centre,
+                    addObserverForName: &*name,
+                    object: ns_window,
+                    queue: nothing,
+                    usingBlock: &*block
+                ];
+                Some(Token(observer as usize))
+            }
+        });
+        let Some(Some(token)) = token else {
+            return;
+        };
+        let _ = window.set_fullscreen(on);
+        let _ = rx.recv_timeout(Duration::from_secs(4));
+        with_ns_window(window, move |_| {
+            let token = token;
+            // SAFETY: main thread; the observer added above, still live.
+            unsafe {
+                let class = objc2::class!(NSNotificationCenter);
+                let centre: *mut AnyObject = msg_send![class, defaultCenter];
+                let observer = token.0 as *mut AnyObject;
+                let _: () = msg_send![centre, removeObserver: observer];
+            }
+        });
     }
 }
 
