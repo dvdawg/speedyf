@@ -157,6 +157,12 @@ describe('command registry', () => {
     }
   });
 
+  it('keeps Install Update disabled until the app says it can update', () => {
+    const update = commandById('app.installUpdate');
+    expect(update?.title).toBe('Install Update...');
+    expect(update?.enabled(empty)).toBe(false);
+  });
+
   it('refuses to run a disabled command', () => {
     const ran = runCommand('page.rotateRight', empty);
     expect(ran).toBe(false);

@@ -44,6 +44,17 @@ describe('the menu bar', () => {
     expect(missing).toEqual([]);
   });
 
+  it('puts Install Update under About in document windows only', () => {
+    const appMenu = (kind: 'document' | 'settings') => {
+      const first = menuBar(kind)[0];
+      return first?.kind === 'submenu' ? first.items : [];
+    };
+    const items = appMenu('document');
+    const about = items.findIndex((n) => n.kind === 'about');
+    expect(items[about + 1]).toEqual({ kind: 'command', id: 'app.installUpdate' });
+    expect(menuCommandIds(menuBar('settings'))).not.toContain('app.installUpdate');
+  });
+
   it('lists each command once', () => {
     const ids = menuCommandIds(menuBar('document'));
     expect(ids.length).toBe(new Set(ids).size);

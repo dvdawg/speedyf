@@ -68,6 +68,8 @@ const submenu = (text: string, items: readonly MenuNode[], role?: 'window' | 'he
 const APP_MENU = (kind: WindowKind): MenuNode =>
   submenu('SpeedyF', [
     { kind: 'about' },
+    // Its panel and status line live in document windows.
+    ...(kind === 'document' ? [cmd('app.installUpdate')] : []),
     sep,
     // The Settings window's own menu has it too: Cmd+, there raises it.
     ...(kind === 'document' ? [cmd('app.settings')] : []),

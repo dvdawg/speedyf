@@ -1,0 +1,74 @@
+/* Install Update's panel (UpdatePanel.tsx). */
+.modal.update-panel {
+  width: min(520px, calc(100vw - 40px));
+}
+
+.update-steps {
+  margin: 4px 0 12px;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.update-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-muted);
+}
+
+.update-steps li[data-state='current'] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.update-steps li[data-state='failed'] {
+  color: var(--danger-ink);
+}
+
+.update-marker {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.update-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.update-hint {
+  margin: 0 0 12px;
+  color: var(--ink-muted);
+}
+
+.update-warn {
+  margin: 0 0 10px;
+  color: var(--danger-ink);
+}
+
+.update-log {
+  margin: 0 0 12px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.update-log-toggle {
+  margin-right: auto;
+}

@@ -16,6 +16,7 @@ mod sleepy_icon;
 #[cfg(target_os = "macos")]
 mod system_quit;
 mod titlebar;
+mod update;
 mod windows;
 
 pub use library::metaeval::run as metaeval;
@@ -263,6 +264,7 @@ pub fn run() {
             app.manage(present::Presenting::default());
             app.manage(markup_capture::PrintJobs::default());
             app.manage(commands::markup::MarkupKeys::default());
+            app.manage(update::Updater::default());
             #[cfg(target_os = "macos")]
             desktop::install_menu(app.handle())?;
             #[cfg(target_os = "macos")]
@@ -430,6 +432,12 @@ pub fn run() {
             desktop::note_recent_document,
             desktop::clear_recent_documents,
             desktop::reveal_in_file_manager,
+            update::update_status,
+            update::update_start,
+            update::update_cancel,
+            update::update_dismiss,
+            update::update_restart,
+            update::update_take_result,
             commands::file_metadata,
             commands::open_document,
             commands::close_document,
@@ -584,6 +592,10 @@ pub fn run() {
 /// the command line instead. See `file_arguments`.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 fn handle_run_event(app_handle: &tauri::AppHandle, event: tauri::RunEvent) {
+    if let tauri::RunEvent::Exit = event {
+        update::on_exit(app_handle);
+        return;
+    }
     // Every window has closed for a quit macOS asked for: tell it yes, which
     // ends the app through AppKit (and lets a logout go on) rather than here.
     #[cfg(target_os = "macos")]
@@ -627,7 +639,11 @@ fn raise_main_window(app_handle: &tauri::AppHandle) {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-fn handle_run_event(_app_handle: &tauri::AppHandle, _event: tauri::RunEvent) {}
+fn handle_run_event(app_handle: &tauri::AppHandle, event: tauri::RunEvent) {
+    if let tauri::RunEvent::Exit = event {
+        update::on_exit(app_handle);
+    }
+}
 
 /// Hand opened paths to the frontend, and stash them for a frontend that is
 /// not listening yet - a cold launch reaches here before the webview exists.

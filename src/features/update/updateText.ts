@@ -1,0 +1,98 @@
+/** What Install Update says where: the menu item, the status bar, the
+ * panel's steps, and the word after a restart. Pure, so it is tested
+ * without a window. */
+import type { InstallResult, UpdateStatus, UpdateStep } from '../../lib/transport/update';
+
+const ORDER: readonly UpdateStep[] = ['check', 'pull', 'packages', 'build', 'stage'];
+
+export type StepState = 'done' | 'current' | 'failed';
+
+export interface StepRow {
+  step: UpdateStep;
+  label: string;
+  state: StepState;
+}
+
+export function menuTitle(status: UpdateStatus | null): string {
+  switch (status?.phase.kind) {
+    case 'running':
+      return 'Update in Progress...';
+    case 'ready':
+      return 'Restart to Update...';
+    default:
+      return 'Install Update...';
+  }
+}
+
+/** The status bar's line, while there is something to deal with. */
+export function statusBarLabel(status: UpdateStatus | null): string | null {
+  switch (status?.phase.kind) {
+    case 'running':
+      return 'Updating SpeedyF...';
+    case 'ready':
+      return 'Update ready - restart to install';
+    case 'failed':
+      return 'Update failed';
+    default:
+      return null;
+  }
+}
+
+function commits(n: number): string {
+  if (n === 0) return 'no new commits';
+  return n === 1 ? '1 new commit' : `${n} new commits`;
+}
+
+function label(step: UpdateStep, state: StepState, newCommits: number | null): string {
+  const done = state === 'done';
+  switch (step) {
+    case 'check':
+      return done && newCommits !== null
+        ? `Checked GitHub - ${commits(newCommits)}`
+        : 'Checking GitHub';
+    case 'pull':
+      return done ? 'Pulled' : 'Pulling';
+    case 'packages':
+      return done ? 'Installed packages' : 'Installing packages';
+    case 'build':
+      if (done) return 'Built';
+      return state === 'current' ? 'Building (usually about 13 minutes)' : 'Building';
+    case 'stage':
+      return done ? 'Ready to install' : 'Getting the update ready';
+  }
+}
+
+/** The steps reached so far, the last one running or failed (or all done
+ * once the build is ready). Pull appears only when there was one. */
+export function stepRows(status: UpdateStatus): StepRow[] {
+  const { phase } = status;
+  let last: UpdateStep;
+  let lastState: StepState;
+  if (phase.kind === 'running') {
+    last = phase.step;
+    lastState = 'current';
+  } else if (phase.kind === 'failed' && phase.step) {
+    last = phase.step;
+    lastState = 'failed';
+  } else if (phase.kind === 'ready') {
+    last = 'stage';
+    lastState = 'done';
+  } else {
+    return [];
+  }
+  const reached = ORDER.slice(0, ORDER.indexOf(last) + 1).filter(
+    (step) => step !== 'pull' || status.pulled || step === last
+  );
+  return reached.map((step) => {
+    const state = step === last ? lastState : 'done';
+    return { step, label: label(step, state, status.newCommits), state };
+  });
+}
+
+/** What the reopened app says about the install that brought it here. */
+export function resultNotice(result: InstallResult): { kind: 'status' | 'error'; text: string } {
+  if (result.outcome === 'installed') {
+    return { kind: 'status', text: `SpeedyF is updated to ${result.commit.slice(0, 7)}.` };
+  }
+  return { kind: 'error', text: result.message };
+}

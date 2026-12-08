@@ -15,6 +15,8 @@ import ProtectDialog from '../features/protect/ProtectDialog';
 import { protectTab } from '../features/protect/protectStore';
 import CertSignDialog from '../features/sign/certificate/CertSignDialog';
 import { certState } from '../features/sign/certificate/certStore';
+import UpdatePanel from '../features/update/UpdatePanel';
+import { updateState } from '../features/update/updateStore';
 import {
   dismissError,
   modal,
@@ -58,6 +60,10 @@ export default function Modals() {
 
   return (
     <>
+      {/* Install Update: app-wide job, this window's panel. */}
+      <Show when={updateState.panelOpen}>
+        <UpdatePanel />
+      </Show>
       {/* Print has its own store rather than a modal kind: it owns a temp
           document that must be released on close, which the single-slot
           resolver pattern has nowhere to put. */}

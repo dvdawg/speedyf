@@ -1,0 +1,57 @@
+/** Typed transport to Install Update (`src-tauri/src/update/`): one app-wide
+ * job that pulls this app's checkout, rebuilds it, and installs the build
+ * after a restart. Every window follows it through `update:changed` and
+ * `update:log`. */
+import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+
+export type UpdateStep = 'check' | 'pull' | 'packages' | 'build' | 'stage';
+
+export type UpdatePhase =
+  | { kind: 'idle' }
+  | { kind: 'running'; step: UpdateStep }
+  | { kind: 'upToDate' }
+  | { kind: 'ready'; commit: string }
+  /** `step` is null when it stopped before the first step (a refusal). */
+  | { kind: 'failed'; step: UpdateStep | null; message: string }
+  | { kind: 'cancelled' };
+
+export interface UpdateStatus {
+  supported: boolean;
+  unsupportedReason: string | null;
+  phase: UpdatePhase;
+  /** Commits GitHub had that the checkout didn't, once checked. */
+  newCommits: number | null;
+  pulled: boolean;
+}
+
+export interface UpdateSnapshot {
+  status: UpdateStatus;
+  log: string[];
+}
+
+export interface InstallResult {
+  outcome: 'installed' | 'rolledBack' | 'failed';
+  commit: string;
+  message: string;
+}
+
+export const updateApi = {
+  snapshot: (): Promise<UpdateSnapshot> => invoke('update_status'),
+  /** Starts an update, or answers with the one running or ready. */
+  start: (): Promise<UpdateStatus> => invoke('update_start'),
+  cancel: (): Promise<void> => invoke('update_cancel'),
+  /** Clears a finished job (up to date, failed, cancelled). */
+  dismiss: (): Promise<void> => invoke('update_dismiss'),
+  /** Quits through every unsaved-changes prompt and installs on the way out. */
+  restart: (): Promise<void> => invoke('update_restart'),
+  /** How the last install went, once. */
+  takeResult: (): Promise<InstallResult | null> => invoke('update_take_result'),
+  onChanged: (cb: (status: UpdateStatus) => void): Promise<UnlistenFn> =>
+    listen<UpdateStatus>('update:changed', (e) => cb(e.payload)),
+  onLog: (cb: (lines: string[]) => void): Promise<UnlistenFn> =>
+    listen<{ lines: string[] }>('update:log', (e) => cb(e.payload.lines)),
+  /** The installer has said how the install that opened this launch went:
+   * `takeResult` has it now. */
+  onResult: (cb: () => void): Promise<UnlistenFn> => listen('update:result', () => cb()),
+};

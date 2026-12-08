@@ -1,0 +1,574 @@
+//! Install Update: pull this app's own checkout, rebuild it in the
+//! background, and swap the new build in after a restart
+//! (docs/superpowers/specs/2026-12-07-install-update-design.md).
+
+/// The checkout this app was built from: `build.rs` records the parent of
+/// `CARGO_MANIFEST_DIR`, so anyone who builds from their own clone gets
+/// their own path.
+pub const SOURCE_DIR: &str = env!("SPEEDYF_SOURCE_DIR");
+
+/// The commit HEAD pointed at when this app was built, or empty when git or
+/// the repository was not there to ask.
+pub const BUILD_COMMIT: &str = env!("SPEEDYF_BUILD_COMMIT");
+
+mod decide;
+mod helper;
+mod job;
+mod run;
+mod toolpath;
+
+use job::{JobConfig, JobEvent};
+use parking_lot::Mutex;
+use run::Cancel;
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::{Emitter, Manager};
+
+/// How many lines of output the job keeps for a panel opened mid-build.
+const LOG_LINES: usize = 4000;
+
+/// The steps of an update, in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Step {
+    Check,
+    Pull,
+    Packages,
+    Build,
+    Stage,
+}
+
+/// Where the update job stands.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Phase {
+    #[default]
+    Idle,
+    Running {
+        step: Step,
+    },
+    UpToDate,
+    Ready {
+        commit: String,
+    },
+    /// `step` is None when it stopped before the first step (a refusal).
+    Failed {
+        step: Option<Step>,
+        message: String,
+    },
+    Cancelled,
+}
+
+/// What every window shows of the update: the menu item's title, the status
+/// bar, the panel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateStatus {
+    pub supported: bool,
+    pub unsupported_reason: Option<String>,
+    pub phase: Phase,
+    /// Commits GitHub had that the checkout didn't, once checked.
+    pub new_commits: Option<u32>,
+    pub pulled: bool,
+}
+
+/// The status and the output so far, for a window that opens the panel late.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSnapshot {
+    pub status: UpdateStatus,
+    pub log: Vec<String>,
+}
+
+/// What the installer needs once the app is on its way out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExitPlan {
+    pub staged: PathBuf,
+    pub target: PathBuf,
+    pub commit: String,
+}
+
+/// The one update job the app has, whichever window started it.
+#[derive(Default)]
+pub struct Updater(Mutex<Inner>);
+
+#[derive(Default)]
+struct Inner {
+    phase: Phase,
+    new_commits: Option<u32>,
+    pulled: bool,
+    log: VecDeque<String>,
+    /// Set while a job runs.
+    cancel: Option<Arc<Cancel>>,
+    /// The installed app this job's build replaces, and where it is staged.
+    target: Option<PathBuf>,
+    staged: Option<PathBuf>,
+    /// Restart to Update was chosen and its quit is under way. Only this
+    /// installs: an ordinary quit leaves the ready build for later.
+    install_on_exit: bool,
+    /// How the install that opened this launch went, until a window asks.
+    result: Option<InstallResult>,
+}
+
+impl Inner {
+    fn begin(&mut self, cancel: Arc<Cancel>, target: PathBuf, staged: PathBuf) {
+        *self = Inner {
+            phase: Phase::Running { step: Step::Check },
+            cancel: Some(cancel),
+            target: Some(target),
+            staged: Some(staged),
+            result: self.result.take(),
+            ..Inner::default()
+        };
+    }
+
+    fn apply(&mut self, event: JobEvent) {
+        match event {
+            JobEvent::Step(step) => self.phase = Phase::Running { step },
+            JobEvent::NewCommits(n) => self.new_commits = Some(n),
+            JobEvent::Pulled => self.pulled = true,
+            JobEvent::Log(line) => {
+                if self.log.len() == LOG_LINES {
+                    self.log.pop_front();
+                }
+                self.log.push_back(line);
+            }
+        }
+    }
+
+    fn finish(&mut self, phase: Phase) {
+        self.phase = phase;
+        self.cancel = None;
+    }
+
+    /// Restart to Update: answers whether there is a build to install.
+    fn request_install(&mut self) -> bool {
+        self.install_on_exit = matches!(self.phase, Phase::Ready { .. });
+        self.install_on_exit
+    }
+
+    fn quit_cancelled(&mut self) {
+        self.install_on_exit = false;
+    }
+
+    /// The panel was closed on a finished job: back to Install Update...
+    fn dismiss(&mut self) {
+        if matches!(
+            self.phase,
+            Phase::Failed { .. } | Phase::UpToDate | Phase::Cancelled
+        ) {
+            self.phase = Phase::Idle;
+        }
+    }
+
+    /// The app is exiting: stop a running job, and say what to install if
+    /// Restart to Update is why.
+    fn exit_plan(&mut self) -> Option<ExitPlan> {
+        if let Some(cancel) = self.cancel.take() {
+            // The process ends right after this: kill the build now.
+            cancel.abort();
+            return None;
+        }
+        let Phase::Ready { commit } = &self.phase else {
+            return None;
+        };
+        if !self.install_on_exit {
+            return None;
+        }
+        Some(ExitPlan {
+            staged: self.staged.clone()?,
+            target: self.target.clone()?,
+            commit: commit.clone(),
+        })
+    }
+
+    /// The install result, once: the one this launch was told about, else
+    /// one the installer left on disk.
+    fn take_result(&mut self, state_dir: Option<&Path>) -> Option<InstallResult> {
+        self.result
+            .take()
+            .or_else(|| state_dir.and_then(helper::take_result))
+    }
+
+    fn status(&self, support: &Result<(), String>) -> UpdateStatus {
+        UpdateStatus {
+            supported: support.is_ok(),
+            unsupported_reason: support.clone().err(),
+            phase: self.phase.clone(),
+            new_commits: self.new_commits,
+            pulled: self.pulled,
+        }
+    }
+}
+
+/// Whether this copy of SpeedyF can update itself, or why not.
+fn support() -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Err("Installing updates works only on macOS for now.".into());
+    }
+    if cfg!(debug_assertions) {
+        return Err("This is a development build. Pull and rebuild it the usual way.".into());
+    }
+    if BUILD_COMMIT.is_empty() {
+        return Err("This copy of SpeedyF wasn't built from a git checkout.".into());
+    }
+    Ok(())
+}
+
+/// Where the update keeps its staged build, the installer and its notes.
+fn state_dir(app: &tauri::AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok().map(|dir| dir.join("update"))
+}
+
+fn emit_status(app: &tauri::AppHandle, status: &UpdateStatus) {
+    let _ = app.emit("update:changed", status);
+}
+
+#[derive(Clone, Serialize)]
+struct LogLines {
+    lines: Vec<String>,
+}
+
+#[tauri::command]
+pub fn update_status(updater: tauri::State<'_, Updater>) -> UpdateSnapshot {
+    let inner = updater.0.lock();
+    UpdateSnapshot {
+        status: inner.status(&support()),
+        log: inner.log.iter().cloned().collect(),
+    }
+}
+
+/// Starts an update, unless one is running or built already (then the
+/// panel just shows it). A refusal before the first step is a failure the
+/// panel explains.
+#[tauri::command]
+pub fn update_start(app: tauri::AppHandle, updater: tauri::State<'_, Updater>) -> UpdateStatus {
+    let support = support();
+    let mut inner = updater.0.lock();
+    if matches!(inner.phase, Phase::Running { .. } | Phase::Ready { .. }) {
+        return inner.status(&support);
+    }
+    let checkout = PathBuf::from(SOURCE_DIR);
+    let prepared = support.clone().and_then(|()| {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let target = decide::install_target(&exe, &checkout).map_err(|r| r.message())?;
+        let dir = state_dir(&app).ok_or("SpeedyF couldn't find its data folder.")?;
+        Ok((target, dir))
+    });
+    let (target, dir) = match prepared {
+        Ok(found) => found,
+        Err(message) => {
+            *inner = Inner::default();
+            inner.finish(Phase::Failed {
+                step: None,
+                message,
+            });
+            let status = inner.status(&support);
+            emit_status(&app, &status);
+            return status;
+        }
+    };
+    let cancel = Cancel::new();
+    let staged = dir.join("staged").join("SpeedyF.app");
+    inner.begin(cancel.clone(), target.clone(), staged);
+    let status = inner.status(&support);
+    drop(inner);
+    emit_status(&app, &status);
+
+    std::thread::spawn(move || {
+        let cfg = JobConfig::standard(
+            checkout,
+            BUILD_COMMIT.to_string(),
+            target,
+            &dir,
+            toolpath::tool_path(),
+        );
+        let updater = app.state::<Updater>();
+        let phase = job::run_job(&cfg, &cancel, &mut |event| {
+            if let JobEvent::Log(line) = &event {
+                // A few hundred lines over minutes: each goes out as it comes.
+                let _ = app.emit(
+                    "update:log",
+                    LogLines {
+                        lines: vec![line.clone()],
+                    },
+                );
+                updater.0.lock().apply(event);
+                return;
+            }
+            let status = {
+                let mut inner = updater.0.lock();
+                inner.apply(event);
+                inner.status(&support)
+            };
+            emit_status(&app, &status);
+        });
+        let status = {
+            let mut inner = updater.0.lock();
+            inner.finish(phase);
+            inner.status(&support)
+        };
+        emit_status(&app, &status);
+    });
+    status
+}
+
+#[tauri::command]
+pub fn update_cancel(updater: tauri::State<'_, Updater>) {
+    if let Some(cancel) = &updater.0.lock().cancel {
+        cancel.cancel();
+    }
+}
+
+#[tauri::command]
+pub fn update_dismiss(app: tauri::AppHandle, updater: tauri::State<'_, Updater>) {
+    let status = {
+        let mut inner = updater.0.lock();
+        inner.dismiss();
+        inner.status(&support())
+    };
+    emit_status(&app, &status);
+}
+
+/// Restart to Update: quit the usual way, every unsaved-changes prompt
+/// included, and install on the way out.
+#[tauri::command]
+pub fn update_restart(
+    app: tauri::AppHandle,
+    updater: tauri::State<'_, Updater>,
+    windows: tauri::State<'_, crate::windows::Windows>,
+) -> Result<(), String> {
+    if !updater.0.lock().request_install() {
+        return Err("There is no update ready to install.".into());
+    }
+    crate::windows::request_quit(app, windows);
+    Ok(())
+}
+
+/// How the last install went, said once by the first window to ask.
+#[tauri::command]
+pub fn update_take_result(
+    app: tauri::AppHandle,
+    updater: tauri::State<'_, Updater>,
+) -> Option<InstallResult> {
+    let dir = state_dir(&app);
+    updater.0.lock().take_result(dir.as_deref())
+}
+
+/// The app is exiting: stop a running job; after Restart to Update, start
+/// the installer.
+pub fn on_exit(app: &tauri::AppHandle) {
+    let Some(updater) = app.try_state::<Updater>() else {
+        return;
+    };
+    let Some(plan) = updater.0.lock().exit_plan() else {
+        return;
+    };
+    let Some(dir) = state_dir(app) else {
+        return;
+    };
+    if let Err(e) = helper::spawn_installer(&dir, &plan.staged, &plan.target, &plan.commit) {
+        log::error!("could not start the update installer: {e}");
+    }
+}
+
+/// A window refused to close, or the system asked to quit: either way this
+/// quit is not Restart to Update's.
+pub fn quit_cancelled(app: &tauri::AppHandle) {
+    if let Some(updater) = app.try_state::<Updater>() {
+        updater.0.lock().quit_cancelled();
+    }
+}
+
+/// A window has painted its first frame. The installer waits for that from
+/// a build it has just opened; that build then waits for the installer's
+/// result and has a window say it.
+pub fn window_painted(app: &tauri::AppHandle) {
+    let Some(dir) = state_dir(app) else {
+        return;
+    };
+    if !helper::mark_started(&dir) {
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        // The installer's own wait, and then some.
+        let Some(result) = helper::wait_for_result(&dir, Duration::from_secs(90)) else {
+            return;
+        };
+        if let Some(updater) = app.try_state::<Updater>() {
+            updater.0.lock().result = Some(result);
+        }
+        let _ = app.emit("update:result", ());
+    });
+}
+
+/// How the installer's last run went, which the reopened app reports once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InstallOutcome {
+    Installed,
+    RolledBack,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallResult {
+    pub outcome: InstallOutcome,
+    pub commit: String,
+    pub message: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    fn ready() -> Inner {
+        let mut inner = Inner::default();
+        inner.begin(
+            Cancel::new(),
+            PathBuf::from("/Applications/SpeedyF.app"),
+            PathBuf::from("/state/staged/SpeedyF.app"),
+        );
+        inner.finish(Phase::Ready {
+            commit: "abc".into(),
+        });
+        inner
+    }
+
+    #[test]
+    fn restart_needs_a_ready_build() {
+        let mut idle = Inner::default();
+        assert!(!idle.request_install());
+        assert!(ready().request_install());
+    }
+
+    #[test]
+    fn restart_then_cancelled_quit_installs_nothing() {
+        let mut inner = ready();
+        assert!(inner.request_install());
+        inner.quit_cancelled();
+        assert_eq!(inner.exit_plan(), None);
+        // Still ready: Restart to Update can be chosen again.
+        assert_eq!(
+            inner.phase,
+            Phase::Ready {
+                commit: "abc".into()
+            }
+        );
+    }
+
+    #[test]
+    fn an_ordinary_quit_installs_nothing() {
+        assert_eq!(ready().exit_plan(), None);
+    }
+
+    #[test]
+    fn restart_then_exit_installs_the_ready_commit() {
+        let mut inner = ready();
+        inner.request_install();
+        assert_eq!(
+            inner.exit_plan(),
+            Some(ExitPlan {
+                staged: PathBuf::from("/state/staged/SpeedyF.app"),
+                target: PathBuf::from("/Applications/SpeedyF.app"),
+                commit: "abc".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn exit_while_running_cancels_and_installs_nothing() {
+        let mut inner = Inner::default();
+        let cancel = Cancel::new();
+        inner.begin(cancel.clone(), PathBuf::from("/a"), PathBuf::from("/b"));
+        inner.install_on_exit = true;
+        assert_eq!(inner.exit_plan(), None);
+        assert!(cancel.is_cancelled());
+    }
+
+    #[test]
+    fn dismiss_only_clears_finished_states() {
+        let mut inner = Inner::default();
+        inner.begin(Cancel::new(), PathBuf::from("/a"), PathBuf::from("/b"));
+        inner.dismiss();
+        assert!(matches!(inner.phase, Phase::Running { .. }));
+        for done in [
+            Phase::UpToDate,
+            Phase::Cancelled,
+            Phase::Failed {
+                step: None,
+                message: "no".into(),
+            },
+        ] {
+            inner.finish(done);
+            inner.dismiss();
+            assert_eq!(inner.phase, Phase::Idle);
+        }
+        let mut ready = ready();
+        ready.dismiss();
+        assert!(matches!(ready.phase, Phase::Ready { .. }));
+    }
+
+    #[test]
+    fn events_move_the_status_along() {
+        let mut inner = Inner::default();
+        inner.begin(Cancel::new(), PathBuf::from("/a"), PathBuf::from("/b"));
+        inner.apply(JobEvent::NewCommits(3));
+        inner.apply(JobEvent::Step(Step::Pull));
+        inner.apply(JobEvent::Pulled);
+        let status = inner.status(&Ok(()));
+        assert_eq!(status.phase, Phase::Running { step: Step::Pull });
+        assert_eq!(status.new_commits, Some(3));
+        assert!(status.pulled);
+        assert!(status.supported);
+    }
+
+    #[test]
+    fn a_result_is_kept_until_a_window_takes_it() {
+        let mut inner = Inner::default();
+        let result = InstallResult {
+            outcome: InstallOutcome::Installed,
+            commit: "abc".into(),
+            message: "SpeedyF was updated.".into(),
+        };
+        inner.result = Some(result.clone());
+        assert_eq!(inner.take_result(None), Some(result));
+        assert_eq!(inner.take_result(None), None);
+    }
+
+    #[test]
+    fn log_keeps_the_last_4000_lines() {
+        let mut inner = Inner::default();
+        for i in 0..4005 {
+            inner.apply(JobEvent::Log(i.to_string()));
+        }
+        assert_eq!(inner.log.len(), 4000);
+        assert_eq!(inner.log.front().map(String::as_str), Some("5"));
+    }
+
+    #[test]
+    fn unsupported_status_says_why() {
+        let status = Inner::default().status(&Err("macOS only".into()));
+        assert!(!status.supported);
+        assert_eq!(status.unsupported_reason.as_deref(), Some("macOS only"));
+    }
+
+    #[test]
+    fn recorded_source_is_this_checkout() {
+        assert!(Path::new(SOURCE_DIR).join("src-tauri/Cargo.toml").is_file());
+        assert!(
+            BUILD_COMMIT.is_empty()
+                || (BUILD_COMMIT.len() == 40
+                    && BUILD_COMMIT
+                        .chars()
+                        .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))),
+            "{BUILD_COMMIT:?}"
+        );
+    }
+}

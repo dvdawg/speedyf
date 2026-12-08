@@ -302,6 +302,8 @@ fn show_and_focus(window: &tauri::WebviewWindow) {
 /// is being built to receive a tab stays hidden until the tab has arrived.
 #[tauri::command]
 pub fn reveal_window(window: tauri::WebviewWindow, state: tauri::State<'_, Windows>) {
+    // A build Install Update has just opened proves it starts by painting.
+    crate::update::window_painted(window.app_handle());
     if state.0.lock().unwrap().should_reveal(window.label()) {
         show_and_focus(&window);
     }
@@ -337,6 +339,8 @@ pub fn system_quit(app: &tauri::AppHandle) -> bool {
     let Some(state) = app.try_state::<Windows>() else {
         return false;
     };
+    // A logout or a Dock Quit never installs an update.
+    crate::update::quit_cancelled(app);
     state.0.lock().unwrap().quit.system_request();
     // After the AppKit delegate call has returned, not inside it.
     let app = app.clone();
@@ -361,7 +365,9 @@ pub fn is_quitting(state: tauri::State<'_, Windows>) -> bool {
 
 /// A window refused to close (its user chose Cancel): the quit is off.
 #[tauri::command]
-pub fn cancel_quit(state: tauri::State<'_, Windows>) {
+pub fn cancel_quit(app: tauri::AppHandle, state: tauri::State<'_, Windows>) {
+    // Restart to Update installs only on the quit it started.
+    crate::update::quit_cancelled(&app);
     let owed = state.0.lock().unwrap().quit.cancel();
     #[cfg(target_os = "macos")]
     if owed {

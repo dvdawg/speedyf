@@ -63,6 +63,8 @@ import type { Paper } from '../types/engine';
 import { canGoBack, canGoForward, goBack, goForward } from '../features/viewer/navHistory';
 import { toggleShortcutSheet } from '../features/shortcuts/shortcutSheetStore';
 import { startPresenting } from '../features/present/presentStore';
+import { installUpdate, updateState } from '../features/update/updateStore';
+import { menuTitle } from '../features/update/updateText';
 
 /** Listed rather than only typed so a test can check every group is used —
  * an empty heading is a palette section nobody can reach. */
@@ -679,6 +681,21 @@ const ALL_COMMANDS: readonly Command[] = [
     keywords: ['preferences', 'options', 'configure'],
     enabled: () => true,
     run: () => void desktop.openSettings(),
+  },
+  {
+    id: 'app.installUpdate',
+    // Install Update..., Update in Progress... or Restart to Update...: the
+    // menu bar reads this inside an effect, so it follows the job.
+    get title() {
+      return menuTitle(updateState.status);
+    },
+    group: 'Settings',
+    keywords: ['update', 'upgrade', 'pull', 'rebuild', 'git'],
+    enabled: () => updateState.status?.supported ?? false,
+    get disabledReason() {
+      return updateState.status?.unsupportedReason ?? "This copy of SpeedyF can't install updates.";
+    },
+    run: () => installUpdate(),
   },
   {
     id: 'settings.themeLight',

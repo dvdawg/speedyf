@@ -24,6 +24,7 @@ import { applyPageAppearance, followSettingsFromOtherWindows, settings } from '.
 import { installShortcuts } from './shortcuts';
 import { followSleepyIcon } from './sleepyIcon';
 import { installAppMenu } from './appMenu';
+import { initUpdates } from '../features/update/updateStore';
 import { installWebviewGuards } from './webviewGuards';
 import { installContextMenuGuard } from '../lib/nativeMenu';
 import { IS_MAC } from '../lib/platform';
@@ -134,6 +135,14 @@ export default function App() {
       revealWhenPainted();
       stopTracking = trackBounds(label);
     })();
+
+    // Install Update: follow the app-wide job, and say how the last install
+    // went if this launch is the one it reopened.
+    let stopUpdates: (() => void) | undefined;
+    void initUpdates().then((stop) => {
+      if (disposed) stop();
+      else stopUpdates = stop;
+    });
 
     let stopMenu: (() => void) | undefined;
     void installAppMenu('document', () => ({ tab: activeTab() }))
@@ -275,6 +284,7 @@ export default function App() {
       stopTracking?.();
       stopSidebar();
       stopMenu?.();
+      stopUpdates?.();
       unlistenProgress?.();
       unlistenOpen?.();
       unlistenDrop?.();
