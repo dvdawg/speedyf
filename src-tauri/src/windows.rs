@@ -823,8 +823,9 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         crate::desktop::place_traffic_lights(window);
     }
     match event {
-        // Only document windows: a file opened from the Dock while Settings
-        // has focus belongs in the document window behind it.
+        // Only document windows: a file opened from the Dock while the
+        // presentation window has focus belongs in the document window
+        // behind it.
         tauri::WindowEvent::Focused(true) if is_document_window(window.label()) => {
             state.0.lock().unwrap().focused = Some(window.label().into())
         }

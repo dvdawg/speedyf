@@ -53,3 +53,18 @@ describe('layout rules', () => {
     expect(rule('.graph-stepper')['height']).toBe('var(--control-md)');
   });
 });
+
+describe('the macOS title bar', () => {
+  it('centres the traffic lights on the tabs, not below them', () => {
+    // The tabs (30px) stand on the strip's bottom edge, so their middle is
+    // the strip's height less 15. AppKit's buttons are 14x16 with the 12pt
+    // circle in the middle, 6pt off the bottom of the container Tauri grows
+    // to their height plus y: the circles' middle lands at y + 2.
+    const conf = JSON.parse(
+      readFileSync(join(process.cwd(), 'src-tauri', 'tauri.conf.json'), 'utf8')
+    ) as { app: { windows: { trafficLightPosition: { x: number; y: number } }[] } };
+    const { y } = conf.app.windows[0]!.trafficLightPosition;
+    const bar = Number.parseFloat(rule(':root')['--bar-tabs']!);
+    expect(y + 2).toBe(bar - 15);
+  });
+});
