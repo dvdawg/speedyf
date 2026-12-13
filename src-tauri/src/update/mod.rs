@@ -78,6 +78,12 @@ pub struct UpdateStatus {
     /// Commits GitHub had that the checkout didn't, once checked.
     pub new_commits: Option<u32>,
     pub pulled: bool,
+    /// When the step under way began, in ms since the Unix epoch, so every
+    /// window can count it up live.
+    pub step_started_at: Option<u64>,
+    /// How long the last finished build took on this machine, in seconds:
+    /// the estimate for the next one. None until one has finished.
+    pub last_build_secs: Option<u64>,
 }
 
 /// The status and the output so far, for a window that opens the panel late.
@@ -131,6 +137,13 @@ struct Inner {
     phase: Phase,
     new_commits: Option<u32>,
     pulled: bool,
+    step_started_at: Option<u64>,
+    /// When the build step began, to time it.
+    build_began: Option<Instant>,
+    /// See `UpdateStatus::last_build_secs`; kept across jobs.
+    last_build_secs: Option<u64>,
+    /// A build just finished: its seconds, for the caller to write down.
+    timed_build: Option<u64>,
     log: VecDeque<String>,
     /// Set while a job runs.
     cancel: Option<Arc<Cancel>>,
@@ -152,13 +165,27 @@ impl Inner {
             target: Some(target),
             staged: Some(staged),
             result: self.result.take(),
+            last_build_secs: self.last_build_secs,
+            step_started_at: Some(now_ms()),
             ..Inner::default()
         };
     }
 
     fn apply(&mut self, event: JobEvent) {
         match event {
-            JobEvent::Step(step) => self.phase = Phase::Running { step },
+            JobEvent::Step(step) => {
+                if let Some(began) = self.build_began.take() {
+                    // Build is always followed by Stage: it finished.
+                    let secs = began.elapsed().as_secs();
+                    self.last_build_secs = Some(secs);
+                    self.timed_build = Some(secs);
+                }
+                if step == Step::Build {
+                    self.build_began = Some(Instant::now());
+                }
+                self.phase = Phase::Running { step };
+                self.step_started_at = Some(now_ms());
+            }
             JobEvent::NewCommits(n) => self.new_commits = Some(n),
             JobEvent::Pulled => self.pulled = true,
             JobEvent::Log(line) => {
@@ -173,6 +200,8 @@ impl Inner {
     fn finish(&mut self, phase: Phase) {
         self.phase = phase;
         self.cancel = None;
+        self.build_began = None;
+        self.step_started_at = None;
     }
 
     /// Restart to Update: answers whether there is a build to install.
@@ -263,7 +292,32 @@ impl Inner {
             phase: self.phase.clone(),
             new_commits: self.new_commits,
             pulled: self.pulled,
+            step_started_at: self.step_started_at,
+            last_build_secs: self.last_build_secs,
         }
+    }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// Where the last build's duration is kept between launches.
+fn build_secs_file(dir: &Path) -> PathBuf {
+    dir.join("last-build-seconds")
+}
+
+fn read_build_secs(dir: Option<&Path>) -> Option<u64> {
+    let text = std::fs::read_to_string(build_secs_file(dir?)).ok()?;
+    text.trim().parse().ok()
+}
+
+/// Reads the last build's time from disk the first time anyone asks.
+fn load_build_secs(app: &tauri::AppHandle, inner: &mut Inner) {
+    if inner.last_build_secs.is_none() {
+        inner.last_build_secs = read_build_secs(state_dir(app).as_deref());
     }
 }
 
@@ -296,8 +350,9 @@ struct LogLines {
 }
 
 #[tauri::command]
-pub fn update_status(updater: tauri::State<'_, Updater>) -> UpdateSnapshot {
-    let inner = updater.0.lock();
+pub fn update_status(app: tauri::AppHandle, updater: tauri::State<'_, Updater>) -> UpdateSnapshot {
+    let mut inner = updater.0.lock();
+    load_build_secs(&app, &mut inner);
     UpdateSnapshot {
         status: inner.status(&support()),
         log: inner.log.iter().cloned().collect(),
@@ -311,6 +366,7 @@ pub fn update_status(updater: tauri::State<'_, Updater>) -> UpdateSnapshot {
 pub fn update_start(app: tauri::AppHandle, updater: tauri::State<'_, Updater>) -> UpdateStatus {
     let support = support();
     let mut inner = updater.0.lock();
+    load_build_secs(&app, &mut inner);
     if matches!(inner.phase, Phase::Running { .. } | Phase::Ready { .. }) {
         return inner.status(&support);
     }
@@ -362,11 +418,14 @@ pub fn update_start(app: tauri::AppHandle, updater: tauri::State<'_, Updater>) -
                 updater.0.lock().apply(event);
                 return;
             }
-            let status = {
+            let (status, timed) = {
                 let mut inner = updater.0.lock();
                 inner.apply(event);
-                inner.status(&support)
+                (inner.status(&support), inner.timed_build.take())
             };
+            if let Some(secs) = timed {
+                let _ = std::fs::write(build_secs_file(&dir), secs.to_string());
+            }
             emit_status(&app, &status);
         });
         let status = {
@@ -590,6 +649,34 @@ mod tests {
         *auto.last.lock() = Some(now);
         assert!(!auto.due(now + Duration::from_secs(60)));
         assert!(auto.due(now + AUTO_EVERY));
+    }
+
+    #[test]
+    fn a_build_is_timed_from_its_start_to_the_next_step() {
+        let mut inner = Inner {
+            last_build_secs: Some(500),
+            ..Inner::default()
+        };
+        inner.begin(Cancel::new(), PathBuf::from("/a"), PathBuf::from("/b"));
+        assert_eq!(inner.last_build_secs, Some(500));
+        assert!(inner.step_started_at.is_some());
+        inner.apply(JobEvent::Step(Step::Packages));
+        assert_eq!(inner.timed_build, None);
+        inner.apply(JobEvent::Step(Step::Build));
+        inner.build_began = Some(Instant::now() - Duration::from_secs(42));
+        inner.apply(JobEvent::Step(Step::Stage));
+        assert_eq!(inner.timed_build, Some(42));
+        assert_eq!(inner.status(&Ok(())).last_build_secs, Some(42));
+    }
+
+    #[test]
+    fn a_failed_build_is_not_timed() {
+        let mut inner = Inner::default();
+        inner.apply(JobEvent::Step(Step::Build));
+        inner.finish(Phase::Cancelled);
+        assert_eq!(inner.timed_build, None);
+        assert_eq!(inner.last_build_secs, None);
+        assert_eq!(inner.status(&Ok(())).step_started_at, None);
     }
 
     #[test]

@@ -43,7 +43,9 @@ pub struct JobConfig {
 
 impl JobConfig {
     /// The real thing: pnpm and Tauri, building only the .app (the DMG that
-    /// `"targets": "all"` would add is no use here).
+    /// `"targets": "all"` would add is no use here). Packages and the build
+    /// run under `nice -n 19`, so the app and everything else stay quick
+    /// while they work; cargo's and rustc's children inherit it.
     pub fn standard(
         checkout: PathBuf,
         built_commit: String,
@@ -52,14 +54,15 @@ impl JobConfig {
         path: String,
     ) -> JobConfig {
         let argv = |words: &[&str]| words.iter().map(|w| w.to_string()).collect::<Vec<_>>();
+        let niced = |words: &[&str]| [argv(&["nice", "-n", "19"]), argv(words)].concat();
         JobConfig {
             built_bundle: checkout.join("src-tauri/target/release/bundle/macos/SpeedyF.app"),
             staged_bundle: state_dir.join("staged").join("SpeedyF.app"),
             packages: vec![
-                argv(&["pnpm", "install", "--frozen-lockfile"]),
-                argv(&["pnpm", "fetch-pdfium"]),
+                niced(&["pnpm", "install", "--frozen-lockfile"]),
+                niced(&["pnpm", "fetch-pdfium"]),
             ],
-            build: vec![argv(&["pnpm", "tauri", "build", "--bundles", "app"])],
+            build: vec![niced(&["pnpm", "tauri", "build", "--bundles", "app"])],
             checkout,
             built_commit,
             app_bundle,
