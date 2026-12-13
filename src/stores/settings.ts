@@ -58,6 +58,10 @@ interface Settings {
   /** Whether the windows and documents open at quit come back at the next
    * launch. On by default, as in other desktop apps. */
   restoreWindows: boolean;
+  /** Whether SpeedyF looks on GitHub for new commits every few hours and
+   * says when there are some. Off by default: it goes online. It only
+   * checks; Install Update still pulls and builds. */
+  autoCheckUpdates: boolean;
 }
 
 const KEY = 'speedyf-settings';
@@ -110,6 +114,7 @@ function load(): Settings {
         timestampOnline: parsed.timestampOnline === true,
         timestampUrl: typeof parsed.timestampUrl === 'string' ? parsed.timestampUrl : '',
         restoreWindows: parsed.restoreWindows !== false,
+        autoCheckUpdates: parsed.autoCheckUpdates === true,
       };
     }
   } catch {
@@ -133,6 +138,7 @@ function load(): Settings {
     timestampOnline: false,
     timestampUrl: '',
     restoreWindows: true,
+    autoCheckUpdates: false,
   };
 }
 
@@ -165,6 +171,7 @@ export function updateSettings(patch: Partial<Settings>) {
         timestampOnline: settings.timestampOnline,
         timestampUrl: settings.timestampUrl,
         restoreWindows: settings.restoreWindows,
+        autoCheckUpdates: settings.autoCheckUpdates,
       })
     );
   } catch {

@@ -39,6 +39,8 @@ export function settingText(status: UpdateStatus | null): string {
       return 'The new build is ready. It installs when SpeedyF restarts.';
     case 'upToDate':
       return 'SpeedyF is up to date.';
+    case 'available':
+      return `${capital(commits(status.phase.newCommits))} on GitHub. Install Update pulls and builds them.`;
     case 'failed':
       return 'The last update failed. Details says why; Install Update tries again.';
     default:
@@ -49,6 +51,8 @@ export function settingText(status: UpdateStatus | null): string {
 /** The status bar's line, while there is something to deal with. */
 export function statusBarLabel(status: UpdateStatus | null): string | null {
   switch (status?.phase.kind) {
+    case 'available':
+      return 'Update available';
     case 'running':
       return 'Updating SpeedyF...';
     case 'ready':
@@ -63,6 +67,13 @@ export function statusBarLabel(status: UpdateStatus | null): string | null {
 function commits(n: number): string {
   if (n === 0) return 'no new commits';
   return n === 1 ? '1 new commit' : `${n} new commits`;
+}
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** Said once, in the status bar, when the automatic check finds something. */
+export function availableNotice(newCommits: number): string {
+  return `A SpeedyF update is available: ${commits(newCommits)} on GitHub.`;
 }
 
 function label(step: UpdateStep, state: StepState, newCommits: number | null): string {

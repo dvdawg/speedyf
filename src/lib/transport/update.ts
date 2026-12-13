@@ -9,6 +9,8 @@ export type UpdateStep = 'check' | 'pull' | 'packages' | 'build' | 'stage';
 
 export type UpdatePhase =
   | { kind: 'idle' }
+  /** The automatic check found commits on GitHub; nothing is pulled yet. */
+  | { kind: 'available'; newCommits: number }
   | { kind: 'running'; step: UpdateStep }
   | { kind: 'upToDate' }
   | { kind: 'ready'; commit: string }
@@ -47,6 +49,8 @@ export const updateApi = {
   restart: (): Promise<void> => invoke('update_restart'),
   /** How the last install went, once. */
   takeResult: (): Promise<InstallResult | null> => invoke('update_take_result'),
+  /** Turns the automatic check (a quiet fetch every few hours) on or off. */
+  setAuto: (enabled: boolean): Promise<void> => invoke('update_set_auto', { enabled }),
   onChanged: (cb: (status: UpdateStatus) => void): Promise<UnlistenFn> =>
     listen<UpdateStatus>('update:changed', (e) => cb(e.payload)),
   onLog: (cb: (lines: string[]) => void): Promise<UnlistenFn> =>

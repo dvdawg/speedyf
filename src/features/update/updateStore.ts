@@ -5,8 +5,9 @@ import { createStore } from 'solid-js/store';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import { updateApi, type UpdateStatus } from '../../lib/transport/update';
 import { showError } from '../../stores/modalStore';
+import { settings } from '../../stores/settings';
 import { flashStatus } from '../../stores/statusMessage';
-import { resultNotice } from './updateText';
+import { availableNotice, resultNotice } from './updateText';
 
 /** As many lines as the job keeps. */
 const LOG_LINES = 4000;
@@ -39,6 +40,26 @@ async function reportResult(): Promise<void> {
   else showError(notice.text);
 }
 
+/** A new status. When the automatic check has just found an update, the
+ * status bar says so for a while; the "Update available" entry stays. */
+function receive(status: UpdateStatus): void {
+  const before = updateState.status?.phase;
+  setUpdateState('status', status);
+  const { phase } = status;
+  if (
+    phase.kind === 'available' &&
+    (before?.kind !== 'available' || before.newCommits !== phase.newCommits)
+  ) {
+    flashStatus(availableNotice(phase.newCommits), { ms: 8_000 });
+  }
+}
+
+/** The Settings page's "Check for updates automatically": the check runs in
+ * Rust, for every window at once. Off unless the user turned it on. */
+export function setAutoCheck(enabled: boolean): void {
+  void updateApi.setAuto(enabled).catch(() => undefined);
+}
+
 /** Follows the job from now on, and says how the install that reopened the
  * app went: now, if the installer has already written it, or when it does
  * (it writes it only after this build's first window has painted).
@@ -47,12 +68,13 @@ export async function initUpdates(): Promise<() => void> {
   let stops: UnlistenFn[] = [];
   try {
     stops = await Promise.all([
-      updateApi.onChanged((status) => setUpdateState('status', status)),
+      updateApi.onChanged(receive),
       updateApi.onLog((lines) => setUpdateState('log', (log) => keep([...log, ...lines]))),
       updateApi.onResult(() => void reportResult().catch(() => undefined)),
     ]);
     const snapshot = await updateApi.snapshot();
     setUpdateState({ status: snapshot.status, log: snapshot.log });
+    setAutoCheck(settings.autoCheckUpdates);
     await reportResult();
   } catch {
     // No Rust to ask (the unit tests): nothing to follow.

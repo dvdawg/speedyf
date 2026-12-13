@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { UpdatePhase, UpdateStatus } from '../../lib/transport/update';
-import { menuTitle, resultNotice, settingText, statusBarLabel, stepRows } from './updateText';
+import {
+  availableNotice,
+  menuTitle,
+  resultNotice,
+  settingText,
+  statusBarLabel,
+  stepRows,
+} from './updateText';
 
 function status(phase: UpdatePhase, extra: Partial<UpdateStatus> = {}): UpdateStatus {
   return {
@@ -150,5 +157,28 @@ describe('the word after a restart', () => {
       kind: 'error',
       text: 'no',
     });
+  });
+});
+
+describe('an update the automatic check found', () => {
+  const found = (n: number) => status({ kind: 'available', newCommits: n });
+
+  it('keeps the menu item on Install Update', () => {
+    expect(menuTitle(found(3))).toBe('Install Update...');
+  });
+
+  it('shows in the status bar and on the Settings row', () => {
+    expect(statusBarLabel(found(3))).toBe('Update available');
+    expect(settingText(found(1))).toBe(
+      '1 new commit on GitHub. Install Update pulls and builds them.'
+    );
+  });
+
+  it('is said once as a notice', () => {
+    expect(availableNotice(4)).toBe('A SpeedyF update is available: 4 new commits on GitHub.');
+  });
+
+  it('draws no steps before anything runs', () => {
+    expect(stepRows(found(2))).toEqual([]);
   });
 });

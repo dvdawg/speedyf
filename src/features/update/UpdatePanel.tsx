@@ -5,12 +5,19 @@ import { createEffect, createSignal, For, Match, Show, Switch } from 'solid-js';
 import Sheet from '../../components/Sheet';
 import { IconCheck, IconClose } from '../../components/icons';
 import { flashStatus } from '../../stores/statusMessage';
-import { cancelUpdate, closeUpdatePanel, restartToUpdate, updateState } from './updateStore';
-import { stepRows, type StepRow } from './updateText';
+import {
+  cancelUpdate,
+  closeUpdatePanel,
+  installUpdate,
+  restartToUpdate,
+  updateState,
+} from './updateStore';
+import { settingText, stepRows, type StepRow } from './updateText';
 import './update.css';
 
 const HEADINGS = {
   idle: 'Updating SpeedyF',
+  available: 'Update available',
   running: 'Updating SpeedyF',
   ready: 'Update ready',
   failed: 'Update failed',
@@ -94,6 +101,11 @@ export default function UpdatePanel() {
         <Match when={kind() === 'idle'}>
           <p class="update-hint">Starting...</p>
         </Match>
+        <Match when={kind() === 'available'}>
+          <p class="update-hint">
+            {settingText(updateState.status)} It takes about 13 minutes, and you can keep working.
+          </p>
+        </Match>
         <Match when={kind() === 'running'}>
           <p class="update-hint">
             You can keep working. Hide this and the status bar says when the update is ready.
@@ -108,7 +120,7 @@ export default function UpdatePanel() {
         <Match when={failure()}>
           {(f) => (
             <>
-              <p class="update-warn" role="alert">
+              <p class="update-error" role="alert">
                 {f().text}
               </p>
               <Show when={f().tail && !showLog()}>
@@ -142,6 +154,14 @@ export default function UpdatePanel() {
             </button>
             <button type="button" class="primary-btn" onClick={() => closeUpdatePanel()}>
               Hide
+            </button>
+          </Match>
+          <Match when={kind() === 'available'}>
+            <button type="button" class="secondary-btn" onClick={() => closeUpdatePanel()}>
+              Later
+            </button>
+            <button type="button" class="primary-btn" onClick={() => installUpdate()}>
+              Install Update
             </button>
           </Match>
           <Match when={kind() === 'ready'}>
