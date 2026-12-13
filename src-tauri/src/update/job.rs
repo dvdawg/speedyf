@@ -293,6 +293,23 @@ fn io_failed(step: Step, e: std::io::Error) -> Stop {
     Stop::Failed(step, format!("{} failed: {e}.", title(step)))
 }
 
+/// The automatic check: fetch, then count the commits on GitHub that the
+/// checkout doesn't have. Touches nothing but the remote-tracking refs, and
+/// refuses nothing: whether the update can run is Install Update's to say.
+pub fn check_only(checkout: &Path, path: &str) -> Result<u32, String> {
+    let git = |args: &[&str]| {
+        capture("git", &argv(args), checkout, path).map_err(|e| match e {
+            RunError::NotFound(tool) => not_found(&tool),
+            other => format!("git couldn't answer ({other:?})."),
+        })
+    };
+    git(&["fetch", "--quiet"])?;
+    let counts = git(&["rev-list", "--left-right", "--count", "HEAD...@{u}"])?;
+    parse_counts(&counts)
+        .map(|(_, behind)| behind)
+        .ok_or_else(|| format!("git said {counts:?}."))
+}
+
 /// `git rev-list --left-right --count` prints "<ahead>\t<behind>".
 fn parse_counts(text: &str) -> Option<(u32, u32)> {
     let mut parts = text.split_whitespace();
@@ -553,6 +570,34 @@ mod tests {
             "{phase:?}"
         );
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    #[test]
+    fn check_counts_new_commits_and_changes_nothing() {
+        let repo = repo();
+        let before = head(&repo);
+        assert_eq!(
+            check_only(&repo.work, &std::env::var("PATH").unwrap()),
+            Ok(0)
+        );
+        push_elsewhere(&repo, "b.txt");
+        push_elsewhere(&repo, "c.txt");
+        assert_eq!(
+            check_only(&repo.work, &std::env::var("PATH").unwrap()),
+            Ok(2)
+        );
+        assert_eq!(head(&repo), before);
+    }
+
+    #[test]
+    fn check_fails_quietly_without_the_remote() {
+        let repo = repo();
+        let missing = repo.root.join("gone.git");
+        git(
+            &repo.work,
+            &["remote", "set-url", "origin", missing.to_str().unwrap()],
+        );
+        assert!(check_only(&repo.work, &std::env::var("PATH").unwrap()).is_err());
     }
 
     #[test]

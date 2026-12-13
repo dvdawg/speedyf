@@ -23,8 +23,9 @@ use run::Cancel;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{Emitter, Manager};
 
 /// How many lines of output the job keeps for a panel opened mid-build.
@@ -47,6 +48,10 @@ pub enum Step {
 pub enum Phase {
     #[default]
     Idle,
+    /// The automatic check found commits on GitHub; nothing is pulled yet.
+    Available {
+        new_commits: u32,
+    },
     Running {
         step: Step,
     },
@@ -91,9 +96,35 @@ pub struct ExitPlan {
     pub commit: String,
 }
 
-/// The one update job the app has, whichever window started it.
+/// How long after launch, or after the setting is turned on, the first
+/// automatic check waits, and how often the ticker looks again.
+const AUTO_TICK: Duration = Duration::from_secs(60);
+/// How often the automatic check goes to GitHub while the setting is on.
+const AUTO_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// The one update job the app has, whichever window started it, and the
+/// automatic check, which is off until the Settings page turns it on.
 #[derive(Default)]
-pub struct Updater(Mutex<Inner>);
+pub struct Updater(Mutex<Inner>, AutoCheck);
+
+#[derive(Default)]
+struct AutoCheck {
+    enabled: AtomicBool,
+    /// The ticker thread is running (it is started once, on first enable).
+    ticking: AtomicBool,
+    last: Mutex<Option<Instant>>,
+}
+
+impl AutoCheck {
+    /// Whether a check is due now: on, and never checked or long enough ago.
+    fn due(&self, now: Instant) -> bool {
+        self.enabled.load(Ordering::Relaxed)
+            && self
+                .last
+                .lock()
+                .is_none_or(|at| now.duration_since(at) >= AUTO_EVERY)
+    }
+}
 
 #[derive(Default)]
 struct Inner {
@@ -152,6 +183,38 @@ impl Inner {
 
     fn quit_cancelled(&mut self) {
         self.install_on_exit = false;
+    }
+
+    /// Whether the automatic check may change the phase: nothing is running,
+    /// built, or failed and waiting to be read.
+    fn checkable(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::Idle | Phase::UpToDate | Phase::Cancelled | Phase::Available { .. }
+        )
+    }
+
+    /// What a check found. Answers whether the phase changed.
+    fn checked(&mut self, behind: u32) -> bool {
+        if !self.checkable() {
+            return false;
+        }
+        let next = if behind > 0 {
+            Phase::Available {
+                new_commits: behind,
+            }
+        } else if matches!(self.phase, Phase::Available { .. }) {
+            // Pulled some other way since the last check.
+            Phase::Idle
+        } else {
+            return false;
+        };
+        if self.phase == next {
+            return false;
+        }
+        self.phase = next;
+        self.new_commits = Some(behind);
+        true
     }
 
     /// The panel was closed on a finished job: back to Install Update...
@@ -333,6 +396,50 @@ pub fn update_dismiss(app: tauri::AppHandle, updater: tauri::State<'_, Updater>)
     emit_status(&app, &status);
 }
 
+/// The Settings page's "Check for updates automatically". Every window
+/// sends it at launch and on change; the ticker starts on the first "on".
+#[tauri::command]
+pub fn update_set_auto(app: tauri::AppHandle, updater: tauri::State<'_, Updater>, enabled: bool) {
+    let auto = &updater.1;
+    auto.enabled.store(enabled, Ordering::Relaxed);
+    if !enabled || auto.ticking.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    std::thread::spawn(move || loop {
+        std::thread::sleep(AUTO_TICK);
+        let updater = app.state::<Updater>();
+        if !updater.1.due(Instant::now()) {
+            continue;
+        }
+        *updater.1.last.lock() = Some(Instant::now());
+        auto_check(&app, &updater);
+    });
+}
+
+/// One quiet check: no log, no panel, and a failure (offline, say) says
+/// nothing; the next one tries again.
+fn auto_check(app: &tauri::AppHandle, updater: &Updater) {
+    let support = support();
+    if support.is_err() || !updater.0.lock().checkable() {
+        return;
+    }
+    let behind = match job::check_only(Path::new(SOURCE_DIR), &toolpath::tool_path()) {
+        Ok(behind) => behind,
+        Err(e) => {
+            log::info!("automatic update check: {e}");
+            return;
+        }
+    };
+    let status = {
+        let mut inner = updater.0.lock();
+        if !inner.checked(behind) {
+            return;
+        }
+        inner.status(&support)
+    };
+    emit_status(app, &status);
+}
+
 /// Restart to Update: quit the usual way, every unsaved-changes prompt
 /// included, and install on the way out.
 #[tauri::command]
@@ -439,6 +546,50 @@ mod tests {
             commit: "abc".into(),
         });
         inner
+    }
+
+    #[test]
+    fn a_check_marks_new_commits_available_and_clears_after_a_pull() {
+        let mut inner = Inner::default();
+        assert!(!inner.checked(0));
+        assert!(inner.checked(3));
+        assert_eq!(inner.phase, Phase::Available { new_commits: 3 });
+        assert!(!inner.checked(3));
+        assert!(inner.checked(4));
+        assert!(inner.checked(0));
+        assert_eq!(inner.phase, Phase::Idle);
+    }
+
+    #[test]
+    fn a_check_leaves_a_running_ready_or_failed_job_alone() {
+        let mut inner = ready();
+        assert!(!inner.checked(2));
+        assert!(matches!(inner.phase, Phase::Ready { .. }));
+        inner.finish(Phase::Failed {
+            step: None,
+            message: "no".into(),
+        });
+        assert!(!inner.checked(2));
+    }
+
+    #[test]
+    fn dismiss_keeps_an_available_update() {
+        let mut inner = Inner::default();
+        inner.checked(1);
+        inner.dismiss();
+        assert_eq!(inner.phase, Phase::Available { new_commits: 1 });
+    }
+
+    #[test]
+    fn the_automatic_check_is_due_only_when_on_and_stale() {
+        let auto = AutoCheck::default();
+        let now = Instant::now();
+        assert!(!auto.due(now));
+        auto.enabled.store(true, Ordering::Relaxed);
+        assert!(auto.due(now));
+        *auto.last.lock() = Some(now);
+        assert!(!auto.due(now + Duration::from_secs(60)));
+        assert!(auto.due(now + AUTO_EVERY));
     }
 
     #[test]

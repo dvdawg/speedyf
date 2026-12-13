@@ -437,6 +437,7 @@ pub fn run() {
             update::update_dismiss,
             update::update_restart,
             update::update_take_result,
+            update::update_set_auto,
             commands::file_metadata,
             commands::open_document,
             commands::close_document,
