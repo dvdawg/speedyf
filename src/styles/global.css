@@ -35,9 +35,9 @@
   --col-gutter: 16px;
   /* The tab strip's row. On macOS it is also the title bar, and the traffic
      lights are centred on its 30px tabs, which stand on its bottom edge. The
-     circles' middle lands at trafficLightPosition.y + 2 (see
+     circles' middle lands at trafficLightPosition.y - 2 (measured; see
      place_traffic_lights in desktop.rs), so keep that y in tauri.conf.json at
-     this - 15 - 2; layout.test.ts checks it. */
+     this - 15 + 2; layout.test.ts checks it. */
   --bar-tabs: 34px;
   /* Where a sheet hangs from; see .sheet-backdrop. */
   --sheet-top: 0px;

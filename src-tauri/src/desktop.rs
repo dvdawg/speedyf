@@ -201,9 +201,9 @@ mod macos {
     /// The move Tauri makes for `trafficLightPosition`: the title bar's
     /// container grows to the buttons' height plus `y`, so the buttons, which
     /// keep their offset from its bottom, come down with it; each button then
-    /// starts `x` in, at the system's spacing. A button is 14x16 with its
-    /// 12pt circle in the middle, 6pt off the container's bottom, so the
-    /// circles' middle lands `y + 2` below the window's top edge.
+    /// starts `x` in, at the system's spacing. Measured on macOS 27: a
+    /// button is 14x14 and its middle lands `y - 2` below the window's top
+    /// edge (with y 17 the circles sat at 15, 4pt above the tabs' middle).
     pub fn place_traffic_lights(app: &tauri::AppHandle, ns_window: &AnyObject) {
         let Some(position) = app
             .config()
