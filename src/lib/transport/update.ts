@@ -25,6 +25,10 @@ export interface UpdateStatus {
   /** Commits GitHub had that the checkout didn't, once checked. */
   newCommits: number | null;
   pulled: boolean;
+  /** When the step under way began, in ms since the epoch. */
+  stepStartedAt: number | null;
+  /** How long the last finished build took on this machine, in seconds. */
+  lastBuildSecs: number | null;
 }
 
 export interface UpdateSnapshot {

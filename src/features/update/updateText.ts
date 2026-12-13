@@ -11,6 +11,42 @@ export interface StepRow {
   step: UpdateStep;
   label: string;
   state: StepState;
+  /** The step under way: how long it has run, and for the build, what is
+   * left by the last build's time. Counted from `now`. */
+  timing?: string;
+}
+
+/** 0:07, 3:12, 1:02:03. */
+export function clock(secs: number): string {
+  const s = Math.max(0, Math.floor(secs));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+
+/** "about 12 minutes", "under a minute". */
+function minutes(secs: number): string {
+  const m = Math.round(secs / 60);
+  if (m < 1) return 'under a minute';
+  return m === 1 ? 'about 1 minute' : `about ${m} minutes`;
+}
+
+/** What the last build took, for before one starts; null until one has
+ * finished on this machine. */
+export function buildEstimate(status: UpdateStatus | null): string | null {
+  const secs = status?.lastBuildSecs;
+  return secs ? `The last build took ${minutes(secs)}.` : null;
+}
+
+function timing(step: UpdateStep, status: UpdateStatus, now: number): string | undefined {
+  if (status.stepStartedAt === null) return undefined;
+  const elapsed = (now - status.stepStartedAt) / 1000;
+  const spent = clock(elapsed);
+  const last = status.lastBuildSecs;
+  if (step !== 'build' || !last) return spent;
+  const left = last - elapsed;
+  return left >= 30 ? `${spent}, ${minutes(left)} left` : `${spent}, almost done`;
 }
 
 export function menuTitle(status: UpdateStatus | null): string {
@@ -88,8 +124,7 @@ function label(step: UpdateStep, state: StepState, newCommits: number | null): s
     case 'packages':
       return done ? 'Installed packages' : 'Installing packages';
     case 'build':
-      if (done) return 'Built';
-      return state === 'current' ? 'Building (usually about 13 minutes)' : 'Building';
+      return done ? 'Built' : 'Building';
     case 'stage':
       return done ? 'Ready to install' : 'Getting the update ready';
   }
@@ -97,7 +132,7 @@ function label(step: UpdateStep, state: StepState, newCommits: number | null): s
 
 /** The steps reached so far, the last one running or failed (or all done
  * once the build is ready). Pull appears only when there was one. */
-export function stepRows(status: UpdateStatus): StepRow[] {
+export function stepRows(status: UpdateStatus, now = Date.now()): StepRow[] {
   const { phase } = status;
   let last: UpdateStep;
   let lastState: StepState;
@@ -118,7 +153,12 @@ export function stepRows(status: UpdateStatus): StepRow[] {
   );
   return reached.map((step) => {
     const state = step === last ? lastState : 'done';
-    return { step, label: label(step, state, status.newCommits), state };
+    const row: StepRow = { step, label: label(step, state, status.newCommits), state };
+    if (state === 'current') {
+      const t = timing(step, status, now);
+      if (t) row.timing = t;
+    }
+    return row;
   });
 }
 

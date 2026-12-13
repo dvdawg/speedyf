@@ -39,6 +39,15 @@
   justify-content: center;
 }
 
+/* The running step's clock, after its name: quiet, and fixed-width digits
+   so the line does not shimmer as it counts. */
+.update-timing {
+  margin-left: auto;
+  color: var(--ink-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
 /* The step under way: a selected node in the graph, filled in the accent. */
 .update-dot {
   width: 8px;

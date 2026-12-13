@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { UpdatePhase, UpdateStatus } from '../../lib/transport/update';
 import {
   availableNotice,
+  buildEstimate,
+  clock,
   menuTitle,
   resultNotice,
   settingText,
@@ -16,6 +18,8 @@ function status(phase: UpdatePhase, extra: Partial<UpdateStatus> = {}): UpdateSt
     phase,
     newCommits: null,
     pulled: false,
+    stepStartedAt: null,
+    lastBuildSecs: null,
     ...extra,
   };
 }
@@ -88,7 +92,7 @@ describe('the panel steps', () => {
       'Checked GitHub - 3 new commits',
       'Pulled',
       'Installed packages',
-      'Building (usually about 13 minutes)',
+      'Building',
     ]);
     expect(rows.map((r) => r.state)).toEqual(['done', 'done', 'done', 'current']);
   });
@@ -180,5 +184,41 @@ describe('an update the automatic check found', () => {
 
   it('draws no steps before anything runs', () => {
     expect(stepRows(found(2))).toEqual([]);
+  });
+});
+
+describe('timing, counted live', () => {
+  const t0 = 1_000_000;
+  const building = (last: number | null) =>
+    status({ kind: 'running', step: 'build' }, { stepStartedAt: t0, lastBuildSecs: last });
+  const current = (rows: ReturnType<typeof stepRows>) => rows[rows.length - 1]!;
+
+  it('writes a clock', () => {
+    expect(clock(7)).toBe('0:07');
+    expect(clock(192)).toBe('3:12');
+    expect(clock(3723)).toBe('1:02:03');
+  });
+
+  it('counts the step under way up from when it began', () => {
+    const rows = stepRows(
+      status({ kind: 'running', step: 'packages' }, { stepStartedAt: t0 }),
+      t0 + 65_000
+    );
+    expect(current(rows).timing).toBe('1:05');
+    expect(rows[0]!.timing).toBeUndefined();
+  });
+
+  it("estimates what is left of a build by this machine's last one", () => {
+    expect(current(stepRows(building(600), t0 + 120_000)).timing).toBe(
+      '2:00, about 8 minutes left'
+    );
+    expect(current(stepRows(building(600), t0 + 590_000)).timing).toBe('9:50, almost done');
+    expect(current(stepRows(building(600), t0 + 900_000)).timing).toBe('15:00, almost done');
+    expect(current(stepRows(building(null), t0 + 120_000)).timing).toBe('2:00');
+  });
+
+  it('says what the last build took, once there was one', () => {
+    expect(buildEstimate(building(null))).toBeNull();
+    expect(buildEstimate(building(754))).toBe('The last build took about 13 minutes.');
   });
 });

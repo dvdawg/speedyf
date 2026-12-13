@@ -1,7 +1,7 @@
 /** Install Update's panel: the steps of the app-wide job as they happen, its
  * output on request, and what to do once it ends. Hiding it never stops
  * the job; the status bar keeps saying where it stands. */
-import { createEffect, createSignal, For, Match, Show, Switch } from 'solid-js';
+import { createEffect, createSignal, For, Match, onCleanup, Show, Switch } from 'solid-js';
 import Sheet from '../../components/Sheet';
 import { IconCheck, IconClose } from '../../components/icons';
 import { flashStatus } from '../../stores/statusMessage';
@@ -12,7 +12,7 @@ import {
   restartToUpdate,
   updateState,
 } from './updateStore';
-import { settingText, stepRows, type StepRow } from './updateText';
+import { buildEstimate, settingText, stepRows, type StepRow } from './updateText';
 import './update.css';
 
 const HEADINGS = {
@@ -43,7 +43,15 @@ function Marker(props: { row: StepRow }) {
 export default function UpdatePanel() {
   const [showLog, setShowLog] = createSignal(false);
   const kind = () => updateState.status?.phase.kind ?? 'idle';
-  const rows = () => (updateState.status ? stepRows(updateState.status) : []);
+  // The clock the running step counts up by, ticking only while one runs.
+  const [now, setNow] = createSignal(Date.now());
+  createEffect(() => {
+    if (kind() !== 'running') return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    onCleanup(() => clearInterval(timer));
+  });
+  const rows = () => (updateState.status ? stepRows(updateState.status, now()) : []);
   /** A failure's message: its sentence, then the failed step's last lines. */
   const failure = () => {
     const phase = updateState.status?.phase;
@@ -91,6 +99,9 @@ export default function UpdatePanel() {
               <li data-state={row.state}>
                 <Marker row={row} />
                 <span>{row.label}</span>
+                <Show when={row.timing}>
+                  <span class="update-timing">{row.timing}</span>
+                </Show>
               </li>
             )}
           </For>
@@ -103,7 +114,8 @@ export default function UpdatePanel() {
         </Match>
         <Match when={kind() === 'available'}>
           <p class="update-hint">
-            {settingText(updateState.status)} It takes about 13 minutes, and you can keep working.
+            {settingText(updateState.status)} {buildEstimate(updateState.status) ?? ''} You can keep
+            working while it builds.
           </p>
         </Match>
         <Match when={kind() === 'running'}>

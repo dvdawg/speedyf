@@ -38,6 +38,8 @@ function status(over: Partial<UpdateStatus>): UpdateStatus {
     phase: { kind: 'idle' },
     newCommits: null,
     pulled: false,
+    stepStartedAt: null,
+    lastBuildSecs: null,
     ...over,
   };
 }
