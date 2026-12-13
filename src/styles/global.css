@@ -6787,7 +6787,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-error .secondary-btn {
-  height: 24px;
+  height: var(--control-md);
   padding: 0 8px;
   font-size: var(--fs-sm);
 }
@@ -7003,7 +7003,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   align-items: center;
   justify-content: center;
   min-width: 26px;
-  height: 24px;
+  height: var(--control-md);
   padding: 0;
   border: 0;
   background: transparent;
@@ -7021,15 +7021,16 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 0 8px;
 }
 
-.graph-control:hover:not(:disabled) {
-  background: var(--surface-sunken);
+.graph-control:hover:not(:disabled, .is-on) {
+  background: var(--row-hover);
   color: var(--ink);
 }
 
-/* The View button while its menu is open. */
+/* The View button while its menu is open: pressed, as a toolbar's
+   .icon-btn.is-active is, so colour means pressed here too. */
 .graph-control.is-on {
-  background: var(--surface-sunken);
-  color: var(--ink);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 
 .graph-control:disabled {
@@ -7055,8 +7056,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   position: absolute;
   top: 8px;
   left: 8px;
-  height: 24px;
-  padding: 0 9px;
+  height: var(--control-md);
+  padding: 0 var(--space-8);
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
   background: var(--surface-raised);
@@ -7214,7 +7215,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-card-missing {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 /* Motion answers the user: a fade where something changed, nothing more,
@@ -7377,11 +7378,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   stroke-width: 1.75;
 }
 
-.graph-control.is-on {
-  background: var(--surface-sunken);
-  color: var(--ink);
-}
-
 /* "- cited by >= 2 +", after a ghost kind's Off | On in the View popover.
    Same outer height and track as .projects-launch-toggle (the segmented
    rule in design-system.css), so the row reads as one control. */
@@ -7454,14 +7450,14 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-depth button {
-  height: 20px;
+  height: var(--control-sm);
   padding: 0 8px;
   font-size: var(--fs-xs);
 }
 
 .graph-focus-leave {
-  width: 22px;
-  height: 22px;
+  width: var(--control-md);
+  height: var(--control-md);
   margin-left: auto;
   padding: 0;
   border: 0;
@@ -7475,7 +7471,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-focus-leave:hover {
-  background: var(--surface-sunken);
+  background: var(--row-hover);
   color: var(--ink);
 }
 
@@ -7581,7 +7577,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   gap: 8px 12px;
   padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-m);
+  /* As the hover card, the sheets and the palette: every floating panel. */
+  border-radius: var(--radius-l);
   background: var(--surface-raised);
   box-shadow: var(--shadow-popover);
   color: var(--ink-muted);
