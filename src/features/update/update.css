@@ -1,26 +1,29 @@
-/* Install Update's panel (UpdatePanel.tsx). */
+/* Install Update's panel (UpdatePanel.tsx) and its Settings row. Every value
+   is a token, and each piece borrows a look the app already has: the step
+   markers are the project graph's nodes, the error is the inset the graph
+   and the extension cards use, the log is the extension log's surface. */
 .modal.update-panel {
   width: min(520px, calc(100vw - 40px));
 }
 
 .update-steps {
-  margin: 4px 0 12px;
+  margin: var(--space-4) 0 var(--space-12);
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 6px;
+  gap: var(--space-6);
 }
 
 .update-steps li {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   color: var(--ink-muted);
 }
 
 .update-steps li[data-state='current'] {
   color: var(--ink);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .update-steps li[data-state='failed'] {
@@ -36,30 +39,37 @@
   justify-content: center;
 }
 
+/* The step under way: a selected node in the graph, filled in the accent. */
 .update-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
   background: var(--accent);
 }
 
 .update-hint {
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-12);
   color: var(--ink-muted);
 }
 
-.update-warn {
-  margin: 0 0 10px;
+/* As .graph-error and .ext-error: a soft danger inset. */
+.modal p.update-error {
+  margin: 0 0 var(--space-12);
+  padding: var(--space-6) 10px;
+  border-radius: var(--radius-m);
+  background: var(--danger-soft);
   color: var(--danger-ink);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
 }
 
 .update-log {
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-12);
   max-height: 220px;
   overflow: auto;
-  padding: 8px 10px;
+  padding: var(--space-8) 10px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
   background: var(--surface);
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
@@ -78,5 +88,5 @@
 .update-setting-actions {
   display: flex;
   flex: none;
-  gap: 8px;
+  gap: var(--space-8);
 }
