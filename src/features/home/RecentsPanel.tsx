@@ -1,7 +1,7 @@
 /** Recently-opened files. Clicking a row opens it in a new tab (or focuses the
  * tab already showing it); an entry that no longer opens is dropped. */
 import { For, Show } from 'solid-js';
-import { openInNewTabOrFocus } from '../document/tabsController';
+import { openPathOutcome } from '../document/tabsController';
 import { recentStore } from '../../stores/recentStore';
 import { askConfirm } from '../../stores/modalStore';
 import { formatDate, formatSize } from './format';
@@ -10,8 +10,9 @@ import { fileMenuEntries } from './fileMenu';
 
 export default function RecentsPanel() {
   const openRecent = async (path: string) => {
-    const ok = await openInNewTabOrFocus(path);
-    if (!ok) recentStore.remove(path);
+    // Only a file that failed to load is stale: a cancelled password prompt or
+    // a full tab bar says nothing about the entry.
+    if ((await openPathOutcome(path)) === 'failed') recentStore.remove(path);
   };
 
   const clearRecent = async () => {

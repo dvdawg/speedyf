@@ -28,7 +28,7 @@ import { recentStore } from '../stores/recentStore';
 import { paletteOpen } from '../features/palette/paletteStore';
 import { quickOpenOpen } from '../features/palette/quickOpenStore';
 import { windowTransferPending } from '../features/windows/windowController';
-import { openInNewTabOrFocus } from '../features/document/tabsController';
+import { openPathOutcome } from '../features/document/tabsController';
 import { type CommandCtx } from './commands';
 import { commandToRun, itemState, menuBar, type ItemState, type MenuNode } from './menuBar';
 import { recentMenuEntries } from './recentMenu';
@@ -242,5 +242,5 @@ export async function installAppMenu(ctx: () => CommandCtx): Promise<() => void>
 async function openRecent(path: string): Promise<void> {
   if (blocked()) return;
   // An entry that no longer opens is dropped, as on the Recents panel.
-  if (!(await openInNewTabOrFocus(path))) recentStore.remove(path);
+  if ((await openPathOutcome(path)) === 'failed') recentStore.remove(path);
 }
