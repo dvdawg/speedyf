@@ -353,7 +353,7 @@ export default function CommandPalette() {
           <div class="palette-list" id="palette-list" role="listbox" ref={list} tabindex="-1">
             <Show
               when={rows().length > 0}
-              fallback={<div class="palette-empty">No matching commands</div>}
+              fallback={<div class="palette-empty">No matching commands.</div>}
             >
               <For each={indexed()}>
                 {(section) => (

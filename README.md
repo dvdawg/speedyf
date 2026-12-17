@@ -173,20 +173,25 @@ Home and Projects have no toolbar; it appears with a document. Open a PDF
 there with Cmd+O (Ctrl+O), Home's **Open PDF...** button or the palette. Theme, page inversion and low memory live in Home's
 **Settings** panel and in the command palette's Settings group.
 
-| Action                     | macOS                   | Windows/Linux             |
-| -------------------------- | ----------------------- | ------------------------- |
-| Open                       | `Cmd+O`                 | `Ctrl+O`                  |
-| New window                 | `Cmd+N`                 | `Ctrl+N`                  |
-| Reopen closed tab          | `Cmd+Shift+T`           | `Ctrl+Shift+T`            |
-| Save / Save As             | `Cmd+S` / `Cmd+Shift+S` | `Ctrl+S` / `Ctrl+Shift+S` |
-| Search                     | `Cmd+F`                 | `Ctrl+F`                  |
-| Undo / redo                | `Cmd+Z` / `Cmd+Shift+Z` | `Ctrl+Z` / `Ctrl+Y`       |
-| Library undo / redo        | `Cmd+Z` / `Cmd+Shift+Z` | `Ctrl+Z` / `Ctrl+Shift+Z` |
-| Zoom in/out                | `Cmd++` / `Cmd+-`       | `Ctrl++` / `Ctrl+-`       |
-| Fit page / 100%            | `Cmd+0` / `Cmd+1`       | `Ctrl+0` / `Ctrl+1`       |
-| Previous/next page         | Page Up / Page Down     | Page Up / Page Down       |
-| Close panel/tool/selection | Escape                  | Escape                    |
-| Keyboard shortcuts         | `Cmd+/`                 | `Ctrl+/`                  |
+| Action                     | macOS                   | Windows/Linux                                   |
+| -------------------------- | ----------------------- | ----------------------------------------------- |
+| Open                       | `Cmd+O`                 | `Ctrl+O`                                        |
+| New window                 | `Cmd+N`                 | `Ctrl+N`                                        |
+| Reopen closed tab          | `Cmd+Shift+T`           | `Ctrl+Shift+T`                                  |
+| Save / Save As             | `Cmd+S` / `Cmd+Shift+S` | `Ctrl+S` / `Ctrl+Shift+S`                       |
+| Search                     | `Cmd+F`                 | `Ctrl+F`                                        |
+| Undo / redo                | `Cmd+Z` / `Cmd+Shift+Z` | `Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y`           |
+| Library undo / redo        | `Cmd+Z` / `Cmd+Shift+Z` | `Ctrl+Z` / `Ctrl+Shift+Z`                       |
+| Zoom in/out                | `Cmd++` / `Cmd+-`       | `Ctrl++` / `Ctrl+-`                             |
+| Fit page                   | `Cmd+0`                 | `Ctrl+0`                                        |
+| Fit width                  | `Cmd+Shift+9`           | `Ctrl+Shift+9`                                  |
+| Actual size (100%)         | `Cmd+Shift+0`           | `Ctrl+Shift+0`                                  |
+| Go to tab 1-9              | `Cmd+1` ... `Cmd+9`     | `Ctrl+1` ... `Ctrl+9`                           |
+| Back / forward             | `Cmd+[` / `Cmd+]`       | `Ctrl+[` / `Ctrl+]` or `Alt+Left` / `Alt+Right` |
+| Previous/next page         | Page Up / Page Down     | Page Up / Page Down                             |
+| Close panel/tool/selection | Escape                  | Escape                                          |
+| Command palette            | `Cmd+Shift+P`           | `Ctrl+Shift+P`                                  |
+| Keyboard shortcuts         | `Cmd+/`                 | `Ctrl+/`                                        |
 
 **Keyboard Shortcuts** (`Cmd+/`, `Ctrl+/` elsewhere, or the palette) lists
 every key SpeedyF answers, grouped by area, including the ones your
@@ -215,11 +220,12 @@ left to right, selecting each; Escape clears, and a second Escape returns
 to the graph. The query is shared with the list view.
 
 Search starts returning results from the pages already indexed instead of
-waiting for the whole document. Scanned PDFs without an embedded text layer
-are viewable but not searchable because OCR is not implemented.
+waiting for the whole document. On macOS, scanned PDFs in the library folders
+are recognized on device in the background and become searchable; other
+scanned PDFs are viewable but not searchable.
 
 Hover a linked citation, section, figure, or table for a destination crop.
-Choose **Add folder...** in Home's **Library** panel to index a local folder of
+Choose **Add folder...** in Home's **Search** panel to index a local folder of
 PDFs; recognized DOI/arXiv links can then show the matching paper's first page.
 The library is local-only, and a folder is removed from the same list.
 
@@ -342,14 +348,25 @@ SpeedyF is a focused editor, not a full PDF authoring or forensic tool:
 - Existing embedded text cannot be rewritten; text boxes add new text objects.
 - Citation previews require real PDF link annotations or explicit DOI/arXiv
   text. External-paper previews resolve only against the configured local
-  library; SpeedyF performs no metadata lookup or download.
-- There is no OCR, signature creation/validation, encryption-preserving save,
-  or secure redaction. Drawing an opaque shape does **not** remove underlying
-  text or image data.
-- Saving a signed PDF creates a new document and should be assumed to invalidate
-  signatures. Password protection is not preserved in the output.
-- Existing annotations remain in imported pages and render, but are not loaded
-  into the editable overlay.
+  library; nothing is downloaded for them. Online metadata lookup is a
+  separate, opt-in setting and is off by default.
+- OCR runs only on macOS (Apple Vision, on device), in the background for
+  scanned PDFs in the library folders, and only feeds search: such a page
+  becomes findable, but its recognized text cannot be selected or copied.
+  A PDF outside the library, or any PDF on Windows or Linux, gets no OCR.
+- Signature validation checks integrity, the signer's certificate and any
+  embedded timestamp entirely offline: there is no OCSP or CRL revocation
+  check, and chain trust is evaluated only on macOS.
+- Redaction is only secure through **Redact** (Apply Redactions), which
+  removes the covered content and rewrites the file. Drawing an opaque shape
+  does **not** remove underlying text or image data.
+- A signed PDF is saved by appending to it, so earlier signatures keep
+  verifying. Edits that would rewrite it (page changes, for example) are
+  saved only as a copy, in which the signatures show as broken; changing its
+  protection or applying redactions asks first, then breaks them.
+- Existing annotations are loaded for editing only when they are of a kind
+  SpeedyF writes itself (highlights, ink, rectangles, sticky notes, text boxes,
+  images); other kinds render but are left untouched.
 - Viewing, rendering, selection, and search use 32-bit source indexes. Save is
   limited to 65,535 output pages; the toolbar and status bar disclose and
   enforce that limit as soon as a larger document opens.
@@ -363,8 +380,9 @@ SpeedyF is a focused editor, not a full PDF authoring or forensic tool:
   on the path objects instead, which is where the reader takes them from.
 - Annotations SpeedyF cannot represent (links, form widgets, popups, XFA) are
   never adopted or rewritten, so a save leaves them exactly as they were.
-- AcroForm text edits update the field value and appearance together; checkboxes
-  and radio buttons can be filled on the page. Advanced forms/XFA are unsupported.
+- AcroForm fields are filled on the page, value and appearance together, and
+  can be added or changed with **Forms > Prepare Form**. XFA forms are
+  unsupported.
 - Because save rebuilds a PDF from imported pages, preservation of bookmarks,
   attachments, document JavaScript, metadata, advanced forms, and unusual
   document-level structures is not guaranteed.

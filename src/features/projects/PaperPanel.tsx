@@ -29,7 +29,8 @@ import { AuthorsInline } from './PersonScope';
 import { forgetPapers, rememberPaper } from './activePaper';
 import { chooseInbox } from './fileDrop';
 import { keepInPlace } from './fileInPlace';
-import { settings, updateSettings } from '../../stores/settings';
+import { settings } from '../../stores/settings';
+import { showScreen } from '../../stores/screenStore';
 import { goHome, openInNewTabOrFocus } from '../document/tabsController';
 import type { Author, CitationLinks, Paper, Paperness, PaperRow } from '../../types/engine';
 import { yearText } from './paperFields';
@@ -363,7 +364,7 @@ export default function PaperPanel() {
   };
 
   const showInProjects = () => {
-    updateSettings({ launchScreen: 'projects' });
+    showScreen('projects');
     goHome();
   };
 

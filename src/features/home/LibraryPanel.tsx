@@ -63,12 +63,12 @@ export default function LibraryPanel() {
   const status = createMemo(() => {
     const { indexed, scanning, textIndexed, textTotal } = library();
     if (!hasFolders()) return '';
-    if (scanning) return `Scanning... ${indexed} papers found so far.`;
+    if (scanning) return `Scanning... ${indexed} items found so far.`;
     const pending = Math.max(0, textTotal - textIndexed);
     if (pending > 0) {
       return `Indexing ${textIndexed} of ${textTotal}; searching what is ready so far.`;
     }
-    return `${indexed} ${indexed === 1 ? 'paper' : 'papers'} in the library.`;
+    return `${indexed} ${indexed === 1 ? 'item' : 'items'} in the library.`;
   });
 
   /** Open the paper and land on the page that matched, with the term already
@@ -92,7 +92,7 @@ export default function LibraryPanel() {
   return (
     <>
       <div class="home-panel-head">
-        <h2>Library</h2>
+        <h2>Search</h2>
       </div>
       <div class="home-panel-body library-panel">
         <div class="library-search">
@@ -104,7 +104,7 @@ export default function LibraryPanel() {
                 !hasFolders()
                   ? 'Add a folder to search it'
                   : libraryStore.state.scope === null
-                    ? 'Search every paper...'
+                    ? 'Search every item...'
                     : 'Search this project...'
               }
               disabled={!hasFolders()}
@@ -167,7 +167,7 @@ export default function LibraryPanel() {
               when={libraryStore.state.results.length > 0}
               fallback={
                 <p class="library-hint">
-                  {libraryStore.state.searching ? 'Searching...' : 'No papers contain that.'}
+                  {libraryStore.state.searching ? 'Searching...' : 'No items contain that.'}
                 </p>
               }
             >

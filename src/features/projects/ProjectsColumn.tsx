@@ -25,7 +25,12 @@ import { dropHover, reorderSlotAt, setDropHover } from './dnd';
 import { beginPointerDrag } from './pointerDrag';
 import { healthCount, projectsStore, sameScope } from './projectsStore';
 import type { Scope } from './projectsStore';
-import { newProjectRequested, takeNewProjectRequest } from './screenIntents';
+import {
+  newProjectRequested,
+  projectEditRequested,
+  takeNewProjectRequest,
+  takeProjectEditRequest,
+} from './screenIntents';
 import { projectViews } from '../extensions/extensionStore';
 
 /** A text field that commits on Enter or blur and cancels on Escape. Used for
@@ -178,6 +183,21 @@ export default function ProjectsColumn(props: { onMoveFocus: (dir: -1 | 1) => vo
     if (!newProjectRequested()) return;
     takeNewProjectRequest();
     setCreating(true);
+  });
+
+  // Rename Project... and Delete Project... from the palette or menu bar.
+  createEffect(() => {
+    const request = projectEditRequested();
+    if (!request) return;
+    takeProjectEditRequest();
+    setMenuFor(null);
+    if (request.kind === 'rename') {
+      setConfirming(null);
+      setRenaming(request.projectId);
+    } else {
+      setRenaming(null);
+      setConfirming(request.projectId);
+    }
   });
 
   /** New and Health are there only while they hold something. */

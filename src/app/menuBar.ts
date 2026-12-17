@@ -98,6 +98,7 @@ const DOCUMENT_MENUS: readonly MenuNode[] = [
     cmd('forms.exportData'),
     cmd('markup.export'),
     cmd('markup.copyText'),
+    cmd('file.copyAnnotationsMarkdown'),
     cmd('notepad.exportMarkdown'),
     cmd('notepad.copyLatex'),
     sep,
@@ -126,6 +127,7 @@ const DOCUMENT_MENUS: readonly MenuNode[] = [
     cmd('view.actualSize'),
     cmd('view.fitPage'),
     cmd('view.fitWidth'),
+    cmd('view.rotateView'),
     sep,
     cmd('view.toggleSidebar'),
     submenu('Sidebar', [
@@ -134,9 +136,12 @@ const DOCUMENT_MENUS: readonly MenuNode[] = [
       cmd('panel.formal'),
       cmd('panel.figures'),
       cmd('panel.notes'),
-      cmd('signatures.showPanel'),
       cmd('library.showPaperPanel'),
+      sep,
+      cmd('signatures.showPanel'),
+      cmd('panel.formFields'),
     ]),
+    cmd('view.toggleReaderPane'),
     sep,
     submenu('Theme', [
       cmd('settings.themeLight'),
@@ -187,6 +192,9 @@ const DOCUMENT_MENUS: readonly MenuNode[] = [
     cmd('page.addBlank'),
     cmd('page.delete'),
     sep,
+    cmd('page.toggleEditMode'),
+    cmd('page.addImage'),
+    sep,
     submenu('Forms', [
       cmd('forms.prepare'),
       cmd('forms.autodetect'),
@@ -233,6 +241,8 @@ const DOCUMENT_MENUS: readonly MenuNode[] = [
     cmd('library.lookup'),
     sep,
     cmd('library.newProject'),
+    cmd('library.renameProject'),
+    cmd('library.deleteProject'),
     cmd('library.importProjectBundle'),
     cmd('library.exportProjectBib'),
     cmd('library.exportProjectBundle'),
@@ -347,12 +357,23 @@ export function commandChain(
     .filter((c): c is Command => c !== undefined);
 }
 
+/** A palette title as it reads inside a submenu. The palette needs the area
+ * ("Redact: Apply Redactions..."); inside the Redact menu that prefix only
+ * repeats the menu's own name. */
+export function menuText(title: string, submenuText?: string): string {
+  if (!submenuText) return title;
+  const prefix = `${submenuText}: `;
+  return title.startsWith(prefix) ? title.slice(prefix.length) : title;
+}
+
 /** A command item's state, read from the registry. `typing` is whether a
- * text field has focus, where Undo and Redo always have something to do. */
+ * text field has focus, where Undo and Redo always have something to do.
+ * `submenuText` is the name of the submenu the item sits in. */
 export function itemState(
   node: Extract<MenuNode, { kind: 'command' }>,
   ctx: CommandCtx,
-  typing = false
+  typing = false,
+  submenuText?: string
 ): ItemState | null {
   const command = commandById(node.id);
   if (!command) return null;
@@ -360,7 +381,7 @@ export function itemState(
     (typing && node.textEditing !== undefined) ||
     commandChain(node, ctx).some((c) => c.enabled(ctx));
   const state: ItemState = {
-    text: command.title,
+    text: menuText(command.title, submenuText),
     enabled,
     accelerator: command.shortcut ? toAccelerator(command.shortcut) : null,
   };

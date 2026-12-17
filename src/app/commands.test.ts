@@ -50,9 +50,10 @@ vi.mock('../features/home/HomeScreen', () => ({
   showHomePanel: (id: string) => showHomePanel(id),
 }));
 
-const { COMMANDS, COMMAND_GROUPS, commandById, formatShortcut, runCommand } =
+const { COMMANDS, COMMAND_GROUPS, commandById, describeDisabled, formatShortcut, runCommand } =
   await import('./commands');
 const { settings, updateSettings } = await import('../stores/settings');
+const { screen, showScreen } = await import('../stores/screenStore');
 const { ui, setUi } = await import('../stores/uiStore');
 const { addTab, createTab, removeTab, tabsStore } = await import('../stores/tabsStore');
 
@@ -168,12 +169,24 @@ describe('command registry', () => {
 
   it('opens Settings as a page on Home, from Projects too', () => {
     updateSettings({ launchScreen: 'projects' });
+    showScreen('projects');
     goHome.mockClear();
     showHomePanel.mockClear();
     expect(runCommand('app.settings', empty)).toBe(true);
     expect(showHomePanel).toHaveBeenCalledWith('settings');
-    expect(settings.launchScreen).toBe('home');
+    expect(screen()).toBe('home');
+    expect(settings.launchScreen).toBe('projects');
     expect(goHome).toHaveBeenCalledOnce();
+  });
+
+  it('disables inverted page colors, with a reason, under the light theme', () => {
+    const invert = commandById('settings.toggleInvertPages')!;
+    updateSettings({ theme: 'light', sleepyf: 'off' });
+    expect(invert.enabled(empty)).toBe(false);
+    expect(describeDisabled(invert, empty)).toBe('only applies in the dark theme');
+    updateSettings({ theme: 'dark' });
+    expect(invert.enabled(empty)).toBe(true);
+    updateSettings({ theme: 'system' });
   });
 
   it('refuses to run a disabled command', () => {
@@ -253,6 +266,35 @@ describe('page commands', () => {
     const { tab, apply } = fakeTab({ pages: 2 });
     expect(runCommand('page.delete', { tab })).toBe(true);
     expect(apply).toHaveBeenCalledWith({ type: 'delete', pageId: 'p0' });
+  });
+
+  it('toggles edit mode, and adds an image only while it is on', () => {
+    const { tab } = fakeTab({});
+    expect(commandById('page.addImage')!.enabled({ tab })).toBe(false);
+    expect(describeDisabled(commandById('page.addImage')!, { tab })).toBe(
+      'turn on Edit Mode first'
+    );
+    runCommand('page.toggleEditMode', { tab });
+    expect(tab.viewport.setState).toHaveBeenCalledWith('editMode', true);
+  });
+
+  it('rotates the view, not the pages', () => {
+    const { tab, apply } = fakeTab({});
+    const rotateView = vi.fn();
+    const refreshFit = vi.fn();
+    Object.assign(tab.viewport, { rotateView });
+    Object.assign(tab.zoom, { refreshFit });
+    expect(runCommand('view.rotateView', { tab })).toBe(true);
+    expect(rotateView).toHaveBeenCalledOnce();
+    expect(refreshFit).toHaveBeenCalledOnce();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('opens the form fields panel and shuts the signatures one', () => {
+    const { tab } = fakeTab({});
+    runCommand('panel.formFields', { tab });
+    expect(tab.viewport.setState).toHaveBeenCalledWith('formPanelOpen', true);
+    expect(tab.viewport.setState).toHaveBeenCalledWith('signaturesPanelOpen', false);
   });
 });
 
@@ -414,7 +456,7 @@ describe('library commands', () => {
 
   it('shows the Paper panel for any open tab', () => {
     // The panel is labelled Library in the sidebar; the palette says the same.
-    expect(commandById('library.showPaperPanel')!.title).toBe('Show Library Panel');
+    expect(commandById('library.showPaperPanel')!.title).toBe('Library');
     expect(commandById('library.showPaperPanel')!.enabled(empty)).toBe(false);
     expect(runCommand('library.showPaperPanel', { tab: fakeTab({ loaded: false }).tab })).toBe(
       true
@@ -459,16 +501,26 @@ describe('library commands', () => {
     await vi.waitFor(() => expect(libraryLookup).toHaveBeenCalledWith('paper-1', 'id'));
   });
 
-  it('goes to the Projects screen and remembers it as the launch screen', () => {
+  it('goes to the Projects screen without changing the launch screen', () => {
+    showScreen('home');
     runCommand('library.goToProjects', empty);
-    expect(settings.launchScreen).toBe('projects');
+    expect(screen()).toBe('projects');
+    expect(settings.launchScreen).toBe('home');
     expect(goHome).toHaveBeenCalledTimes(1);
   });
 
-  it('switches the launch screen both ways', () => {
+  it('goes to the Home screen from Projects', () => {
+    showScreen('projects');
+    runCommand('file.goHome', empty);
+    expect(screen()).toBe('home');
+  });
+
+  it('switches between Home and Projects both ways', () => {
+    showScreen('home');
     runCommand('library.switchLaunchScreen', empty);
-    expect(settings.launchScreen).toBe('projects');
+    expect(screen()).toBe('projects');
     runCommand('library.switchLaunchScreen', empty);
+    expect(screen()).toBe('home');
     expect(settings.launchScreen).toBe('home');
     expect(goHome).toHaveBeenCalledTimes(2);
   });

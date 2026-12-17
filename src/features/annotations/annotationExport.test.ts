@@ -45,7 +45,7 @@ describe('annotationsToMarkdown', () => {
     const out = annotationsToMarkdown('', [
       entry({ annot: annot({ kind: 'note', text: 'check this' }), page: 7 }),
     ]);
-    expect(out).toContain('**Note** (p7)');
+    expect(out).toContain('**Sticky note** (p7)');
     expect(out).toContain('check this');
   });
 

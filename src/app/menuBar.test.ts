@@ -6,6 +6,7 @@ import {
   itemState,
   menuBar,
   menuCommandIds,
+  menuText,
   toAccelerator,
   type MenuNode,
 } from './menuBar';
@@ -106,6 +107,28 @@ describe('toAccelerator', () => {
 
 describe('item state', () => {
   const bar = menuBar();
+
+  it('drops a title prefix that repeats the submenu it sits in', () => {
+    expect(menuText('Redact: Apply Redactions...', 'Redact')).toBe('Apply Redactions...');
+    expect(menuText('Fill & Sign: Place Dot', 'Fill & Sign')).toBe('Place Dot');
+    expect(menuText('Forms: Export Data...', 'File')).toBe('Forms: Export Data...');
+    expect(menuText('Save')).toBe('Save');
+    const dot = itemState(findNode(bar, 'sign.fillDot')!, noTab, false, 'Fill & Sign')!;
+    expect(dot.text).toBe('Place Dot');
+  });
+
+  it('prefixes every Forms and Fill & Sign command with its submenu name', () => {
+    const subs = bar.flatMap((n) => (n.kind === 'submenu' ? n.items : []));
+    for (const name of ['Forms', 'Fill & Sign', 'Redact']) {
+      const node = subs.find((n) => n.kind === 'submenu' && n.text === name);
+      const ids = node?.kind === 'submenu' ? menuCommandIds(node.items) : [];
+      expect(ids.length, name).toBeGreaterThan(0);
+      for (const id of ids) {
+        if (id === 'protect.removeHidden') continue;
+        expect(commandById(id)!.title.startsWith(`${name}: `), id).toBe(true);
+      }
+    }
+  });
 
   it('reads title, enabled state and key from the registry', () => {
     const save = itemState(findNode(bar, 'file.save')!, noTab)!;

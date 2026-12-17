@@ -31,7 +31,8 @@ const { default: ProjectsColumn } = await import('./ProjectsColumn');
 const { projectsStore } = await import('./projectsStore');
 const { engine } = await import('../../lib/transport/engine');
 const { libraryStore } = await import('../citations/libraryStore');
-const { settings, updateSettings } = await import('../../stores/settings');
+const { updateSettings } = await import('../../stores/settings');
+const { screen: shownScreen, showScreen } = await import('../../stores/screenStore');
 const { openInNewTabOrFocus } = await import('../document/tabsController');
 const { showHomePanel } = await import('../home/HomeScreen');
 
@@ -350,7 +351,7 @@ describe('dragging rows onto a project', () => {
 
 describe('full-text hand-off', () => {
   it('sets the library query, asks Home for its Library panel and switches screens', async () => {
-    updateSettings({ launchScreen: 'projects' });
+    showScreen('projects');
     render(() => <PaperList onMoveFocus={() => {}} />);
     await screen.findAllByText(JARZYNSKI);
     fireEvent.input(screen.getByLabelText('Search items'), { target: { value: 'entropy' } });
@@ -358,11 +359,11 @@ describe('full-text hand-off', () => {
     expect(libraryStore.state.query).toBe('entropy');
     expect(libraryStore.state.scope).toBeNull();
     expect(showHomePanel).toHaveBeenCalledWith('library');
-    expect(settings.launchScreen).toBe('home');
+    expect(shownScreen()).toBe('home');
   });
 
   it('under a project, searches that project', async () => {
-    updateSettings({ launchScreen: 'projects' });
+    showScreen('projects');
     projectsStore.setScope({ kind: 'project', id: 'p2' });
     render(() => <PaperList onMoveFocus={() => {}} />);
     fireEvent.input(screen.getByLabelText('Search items'), { target: { value: 'entropy' } });
@@ -370,7 +371,7 @@ describe('full-text hand-off', () => {
     expect(libraryStore.state.query).toBe('entropy');
     expect(libraryStore.state.scope).toBe('p2');
     expect(showHomePanel).toHaveBeenCalledWith('library');
-    expect(settings.launchScreen).toBe('home');
+    expect(shownScreen()).toBe('home');
 
     // Back under All items, the hand-off is to everything again.
     projectsStore.setScope({ kind: 'all' });

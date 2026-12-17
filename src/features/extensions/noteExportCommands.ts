@@ -8,7 +8,7 @@
  * reader works in (asked once, as reader actions ask, when the paper is in
  * several and none is picked yet). */
 import type { Command, CommandCtx } from '../../app/commands';
-import { settings } from '../../stores/settings';
+import { screen } from '../../stores/screenStore';
 import type { NoteKey } from './editor/noteSession';
 import { copyNoteLatex, exportNoteMarkdown } from './editor/noteExportActions';
 import { readerPanes } from './extensionStore';
@@ -21,7 +21,7 @@ export function noteExportTarget(
   ctx: CommandCtx
 ): (Omit<NoteKey, 'projectId'> & { projectId: string | null }) | null {
   if (ctx.tab === null) {
-    if (settings.launchScreen !== 'projects') return null;
+    if (screen() !== 'projects') return null;
     const pane = projectPane();
     return pane
       ? {

@@ -55,7 +55,7 @@ export const SIGN_COMMANDS: Command[] = [
   fillMode('sign.fillDate', "Fill & Sign: Place Today's Date", 'date', ['today', 'date stamp']),
   {
     id: 'sign.place',
-    title: 'Sign: Place Signature',
+    title: 'Fill & Sign: Place Signature',
     group: 'Tools',
     keywords: KEYWORDS,
     enabled: docOpen,
@@ -63,7 +63,7 @@ export const SIGN_COMMANDS: Command[] = [
   },
   {
     id: 'sign.placeInitials',
-    title: 'Sign: Place Initials',
+    title: 'Fill & Sign: Place Initials',
     group: 'Tools',
     keywords: ['initial', ...KEYWORDS],
     enabled: docOpen,
@@ -71,7 +71,7 @@ export const SIGN_COMMANDS: Command[] = [
   },
   {
     id: 'sign.addSignature',
-    title: 'Sign: Add Signature...',
+    title: 'Fill & Sign: Add Signature...',
     group: 'Tools',
     keywords: ['new', 'draw', 'type', 'image', ...KEYWORDS],
     enabled: docOpen,
@@ -79,7 +79,7 @@ export const SIGN_COMMANDS: Command[] = [
   },
   {
     id: 'sign.addInitials',
-    title: 'Sign: Add Initials...',
+    title: 'Fill & Sign: Add Initials...',
     group: 'Tools',
     keywords: ['new', 'initial', ...KEYWORDS],
     enabled: docOpen,
@@ -87,7 +87,7 @@ export const SIGN_COMMANDS: Command[] = [
   },
   {
     id: 'sign.menu',
-    title: 'Sign: Show Saved Signatures',
+    title: 'Fill & Sign: Show Saved Signatures',
     group: 'Tools',
     keywords: KEYWORDS,
     enabled: docOpen,
@@ -95,7 +95,7 @@ export const SIGN_COMMANDS: Command[] = [
   },
   {
     id: 'sign.certificate',
-    title: 'Sign: Sign with Certificate...',
+    title: 'Fill & Sign: Sign with Certificate...',
     group: 'Tools',
     keywords: [
       'certificate',
@@ -114,8 +114,8 @@ export const SIGN_COMMANDS: Command[] = [
     // Says what running it would do now.
     get title() {
       return activeTab()?.documentStore.state.flattenSignatures
-        ? 'Sign: Keep Signatures Movable on Save'
-        : 'Sign: Flatten Signatures on Save';
+        ? 'Fill & Sign: Keep Signatures Movable on Save'
+        : 'Fill & Sign: Flatten Signatures on Save';
     },
     group: 'Tools',
     keywords: ['flatten', 'merge', 'lock', ...KEYWORDS],

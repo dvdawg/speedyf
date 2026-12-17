@@ -23,10 +23,10 @@ export interface ExportEntry {
 /** A readable name for each kind, for annotations that have no quote. */
 const KIND_LABEL: Record<string, string> = {
   highlight: 'Highlight',
-  ink: 'Drawing',
-  rect: 'Box',
-  note: 'Note',
-  textbox: 'Text',
+  ink: 'Ink',
+  rect: 'Rectangle',
+  note: 'Sticky note',
+  textbox: 'Text box',
   image: 'Image',
 };
 

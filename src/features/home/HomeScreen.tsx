@@ -21,7 +21,7 @@ export type PanelId = 'recents' | 'library' | 'extensions' | 'settings';
 
 const SECTIONS: { id: PanelId; label: string; icon: Component }[] = [
   { id: 'recents', label: 'Recents', icon: IconHome },
-  { id: 'library', label: 'Library', icon: IconList },
+  { id: 'library', label: 'Search', icon: IconList },
   { id: 'extensions', label: 'Extensions', icon: IconExtension },
   { id: 'settings', label: 'Settings', icon: IconSettings },
 ];

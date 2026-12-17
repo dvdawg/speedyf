@@ -223,3 +223,17 @@ describe('SettingsPanel display settings', () => {
     updateSettings({ dateFormat: 'mm/dd/yyyy' });
   });
 });
+
+describe('SettingsPanel trusted link sites', () => {
+  afterEach(() => updateSettings({ trustedLinkHosts: [] }));
+
+  it('lists remembered sites, removes one, and forgets all', () => {
+    updateSettings({ trustedLinkHosts: ['arxiv.org', 'doi.org', 'example.com'] });
+    render(() => <SettingsPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove doi.org' }));
+    expect(settings.trustedLinkHosts).toEqual(['arxiv.org', 'example.com']);
+    fireEvent.click(screen.getByRole('button', { name: 'Forget all' }));
+    expect(settings.trustedLinkHosts).toEqual([]);
+    expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
+  });
+});

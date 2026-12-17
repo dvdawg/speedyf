@@ -36,7 +36,7 @@ it('shows every reader control while a document tab is showing', () => {
   const labels = buttons();
   expect(labels).toContain('Toggle sidebar');
   expect(labels.some((l) => l?.startsWith('Save ('))).toBe(true);
-  expect(labels).toContain('Highlight text');
+  expect(labels).toContain('Highlight tool');
   expect(labels.some((l) => l?.startsWith('Open PDF'))).toBe(true);
   expect(screen.getByLabelText('Current page number')).toBeTruthy();
 

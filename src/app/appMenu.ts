@@ -74,7 +74,12 @@ export async function installAppMenu(ctx: () => CommandCtx): Promise<() => void>
   document.addEventListener('focusin', onFocus);
   document.addEventListener('focusout', onFocus);
 
-  const live: { node: CommandNode; item: MenuItem | CheckMenuItem; state: ItemState }[] = [];
+  const live: {
+    node: CommandNode;
+    parent: string | undefined;
+    item: MenuItem | CheckMenuItem;
+    state: ItemState;
+  }[] = [];
   let windowsMenu: Submenu | null = null;
   let helpMenu: Submenu | null = null;
   let recentMenu: Submenu | null = null;
@@ -83,7 +88,7 @@ export async function installAppMenu(ctx: () => CommandCtx): Promise<() => void>
   let filling = Promise.resolve();
   const version = await getVersion().catch(() => '');
 
-  const build = async (node: MenuNode): Promise<NativeMenuItem | null> => {
+  const build = async (node: MenuNode, parent?: string): Promise<NativeMenuItem | null> => {
     switch (node.kind) {
       case 'separator':
         return PredefinedMenuItem.new({ item: 'Separator' });
@@ -112,16 +117,16 @@ export async function installAppMenu(ctx: () => CommandCtx): Promise<() => void>
         return recentMenu;
       }
       case 'submenu': {
-        const items = (await Promise.all(node.items.map(build))).filter(
-          (item): item is NativeMenuItem => item !== null
-        );
+        const items = (
+          await Promise.all(node.items.map((child) => build(child, node.text)))
+        ).filter((item): item is NativeMenuItem => item !== null);
         const sub = await Submenu.new({ text: node.text, items });
         if (node.role === 'window') windowsMenu = sub;
         if (node.role === 'help') helpMenu = sub;
         return sub;
       }
       case 'command': {
-        const state = itemState(node, ctx(), typing());
+        const state = itemState(node, ctx(), typing(), parent);
         if (!state) return null;
         const options: MenuItemOptions = {
           text: state.text,
@@ -133,7 +138,7 @@ export async function installAppMenu(ctx: () => CommandCtx): Promise<() => void>
           state.checked === undefined
             ? await MenuItem.new(options)
             : await CheckMenuItem.new({ ...options, checked: state.checked });
-        live.push({ node, item, state });
+        live.push({ node, parent, item, state });
         return item;
       }
     }
@@ -141,7 +146,7 @@ export async function installAppMenu(ctx: () => CommandCtx): Promise<() => void>
 
   // Built once, reading the state as it is now; the effects below follow it.
   // eslint-disable-next-line solid/reactivity
-  const top = (await Promise.all(menuBar().map(build))).filter(
+  const top = (await Promise.all(menuBar().map((node) => build(node)))).filter(
     (item): item is NativeMenuItem => item !== null
   );
   const menu = await Menu.new({ items: top });
@@ -149,7 +154,7 @@ export async function installAppMenu(ctx: () => CommandCtx): Promise<() => void>
   const disposeEffects = createRoot((dispose) => {
     for (const entry of live) {
       createEffect(() => {
-        const next = itemState(entry.node, ctx(), typing());
+        const next = itemState(entry.node, ctx(), typing(), entry.parent);
         if (!next) return;
         const previous = entry.state;
         entry.state = next;

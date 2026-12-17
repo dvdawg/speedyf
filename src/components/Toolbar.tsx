@@ -309,7 +309,7 @@ export default function Toolbar() {
             <IconZoomIn />
           </IconButton>
           <IconButton
-            label="Fit page"
+            label={`Fit page (${formatShortcut('mod+0')})`}
             disabled={!loaded()}
             active={activeTab()?.viewport.state.fitMode === 'fit-page'}
             onClick={() => activeTab()?.zoom.applyFit('fit-page')}
@@ -317,7 +317,7 @@ export default function Toolbar() {
             <IconFitPage />
           </IconButton>
           <IconButton
-            label="Fit width"
+            label={`Fit width (${formatShortcut('mod+shift+9')})`}
             disabled={!loaded()}
             active={activeTab()?.viewport.state.fitMode === 'fit-width'}
             onClick={() => activeTab()?.zoom.applyFit('fit-width')}
@@ -325,7 +325,7 @@ export default function Toolbar() {
             <IconFitWidth />
           </IconButton>
           <IconButton
-            label="Rotate view 90 degrees"
+            label="Rotate view"
             disabled={!loaded()}
             onClick={() => {
               const tab = activeTab();
@@ -357,7 +357,7 @@ export default function Toolbar() {
       render: () => (
         <>
           <IconButton
-            label="Select (Esc)"
+            label="Select tool (Esc)"
             disabled={!loaded()}
             active={toolState.active === 'select'}
             onClick={() => toggleTool('select')}
@@ -365,7 +365,7 @@ export default function Toolbar() {
             <IconSelect />
           </IconButton>
           <IconButton
-            label="Highlight text"
+            label="Highlight tool"
             disabled={!loaded()}
             active={toolState.active === 'highlight'}
             onClick={() => toggleTool('highlight')}
@@ -373,7 +373,7 @@ export default function Toolbar() {
             <IconHighlight />
           </IconButton>
           <IconButton
-            label="Freehand ink"
+            label="Ink tool"
             disabled={!loaded()}
             active={toolState.active === 'ink'}
             onClick={() => toggleTool('ink')}
@@ -381,7 +381,7 @@ export default function Toolbar() {
             <IconInk />
           </IconButton>
           <IconButton
-            label="Rectangle outline"
+            label="Rectangle tool"
             disabled={!loaded()}
             active={toolState.active === 'rect'}
             onClick={() => toggleTool('rect')}
@@ -389,7 +389,7 @@ export default function Toolbar() {
             <IconRect />
           </IconButton>
           <IconButton
-            label="Text box"
+            label="Text box tool"
             disabled={!loaded()}
             active={toolState.active === 'textbox'}
             onClick={() => toggleTool('textbox')}
@@ -397,7 +397,7 @@ export default function Toolbar() {
             <IconTextBox />
           </IconButton>
           <IconButton
-            label="Sticky note"
+            label="Sticky note tool"
             disabled={!loaded()}
             active={toolState.active === 'note'}
             onClick={() => toggleTool('note')}
@@ -485,7 +485,7 @@ export default function Toolbar() {
             <IconForm />
           </IconButton>
           <IconButton
-            label="Edit mode (page reorder, delete, rotate)"
+            label="Edit mode (reorder, delete, rotate pages)"
             disabled={!loaded()}
             active={activeTab()?.viewport.state.editMode ?? false}
             onClick={() => {

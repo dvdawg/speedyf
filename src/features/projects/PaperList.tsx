@@ -500,19 +500,19 @@ export default function PaperList(props: { onMoveFocus: (dir: -1 | 1) => void })
   const emptyText = () => {
     // Nothing while a read is out: the placeholders follow if it is slow.
     if (store.state.loadingRows) return '';
-    if (hasQuery()) return 'No items match';
+    if (hasQuery()) return 'No items match.';
     if (libraryStore.state.library.roots.length === 0) {
-      return 'No library folders yet. Add one on the Home screen, in the Library panel';
+      return 'No library folders yet. Add one on the Home screen, in the Search panel.';
     }
     switch (store.state.scope.kind) {
       case 'project':
-        return "This project is empty. Drag items here or tick it in an item's details";
+        return "This project is empty. Drag items here or tick it in an item's details.";
       case 'unfiled':
-        return 'Every item is in a project';
+        return 'Every item is in a project.';
       case 'others':
-        return 'Nothing here: every PDF in the library folders is treated as an item';
+        return 'Nothing here: every PDF in the library folders is treated as an item.';
       default:
-        return 'No items yet. The library scan fills this in';
+        return 'No items yet. The library scan fills this in.';
     }
   };
   const offerAddFolder = () =>

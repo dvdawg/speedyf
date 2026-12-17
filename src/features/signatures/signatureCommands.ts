@@ -15,7 +15,7 @@ export function toggleSignaturesPanel(tab: TabRecord): void {
 export const SIGNATURE_COMMANDS: Command[] = [
   {
     id: 'signatures.showPanel',
-    title: 'Show Digital Signatures',
+    title: 'Digital Signatures',
     group: 'Panels',
     keywords: ['signature', 'signed', 'certificate', 'verify', 'validate', 'trust'],
     enabled: (ctx) => {
