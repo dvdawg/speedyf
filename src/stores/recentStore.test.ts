@@ -184,6 +184,30 @@ describe('zoom with the reading position', () => {
   });
 });
 
+describe('several windows', () => {
+  it('keeps what another window stored since this one loaded', () => {
+    recentStore.recordOpen({ path: '/tmp/mine.pdf', name: 'mine.pdf' });
+    // Another window, sharing the storage, opens a file of its own.
+    const theirs = { path: '/tmp/theirs.pdf', name: 'theirs.pdf', lastOpened: 1, sizeBytes: null };
+    const stored = JSON.parse(storage.getItem('speedyf-recent')!) as { entries: unknown[] };
+    storage.setItem(
+      'speedyf-recent',
+      JSON.stringify({ version: 1, entries: [theirs, ...stored.entries] })
+    );
+    recentStore.recordOpen({ path: '/tmp/next.pdf', name: 'next.pdf' });
+    expect(recentStore.state.entries.map((e) => e.path)).toEqual([
+      '/tmp/next.pdf',
+      '/tmp/theirs.pdf',
+      '/tmp/mine.pdf',
+    ]);
+    recentStore.remove('/tmp/mine.pdf');
+    const after = JSON.parse(storage.getItem('speedyf-recent')!) as {
+      entries: { path: string }[];
+    };
+    expect(after.entries.map((e) => e.path)).toEqual(['/tmp/next.pdf', '/tmp/theirs.pdf']);
+  });
+});
+
 describe('sanitizePosition', () => {
   it('reads a position saved before zoom was remembered', () => {
     expect(sanitizePosition({ page: 2, fraction: 0.1 })).toEqual({ page: 2, fraction: 0.1 });
