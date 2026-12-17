@@ -497,6 +497,28 @@ fn unknown_metrics_remove_the_whole_show() {
 }
 
 #[test]
+fn unknown_metrics_test_the_widest_the_run_could_be() {
+    let mut fx = Fixture::new();
+    let font = fx.doc.add_object(dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "WideUnknown",
+    });
+    // Ten glyphs at 10 pt: 60 pt at the 0.6 em guess, up to 100 pt if the
+    // font is a full em wide. The mark sits past the guess, inside the
+    // widest extent; another mark well past it leaves the next line alone.
+    let page = fx.page(
+        "BT /F1 10 Tf 72 700 Td (WWWWWWWWWW) Tj ET BT /F1 10 Tf 72 650 Td (KEEPTHISX) Tj ET",
+        font_resources(font),
+    );
+    fx.redact(page, [145.0, 696.0, 170.0, 710.0]);
+    fx.redact(page, [200.0, 646.0, 220.0, 660.0]);
+    let (after, report) = applied(fx.finish());
+    assert_eq!(report.text_ops_removed, 1);
+    let raw = all_bytes(&after);
+    assert!(!contains(&raw, "WWWWWWWWWW"));
+    assert!(contains(&raw, "KEEPTHISX"));
+}
+
+#[test]
 fn actual_text_of_cut_sequences_is_dropped() {
     let mut fx = Fixture::new();
     let font = mono_font(&mut fx.doc);
