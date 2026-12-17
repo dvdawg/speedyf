@@ -279,3 +279,17 @@ describe('sanitizePosition', () => {
     expect(reloaded.positionFor('/tmp/b.pdf')).toBeNull();
   });
 });
+
+describe('sanitizePosition page layout', () => {
+  it('keeps a known layout and drops an unknown one', () => {
+    expect(sanitizePosition({ page: 0, fraction: 0, pageLayout: 'two' })).toEqual({
+      page: 0,
+      fraction: 0,
+      pageLayout: 'two',
+    });
+    expect(sanitizePosition({ page: 0, fraction: 0, pageLayout: 'three' })).toEqual({
+      page: 0,
+      fraction: 0,
+    });
+  });
+});
