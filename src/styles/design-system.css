@@ -301,9 +301,9 @@
   padding-block: var(--space-4);
 }
 :is(.tb-menu-item, .projects-menu-item, .sign-menu-item, .redact-menu-item):is(
-    :hover:not(:disabled),
-    :focus-visible
-  ),
+  :hover:not(:disabled),
+  :focus-visible
+),
 :is(.note-head-menu-row, .mk-menu-row, .note-picker-row).is-current,
 .mk-menu-row:hover {
   outline: none;
@@ -764,14 +764,7 @@ input[type='radio']:not(.page *):checked {
 /* ---------- empty states: one pattern ----------
    Centred, a short measure, no box: an optional bare icon in faint ink, a
    13px title, and a muted line under it. A lone line takes the muted voice. */
-:is(
-  .empty-card,
-  .home-placeholder,
-  .palette-empty,
-  .paper-empty,
-  .mk-empty,
-  .note-editor-empty
-) {
+:is(.empty-card, .home-placeholder, .palette-empty, .paper-empty, .mk-empty, .note-editor-empty) {
   display: flex;
   flex-direction: column;
   align-items: center;
