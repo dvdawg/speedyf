@@ -130,6 +130,11 @@ impl OcrCache {
         }
     }
 
+    /// The content fingerprint this cache is for (empty: none).
+    pub fn fingerprint(&self) -> &str {
+        &self.fingerprint
+    }
+
     /// `Some(result)` when the page has been read (successfully or not).
     pub fn get(&self, page: u32) -> Option<Option<&[OcrLine]>> {
         self.pages.get(&page).map(Option::as_deref)
@@ -333,6 +338,7 @@ mod tests {
             text: text.into(),
             confidence: 1.0,
             bbox,
+            words: Vec::new(),
         }
     }
 
@@ -491,6 +497,7 @@ mod tests {
                 text: "~".into(),
                 confidence: 0.1,
                 bbox: [0.1, 0.5, 0.01, 0.01],
+                words: Vec::new(),
             },
         ];
         let out = text_lines(&lines, w, h);

@@ -230,6 +230,22 @@ pub fn run() {
                 );
             }));
 
+            // An open document's OCR moved on: the reader refetches the
+            // page's text and shows how far it has got.
+            let emitter = app.handle().clone();
+            engine.set_ocr_progress_callback(Box::new(move |doc, status, page| {
+                let _ = emitter.emit(
+                    "ocr:progress",
+                    serde_json::json!({
+                        "docId": doc,
+                        "done": status.done,
+                        "total": status.total,
+                        "page": page,
+                        "recognized": status.pages.len(),
+                    }),
+                );
+            }));
+
             // Papers and projects changed: every window's store re-reads.
             // No payload - the store is the source of truth, not the event.
             let emitter = app.handle().clone();
@@ -504,6 +520,8 @@ pub fn run() {
             commands::image_preview,
             commands::engine_metrics,
             commands::set_low_memory,
+            commands::set_reader_ocr,
+            commands::ocr_status,
             commands::doc_generation,
             commands::bump_generation,
             commands::cancel_renders,

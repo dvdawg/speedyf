@@ -452,6 +452,7 @@ pub async fn save_document(
     dest_path: String,
     protect: Option<crate::engine::protect::ProtectRequest>,
     allow_signed_rewrite: Option<bool>,
+    recognized_text: Option<bool>,
 ) -> AppResult<SaveResultDto> {
     if plan.pages.is_empty() {
         return Err(AppError::Unsupported(
@@ -466,9 +467,34 @@ pub async fn save_document(
             dest: PathBuf::from(dest_path),
             protect: protect.unwrap_or_default(),
             allow_signed_rewrite: allow_signed_rewrite.unwrap_or(false),
+            recognized_text: recognized_text.unwrap_or(false),
             respond,
         })
         .await
+}
+
+/// How far an open document's OCR has got, and which pages it recognized.
+#[tauri::command]
+pub async fn ocr_status(
+    state: tauri::State<'_, EngineState>,
+    doc_id: DocId,
+) -> AppResult<crate::engine::reader_ocr::OcrStatusDto> {
+    state
+        .0
+        .call_async(Priority::TextExtract, doc_id, move |respond| {
+            Work::OcrStatus {
+                doc: doc_id,
+                respond,
+            }
+        })
+        .await
+}
+
+/// The "Recognize text in scanned PDFs" setting.
+#[tauri::command]
+pub async fn set_reader_ocr(state: tauri::State<'_, EngineState>, enabled: bool) -> AppResult<()> {
+    state.0.set_reader_ocr(enabled);
+    Ok(())
 }
 
 /// Search-and-redact: matches of a phrase or pattern on every page.

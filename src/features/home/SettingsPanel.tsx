@@ -17,6 +17,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { engine, isEngineError } from '../../lib/transport/engine';
 import {
   applyLowMemory,
+  applyRecognizeText,
   effectiveTheme,
   settings,
   sleepyActive,
@@ -27,6 +28,7 @@ import type { PageLayoutMode } from '../../lib/coordinates/layout';
 import type { BibtexOptions, LibraryBackup, LibraryDataInfo } from '../../types/engine';
 import { formatDate } from './format';
 import UpdateSetting from '../update/UpdateSetting';
+import { OCR_AVAILABLE } from '../ocr/ocrStore';
 
 const message = (error: unknown) =>
   isEngineError(error) ? error.message : error instanceof Error ? error.message : String(error);
@@ -350,6 +352,24 @@ export default function SettingsPanel() {
             type="checkbox"
             checked={settings.lowMemory}
             onInput={(e) => applyLowMemory(e.currentTarget.checked)}
+          />
+        </div>
+
+        <div class="home-setting">
+          <label class="home-setting-text" for="setting-recognize-text">
+            <span class="home-setting-title">Recognize text in scanned PDFs</span>
+            <span class="home-setting-desc">
+              {OCR_AVAILABLE
+                ? 'Read the pages of a scan that have no text, so they can be selected, copied and searched. Runs on this Mac in the background; nothing goes online.'
+                : 'Reading the text of scanned pages is available on macOS only.'}
+            </span>
+          </label>
+          <input
+            id="setting-recognize-text"
+            type="checkbox"
+            disabled={!OCR_AVAILABLE}
+            checked={OCR_AVAILABLE && settings.recognizeText}
+            onInput={(e) => applyRecognizeText(e.currentTarget.checked)}
           />
         </div>
 

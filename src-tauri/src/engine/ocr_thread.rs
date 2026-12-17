@@ -182,6 +182,7 @@ mod tests {
                     text: "Arthur-Merlin Games".into(),
                     confidence: 1.0,
                     bbox: [0.1, 0.1, 0.5, 0.03],
+                    words: Vec::new(),
                 }])
             }),
             Arc::new(move |done| done_tx.lock().send(done).unwrap()),

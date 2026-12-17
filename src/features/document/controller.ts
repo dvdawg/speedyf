@@ -11,6 +11,7 @@ import { recentStore } from '../../stores/recentStore';
 import type { Annotation, MarkKind } from '../../types/model';
 import { clearSignatures } from '../signatures/signatureStore';
 import { withFormDisplay } from '../forms/formBehaviour';
+import { forgetOcr, searchableCopyName } from '../ocr/ocrStore';
 
 const SIZE_BATCH = 128;
 
@@ -97,13 +98,19 @@ export async function guardUnsaved(tab: TabRecord): Promise<boolean> {
  *
  * `breakSignatures` is the confirmed "Save a copy" of a signed document whose
  * edits cannot be appended to it: always to a new file, never over the signed
- * original. */
+ * original.
+ *
+ * `recognizedText` is "Save with Recognized Text": the OCR'd pages' text
+ * written in as invisible text, so other apps can search and select it.
+ * Always through the save dialog; picking the document's own file replaces
+ * it the way Save does (a signed one only ever goes to a copy). */
 export async function saveDocument(
   tab: TabRecord,
   saveAs: boolean,
-  opts: { breakSignatures?: boolean } = {}
+  opts: { breakSignatures?: boolean; recognizedText?: boolean } = {}
 ): Promise<boolean> {
   const breakSignatures = opts.breakSignatures ?? false;
+  const recognizedText = opts.recognizedText ?? false;
   const state = tab.documentStore.state;
   if (!state.loaded || state.saving) return false;
   if (!saveAs && !state.dirty) return true;
@@ -119,7 +126,9 @@ export async function saveDocument(
   let dest = state.path;
   if (saveAs || !dest || breakSignatures) {
     const picked = await saveDialog({
-      defaultPath: state.path ?? state.name ?? 'document.pdf',
+      defaultPath: recognizedText
+        ? searchableCopyName(state.path ?? state.name ?? 'document.pdf')
+        : (state.path ?? state.name ?? 'document.pdf'),
       filters: [{ name: 'PDF documents', extensions: ['pdf'] }],
     });
     if (!picked) return false;
@@ -147,11 +156,14 @@ export async function saveDocument(
       plan,
       dest,
       state.protectChange ?? undefined,
-      breakSignatures
+      breakSignatures,
+      recognizedText
     );
   } catch (e) {
     settle();
-    if (isEngineError(e) && e.code === 'signed' && !breakSignatures) return offerSignedCopy(tab);
+    if (isEngineError(e) && e.code === 'signed' && !breakSignatures) {
+      return offerSignedCopy(tab, recognizedText);
+    }
     showError(
       isEngineError(e)
         ? `Save failed: ${e.message}. The original file was not modified.`
@@ -188,7 +200,7 @@ export async function saveDocument(
 /** A signed document is only ever appended to. When the edits cannot be
  * (pages deleted, reordered or inserted, or a file that has to be rewritten),
  * the signed original is left alone and the edits can go to a copy instead. */
-async function offerSignedCopy(tab: TabRecord): Promise<boolean> {
+async function offerSignedCopy(tab: TabRecord, recognizedText = false): Promise<boolean> {
   const copy = await askConfirm(
     'This document is digitally signed. Saving these changes would rewrite the file and ' +
       'break its signatures, so the signed original was left as it is. Save the changes as a ' +
@@ -196,7 +208,7 @@ async function offerSignedCopy(tab: TabRecord): Promise<boolean> {
     'Save a Copy...'
   );
   if (!copy) return false;
-  return saveDocument(tab, true, { breakSignatures: true });
+  return saveDocument(tab, true, { breakSignatures: true, recognizedText });
 }
 
 /** Reopens `dest` from disk into `tab`'s own stores in place, without
@@ -223,7 +235,10 @@ export async function reloadTabFromDisk(
   const meta = await engine.open(dest, password);
   clearSignatures(meta.docId);
   tab.documentStore.initFromMeta(meta);
-  if (previousDocId >= 0) void engine.close(previousDocId);
+  if (previousDocId >= 0) {
+    void engine.close(previousDocId);
+    forgetOcr(previousDocId);
+  }
   tab.searchStore.resetForDocument(meta.docId, meta.pageCount);
   tab.citationStore.syncDocument(meta.docId);
   tab.structureStore.syncDocument(meta.docId);

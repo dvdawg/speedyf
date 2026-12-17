@@ -16,6 +16,7 @@ import {
 import { TabContext } from '../../app/TabContext';
 import { jumpToPage } from '../viewer/navHistory';
 import ScriptText from '../../components/ScriptText';
+import { ocrCounts, scannedSearchNote } from '../ocr/ocrStore';
 
 export default function SearchPanel() {
   const tab = useContext(TabContext)!;
@@ -165,11 +166,17 @@ export default function SearchPanel() {
           Showing the first {s.resultLimit} matches. Refine the query to see a narrower result set.
         </div>
       </Show>
-      <Show when={noTextDoc()}>
-        <div class="search-warning" role="status">
-          No matches. If this is a scanned/image-only PDF it has no extractable text (OCR is not
-          supported yet).
-        </div>
+      <Show
+        when={
+          s.query.trim().length > 0 &&
+          scannedSearchNote(ocrCounts(documentStore.state.docId), noTextDoc())
+        }
+      >
+        {(note) => (
+          <div class="search-warning" role="status">
+            {note()}
+          </div>
+        )}
       </Show>
 
       <div class="search-results">

@@ -29,6 +29,7 @@ pub mod marks;
 pub mod markup_export;
 pub mod minimal_update;
 pub mod ocr;
+pub mod ocr_layer;
 pub mod ocr_thread;
 pub mod outline_gen;
 pub mod pdfium_init;
@@ -37,6 +38,7 @@ pub mod protect;
 pub mod queue;
 #[cfg(test)]
 mod quote_eval;
+pub mod reader_ocr;
 pub mod reading_order;
 #[cfg(test)]
 mod reading_order_eval;
@@ -237,6 +239,14 @@ pub enum Work {
     OcrDone {
         done: ocr_thread::OcrDone,
     },
+    /// Send the next page of an open document that needs OCR to the OCR
+    /// thread (`reader_ocr`). Idle; one page at a time.
+    ReaderOcrNext,
+    /// How far an open document's OCR has got.
+    OcrStatus {
+        doc: DocId,
+        respond: Respond<reader_ocr::OcrStatusDto>,
+    },
     MatchRects {
         doc: DocId,
         src: u32,
@@ -275,6 +285,9 @@ pub enum Work {
         /// Rewrite a signed document if the plan needs to (a confirmed
         /// "Save a copy"); otherwise such a save fails with `AppError::Signed`.
         allow_signed_rewrite: bool,
+        /// Write the OCR'd pages' recognized text into the output, as
+        /// invisible text (`save`, "Save with Recognized Text").
+        recognized_text: bool,
         respond: Respond<SaveResultDto>,
     },
     /// Check a permissions password against an open document; on success
@@ -389,6 +402,10 @@ pub struct Metrics {
 }
 
 pub type ProgressCallback = Box<dyn Fn(DocId, SearchStatusDto) + Send + Sync>;
+/// An open document's OCR moved on: a page was read (`Some`), or the
+/// status changed without one.
+pub type OcrProgressCallback =
+    Box<dyn Fn(DocId, &reader_ocr::OcrStatusDto, Option<u32>) + Send + Sync>;
 
 pub struct CacheBudgets {
     pub pages: u64,
@@ -469,6 +486,11 @@ pub struct EngineShared {
     /// resolves capture it so queued stale hovers cannot open library PDFs.
     pub main_epoch: AtomicU64,
     pub progress: Mutex<Option<ProgressCallback>>,
+    pub ocr_progress: Mutex<Option<OcrProgressCallback>>,
+    /// Whether open documents' scanned pages are recognized (the
+    /// "Recognize text in scanned PDFs" setting). Readings already cached
+    /// are used either way.
+    pub reader_ocr: AtomicBool,
     pub last_metrics: Mutex<EngineMetricsDto>,
     /// The inverted gram index over the library, once it has been built for
     /// the current set of documents. Absent means "search by scanning" - a
@@ -829,6 +851,8 @@ impl EngineHandle {
             metrics: Metrics::default(),
             main_epoch: AtomicU64::new(0),
             progress: Mutex::new(None),
+            ocr_progress: Mutex::new(None),
+            reader_ocr: AtomicBool::new(true),
             last_metrics: Mutex::new(EngineMetricsDto::default()),
             gram_index: Mutex::new(None),
             gram_building: AtomicBool::new(false),
@@ -919,6 +943,19 @@ impl EngineHandle {
 
     pub fn set_progress_callback(&self, cb: ProgressCallback) {
         *self.0.progress.lock() = Some(cb);
+    }
+
+    pub fn set_ocr_progress_callback(&self, cb: OcrProgressCallback) {
+        *self.0.ocr_progress.lock() = Some(cb);
+    }
+
+    /// Turn recognizing open documents' scanned pages on or off. Turning it
+    /// on picks up the pages found meanwhile.
+    pub fn set_reader_ocr(&self, enabled: bool) {
+        let was = self.0.reader_ocr.swap(enabled, Ordering::AcqRel);
+        if enabled && !was {
+            self.submit(Priority::Idle, 0, Work::ReaderOcrNext);
+        }
     }
 
     pub fn set_library_changed_callback(&self, cb: LibraryChangedCallback) {

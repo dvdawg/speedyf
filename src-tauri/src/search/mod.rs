@@ -10,7 +10,7 @@
 //!   highlighting therefore keep working after the search budget is full, and
 //!   revisiting nearby pages does not re-run PDFium extraction.
 
-use crate::engine::ocr::{self, OcrLine};
+use crate::engine::ocr::OcrLine;
 use crate::engine::types::{BubbleDto, DocId, MatchDto, PageMatchesDto, SearchQueryDto, TextRun};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -177,81 +177,37 @@ pub struct PageEntry {
     pub ocr: Option<Arc<OcrGeometry>>,
 }
 
-/// One OCR line's place in an OCR page's text and on the page.
-#[derive(Clone, Debug, PartialEq)]
-struct OcrSpan {
-    /// Character range `[start, end)` of the line in the page text.
-    start: u32,
-    end: u32,
-    /// Display space, `[x, y_bottom, w, h]`, y-up: the form
-    /// `text::merge_match_rects` returns.
-    rect: [f32; 4],
-}
-
-/// Where each line of an OCR'd page's text sits on the page. Vision gives
-/// a box per line, not per character, so a hit's rectangle is the share of
-/// its line's box that its characters take, spaced evenly - close for the
-/// proportional type of a journal page, and on the right line always.
+/// Where each character of an OCR'd page's text sits on the page
+/// (`engine::ocr_layer`): from Vision's word boxes when the reading has
+/// them, else its line's box spread evenly - close for the proportional
+/// type of a journal page, and on the right line always.
 #[derive(Debug, Default)]
 pub struct OcrGeometry {
-    spans: Vec<OcrSpan>,
+    /// Display space, `[x, y_bottom, w, h]`, y-up, one per character.
+    boxes: Vec<[f32; 4]>,
 }
 
 impl OcrGeometry {
     /// Rectangles for the OCR text's characters `[start, start + len)`:
-    /// one per line the range touches.
+    /// one per line the range touches, as for a PDFium text page.
     pub fn match_rects(&self, start: u32, len: u32) -> Vec<[f32; 4]> {
-        let end = start.saturating_add(len);
-        self.spans
-            .iter()
-            .filter(|span| span.start < end && start < span.end)
-            .map(|span| {
-                let chars = (span.end - span.start).max(1) as f32;
-                let from = start.max(span.start) - span.start;
-                let to = end.min(span.end) - span.start;
-                let [x, y, w, h] = span.rect;
-                let left = x + w * from as f32 / chars;
-                let right = x + w * to as f32 / chars;
-                [left, y, (right - left).max(0.0), h]
-            })
-            .collect()
+        crate::engine::text::merge_match_rects(&self.boxes, start, len)
     }
 
     fn cost(&self) -> u64 {
-        (self.spans.len() * std::mem::size_of::<OcrSpan>()) as u64
+        (self.boxes.len() * std::mem::size_of::<[f32; 4]>()) as u64
     }
 }
 
 /// An OCR'd page as the search index takes it: its text exactly as
 /// `ocr::page_text` joins it (lines under `MIN_LINE_CONFIDENCE` and blank
-/// ones dropped, `\n` between), and each kept line's character range and
-/// box. The boxes are Vision's, normalized to the rendered page with a
-/// top-left origin; `page_w`/`page_h` are the page's display size, which is
-/// what it was rendered at.
+/// ones dropped, `\n` between), and each character's box. The boxes are
+/// Vision's, normalized to the rendered page with a top-left origin;
+/// `page_w`/`page_h` are the page's display size, which is what it was
+/// rendered at.
 pub fn ocr_page(lines: &[OcrLine], page_w: f32, page_h: f32) -> (String, OcrGeometry) {
-    let mut text = String::new();
-    let mut count = 0u32;
-    let mut spans = Vec::new();
-    for line in lines {
-        if line.confidence < ocr::MIN_LINE_CONFIDENCE || line.text.trim().is_empty() {
-            continue;
-        }
-        if !text.is_empty() {
-            text.push('\n');
-            count += 1;
-        }
-        let kept = line.text.trim_end();
-        let start = count;
-        count += kept.chars().count() as u32;
-        text.push_str(kept);
-        let [x, y, w, h] = line.bbox;
-        spans.push(OcrSpan {
-            start,
-            end: count,
-            rect: [x * page_w, (1.0 - y - h) * page_h, w * page_w, h * page_h],
-        });
-    }
-    (text, OcrGeometry { spans })
+    let page = crate::engine::ocr_layer::page(lines, page_w, page_h);
+    (page.text, OcrGeometry { boxes: page.boxes })
 }
 
 impl PageEntry {
@@ -715,6 +671,18 @@ impl SearchStore {
             }
         }
     }
+
+    /// Forget one page, so it is indexed again: its text changed (OCR).
+    pub fn remove_page(&mut self, doc: DocId, src: u32) {
+        let Some(index) = self.docs.get_mut(&doc) else {
+            return;
+        };
+        if let Some(entry) = index.pages.remove(&src) {
+            self.used = self.used.saturating_sub(entry.cost);
+            index.used = index.used.saturating_sub(entry.cost);
+            index.chars_indexed = index.chars_indexed.saturating_sub(entry.char_count as u64);
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -820,6 +788,12 @@ impl TextLayoutCache {
         data
     }
 
+    pub fn remove_page(&mut self, doc: DocId, src: u32) {
+        if let Some(entry) = self.pages.remove(&(doc, src)) {
+            self.used = self.used.saturating_sub(entry.cost);
+        }
+    }
+
     pub fn remove_doc(&mut self, doc: DocId) {
         let keys: Vec<(DocId, u32)> = self
             .pages
@@ -858,6 +832,7 @@ pub mod trigram;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::ocr;
 
     fn matches(text: &str, query: &str, case_sensitive: bool) -> Vec<(u32, u32, String)> {
         let entry = PageEntry::new(text, text.chars().count() as u32);
@@ -910,6 +885,7 @@ mod tests {
             text: text.into(),
             confidence,
             bbox,
+            words: Vec::new(),
         }
     }
 

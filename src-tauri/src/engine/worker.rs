@@ -10,11 +10,13 @@ use super::hovers;
 use super::layout_text;
 use super::links;
 use super::ocr::{self, OcrLine};
+use super::ocr_layer;
 use super::ocr_thread::{OcrDone, OcrRequest, OcrService, Refused};
 use super::pdfium_init;
 use super::preview::{self, PREVIEW_SCALE_MILLI};
 use super::protect;
 use super::queue::JobMeta;
+use super::reader_ocr::ReaderOcr;
 use super::reading_order;
 use super::render;
 use super::save;
@@ -55,9 +57,12 @@ struct DocState {
     /// Computed lazily; invalidated (left None) whenever the page set changes,
     /// since every entry carries a page index.
     formal_envs: Option<Vec<FormalEntryDto>>,
-    /// The library's OCR cache for this file, looked up the first time one
-    /// of its pages needs OCR (`cached_page_ocr`); `Some(None)`: it has none.
+    /// The OCR cache for this file - the library's, shared with it - loaded
+    /// the first time one of its pages needs OCR (`page_ocr`); `Some(None)`:
+    /// it has none, and recognizing is off.
     ocr_cache: Option<Option<OcrCache>>,
+    /// Which pages need OCR and which have it (`reader_ocr`).
+    reader_ocr: ReaderOcr,
     /// Display equations found per page (`glyphs::equation_blocks`), keyed
     /// by page in the file, so hovering a page twice costs nothing.
     equation_blocks: HashMap<u32, Vec<glyphs::EquationBlockDto>>,
@@ -98,6 +103,11 @@ struct WorkerState<'a> {
     ocr_enabled: bool,
     /// Documents with a page at the OCR thread. One at a time each.
     ocr_in_flight: HashSet<PathBuf>,
+    /// The open document's page at the OCR thread (`do_reader_ocr_next`):
+    /// one at a time across every open document.
+    reader_in_flight: Option<(DocId, PathBuf, u32)>,
+    /// A `ReaderOcrNext` is queued.
+    reader_queued: bool,
     /// The library scan's current file, waiting for a page's OCR: scanned
     /// again when it is back (`do_ocr_done`).
     scan_waiting: Option<library::ScanCandidate>,
@@ -130,6 +140,8 @@ impl<'a> WorkerState<'a> {
             ocr,
             ocr_enabled,
             ocr_in_flight: HashSet::new(),
+            reader_in_flight: None,
+            reader_queued: false,
             scan_waiting: None,
             text_waiting: None,
             hovers: HashMap::new(),
@@ -402,7 +414,9 @@ fn fail_work(work: Work, err: impl Fn() -> AppError) {
         | Work::LibraryWatchNext
         | Work::LibraryTextNext
         | Work::LibraryCitesNext
-        | Work::OcrDone { .. } => {}
+        | Work::OcrDone { .. }
+        | Work::ReaderOcrNext => {}
+        Work::OcrStatus { respond, .. } => respond(Err(err())),
     }
 }
 
@@ -508,6 +522,8 @@ fn handle_work(state: &mut WorkerState, shared: &EngineShared, meta: JobMeta, wo
         Work::LibraryTextNext => do_library_text_next(state, shared),
         Work::LibraryCitesNext => do_library_cites_next(shared),
         Work::OcrDone { done } => do_ocr_done(state, shared, done),
+        Work::ReaderOcrNext => do_reader_ocr_next(state, shared),
+        Work::OcrStatus { doc, respond } => respond(state.doc(doc).map(|d| d.reader_ocr.status())),
         Work::MatchRects {
             doc,
             src,
@@ -521,6 +537,7 @@ fn handle_work(state: &mut WorkerState, shared: &EngineShared, meta: JobMeta, wo
             dest,
             protect,
             allow_signed_rewrite,
+            recognized_text,
             respond,
         } => respond(do_save(
             state,
@@ -529,6 +546,7 @@ fn handle_work(state: &mut WorkerState, shared: &EngineShared, meta: JobMeta, wo
             dest,
             protect,
             allow_signed_rewrite,
+            recognized_text,
         )),
         Work::UnlockPermissions {
             doc,
@@ -659,6 +677,7 @@ fn do_open(
             form_fields: None,
             formal_envs: None,
             ocr_cache: None,
+            reader_ocr: ReaderOcr::default(),
             equation_blocks: HashMap::new(),
             blanks: HashMap::new(),
             drawn_bubbles: HashMap::new(),
@@ -770,7 +789,7 @@ fn ensure_search_extracted(
     let char_count = glyphs.raw.chars().count() as u32;
     let breaks = library::word_breaks(&glyphs.raw, &glyphs.boxes, &glyphs.upright);
     let ocr_lines = if state.ocr_enabled {
-        cached_page_ocr(state, shared, doc, src, page, &glyphs.raw, &breaks, w * h)
+        page_ocr(state, shared, doc, src, page, &glyphs.raw, &breaks, w * h)
     } else {
         None
     };
@@ -793,13 +812,13 @@ fn ensure_search_extracted(
     Ok((char_count, stored))
 }
 
-/// The library's OCR of an open document's page, when the page's text
-/// layer needs it (`ocr::needs_ocr`, judged on the same text the text pass
-/// judges) and the OCR cache has read it. Never reads a page itself: OCR
-/// belongs to the idle library jobs, and an open document only uses what
-/// they left.
+/// The OCR reading an open document's page uses, when the page's text
+/// layer needs it (`ocr::needs_ocr`, judged on the same text the library's
+/// text pass judges) and the OCR cache has read it. A page that needs it
+/// and has no reading yet is queued for one (`reader_ocr`) while
+/// recognizing is on; until it is read the page keeps its own text layer.
 #[allow(clippy::too_many_arguments)]
-fn cached_page_ocr(
+fn page_ocr(
     state: &mut WorkerState,
     shared: &EngineShared,
     doc: DocId,
@@ -814,30 +833,265 @@ fn cached_page_ocr(
     if !ocr::needs_ocr(&text, area_pts, has_images) {
         return None;
     }
+    let recognize = shared.reader_ocr.load(Ordering::Acquire);
     let d = state.docs.get_mut(&doc)?;
-    if d.ocr_cache.is_none() {
-        d.ocr_cache = Some(open_document_ocr_cache(shared, Path::new(&d.path)));
+    if d.ocr_cache.is_none() || (recognize && matches!(d.ocr_cache, Some(None))) {
+        d.ocr_cache = Some(open_document_ocr_cache(
+            shared,
+            Path::new(&d.path),
+            recognize,
+        ));
     }
-    let lines = d.ocr_cache.as_ref()?.as_ref()?.get(src)??.to_vec();
-    // Vision finding nothing leaves the text layer, as in the sidecar.
-    (!ocr::page_text(&lines).trim().is_empty()).then_some(lines)
+    let cached = d
+        .ocr_cache
+        .as_ref()
+        .and_then(Option::as_ref)
+        .and_then(|cache| cache.get(src))
+        .map(|lines| lines.map(<[OcrLine]>::to_vec));
+    let before = d.reader_ocr.status();
+    let lines = match cached {
+        Some(lines) => {
+            d.reader_ocr.note_read(src, lines);
+            d.reader_ocr
+                .reading(src)
+                .map(|lines| lines.as_ref().clone())
+        }
+        None => {
+            // Noted even while recognizing is off: turning it on reads it.
+            d.reader_ocr.note_unread(src);
+            None
+        }
+    };
+    if d.reader_ocr.status() != before {
+        emit_ocr_progress(state, shared, doc, None);
+    }
+    pump_reader_ocr(state, shared);
+    lines
 }
 
-/// The OCR cache the library keeps for the file at `path`, if it has one.
-/// Keyed by the content fingerprint: the library's, or computed when the
-/// file is not in the library.
-fn open_document_ocr_cache(shared: &EngineShared, path: &Path) -> Option<OcrCache> {
+/// The OCR cache for the file at `path`: the library's, keyed by the
+/// content fingerprint - the library's, or computed when the file is not
+/// in the library. Without `create`, only a cache that exists already.
+fn open_document_ocr_cache(shared: &EngineShared, path: &Path, create: bool) -> Option<OcrCache> {
     let (app_data_dir, entry) = {
         let library = shared.library.lock();
         (library.app_data_dir(), library.entry_for_path(path))
     };
-    if !ocrtext::cache_path(&app_data_dir, path).exists() {
+    if !create && !ocrtext::cache_path(&app_data_dir, path).exists() {
         return None;
     }
     let fingerprint = entry
         .and_then(|entry| entry.fingerprint)
         .or_else(|| library::content_fingerprint(path));
     Some(OcrCache::load(&app_data_dir, path, fingerprint.as_deref()))
+}
+
+/// Queue the reader's next OCR step, unless one is queued or a page is at
+/// the OCR thread already (its `OcrDone` pumps again).
+fn pump_reader_ocr(state: &mut WorkerState, shared: &EngineShared) {
+    if state.reader_queued
+        || state.reader_in_flight.is_some()
+        || !state.ocr_enabled
+        || !shared.reader_ocr.load(Ordering::Acquire)
+    {
+        return;
+    }
+    // Hover-card documents (`library_session_docs`) are never read.
+    let wanted = state
+        .docs
+        .iter()
+        .any(|(id, d)| !state.library_session_docs.contains(id) && d.reader_ocr.next().is_some());
+    if !wanted {
+        return;
+    }
+    state.reader_queued = true;
+    shared.queue.push(
+        Priority::Idle,
+        JobMeta {
+            doc: 0,
+            gen: shared.gens.current(0),
+            epoch: shared.cancels.current(0),
+        },
+        Work::ReaderOcrNext,
+    );
+}
+
+/// Render the next page an open document wants read - the foreground
+/// document's first, the pages on screen before the rest - and hand it to
+/// the OCR thread. Idle: anything visible outranks it, and the reading
+/// itself runs on the OCR thread, never here.
+fn do_reader_ocr_next(state: &mut WorkerState, shared: &EngineShared) {
+    state.reader_queued = false;
+    if state.reader_in_flight.is_some()
+        || !state.ocr_enabled
+        || !shared.reader_ocr.load(Ordering::Acquire)
+    {
+        return;
+    }
+    let wants = |d: &DocState| d.reader_ocr.next();
+    let pick = state
+        .active_main
+        .filter(|doc| state.docs.get(doc).and_then(wants).is_some())
+        .or_else(|| {
+            let mut ids: Vec<DocId> = state
+                .docs
+                .iter()
+                .filter(|(id, d)| !state.library_session_docs.contains(id) && wants(d).is_some())
+                .map(|(id, _)| *id)
+                .collect();
+            ids.sort_unstable();
+            ids.first().copied()
+        });
+    let Some(doc) = pick else {
+        return;
+    };
+    // The cache as it is on disk now: the library may have read pages of
+    // this file since it was loaded (or recognizing was off, and there was
+    // none). Once per page read, at idle.
+    if let Some(d) = state.docs.get_mut(&doc) {
+        d.ocr_cache = Some(open_document_ocr_cache(shared, Path::new(&d.path), true));
+    }
+    let Some((path, page, fingerprint)) = state.docs.get(&doc).and_then(|d| {
+        let page = d.reader_ocr.next()?;
+        let fingerprint = d
+            .ocr_cache
+            .as_ref()
+            .and_then(Option::as_ref)
+            .map(|cache| cache.fingerprint().to_owned())
+            .filter(|fingerprint| !fingerprint.is_empty());
+        Some((PathBuf::from(&d.path), page, fingerprint))
+    }) else {
+        return;
+    };
+    // Read meanwhile (by the library, while recognizing was off): use it.
+    let cached = state.docs.get(&doc).and_then(|d| {
+        let cache = d.ocr_cache.as_ref()?.as_ref()?;
+        cache.get(page).map(|lines| lines.map(<[OcrLine]>::to_vec))
+    });
+    if let Some(lines) = cached {
+        reader_took_reading(state, shared, &OcrDone { path, page, lines });
+        pump_reader_ocr(state, shared);
+        return;
+    }
+    if state.ocr_in_flight.contains(&path) {
+        // The library has a page of this file at the OCR thread; its
+        // reading pumps again.
+        return;
+    }
+    let png = render_open_page_for_ocr(state, doc, page);
+    let sent = match png {
+        Some(png) => state.ocr.submit(OcrRequest {
+            path: path.clone(),
+            fingerprint,
+            app_data_dir: shared.library.lock().app_data_dir(),
+            page,
+            png,
+        }),
+        None => Err(Refused::Unavailable),
+    };
+    match sent {
+        Ok(()) => {
+            state.ocr_in_flight.insert(path.clone());
+            state.reader_in_flight = Some((doc, path, page));
+            if let Some(d) = state.docs.get_mut(&doc) {
+                d.reader_ocr.start(page);
+            }
+        }
+        // The channel is full of library pages: one coming back pumps again.
+        Err(Refused::Busy) => {}
+        Err(Refused::Unavailable) => {
+            // Not readable here: the page keeps its own text layer.
+            if let Some(d) = state.docs.get_mut(&doc) {
+                d.reader_ocr.finish(page, None);
+            }
+            emit_ocr_progress(state, shared, doc, None);
+            pump_reader_ocr(state, shared);
+        }
+    }
+}
+
+/// An open page rendered as `render_for_ocr` renders one, through the
+/// document's own page handle.
+fn render_open_page_for_ocr(state: &mut WorkerState, doc: DocId, src: u32) -> Option<Vec<u8>> {
+    let size = state.display_size(doc, src).ok()?;
+    let page = state.page_handle(doc, src).ok()?;
+    let scale = ocr_render_scale(size);
+    let rendered = render::render_page(state.bindings, page, size, scale, 0, None, false, || false);
+    Some(rendered.ok()?.png)
+}
+
+/// A reading came back for a file the reader has open (from its own
+/// request or the library's): cached on the document, and a page that was
+/// waiting for it gets its text from it - search and text layer rebuilt,
+/// and the frontend told to fetch the page's text again.
+fn reader_took_reading(state: &mut WorkerState, shared: &EngineShared, done: &OcrDone) {
+    let ours = state
+        .reader_in_flight
+        .as_ref()
+        .is_some_and(|(_, path, page)| *path == done.path && *page == done.page);
+    if ours {
+        if let Some((doc, _, _)) = state.reader_in_flight.take() {
+            if let Some(d) = state.docs.get_mut(&doc) {
+                d.reader_ocr.abandon();
+            }
+        }
+    }
+    let docs: Vec<DocId> = state
+        .docs
+        .iter()
+        .filter(|(_, d)| Path::new(&d.path) == done.path)
+        .map(|(id, _)| *id)
+        .collect();
+    for doc in docs {
+        let Some(d) = state.docs.get_mut(&doc) else {
+            continue;
+        };
+        if let Some(Some(cache)) = d.ocr_cache.as_mut() {
+            cache.insert(done.page, done.lines.clone());
+        }
+        if !d.reader_ocr.is_unread(done.page) {
+            continue;
+        }
+        d.reader_ocr.finish(done.page, done.lines.clone());
+        // What was indexed and laid out for the page is its text layer's.
+        shared.search.lock().remove_page(doc, done.page);
+        shared.text_layouts.lock().remove_page(doc, done.page);
+        let _ = ensure_search_extracted(state, shared, doc, done.page);
+        emit_ocr_progress(state, shared, doc, Some(done.page));
+    }
+}
+
+fn emit_ocr_progress(state: &WorkerState, shared: &EngineShared, doc: DocId, page: Option<u32>) {
+    let Some(d) = state.docs.get(&doc) else {
+        return;
+    };
+    if let Some(cb) = shared.ocr_progress.lock().as_ref() {
+        cb(doc, &d.reader_ocr.status(), page);
+    }
+}
+
+/// The OCR'd pages of an open document as invisible words to write over
+/// them, keyed by output page, for "Save with Recognized Text".
+fn recognized_text_layers(
+    state: &mut WorkerState,
+    doc: DocId,
+    plan: &EditPlan,
+) -> AppResult<Vec<(usize, Vec<ocr_layer::InvisibleWord>)>> {
+    let mut layers = Vec::new();
+    for (index, plan_page) in plan.pages.iter().enumerate() {
+        let Some(src) = plan_page.src_index else {
+            continue;
+        };
+        let Some(lines) = state.doc(doc)?.reader_ocr.reading(src) else {
+            continue;
+        };
+        let [w, h] = state.display_size(doc, src)?;
+        let words = ocr_layer::invisible_words(&lines, w, h);
+        if !words.is_empty() {
+            layers.push((index, words));
+        }
+    }
+    Ok(layers)
 }
 
 fn ensure_text_layout(
@@ -850,6 +1104,23 @@ fn ensure_text_layout(
         return Ok(layout);
     }
     let [w_pt, h_pt] = state.display_size(doc, src)?;
+    // Whether the page's text is OCR's is settled when it is indexed.
+    if !shared.search.lock().contains_page(doc, src) {
+        let _ = ensure_search_extracted(state, shared, doc, src);
+    }
+    if let Some(lines) = state.doc(doc)?.reader_ocr.reading(src) {
+        let recognized = ocr_layer::page(&lines, w_pt, h_pt);
+        let char_count = recognized.char_count();
+        let runs = reading_order::in_reading_order(recognized.runs, w_pt, h_pt);
+        return Ok(shared.text_layouts.lock().insert(
+            doc,
+            src,
+            runs,
+            recognized.boxes,
+            Vec::new(),
+            char_count,
+        ));
+    }
     let page = state.page_handle(doc, src)?;
     let extracted = text::extract_page(state.bindings, page, w_pt, h_pt);
 
@@ -884,6 +1155,10 @@ fn do_text_layout(
     src: u32,
 ) -> AppResult<PageTextDto> {
     let layout = ensure_text_layout(state, shared, doc, src)?;
+    // A page on screen that is waiting for OCR is read next.
+    if state.doc(doc)?.reader_ocr.ask(src) {
+        pump_reader_ocr(state, shared);
+    }
     Ok(PageTextDto {
         src,
         runs: layout.runs.as_ref().clone(),
@@ -1080,6 +1355,7 @@ fn do_page_links(
     };
     let layout = ensure_text_layout(state, shared, doc, src)?;
     let display_size = state.display_size(doc, src)?;
+    let recognized = state.doc(doc)?.reader_ocr.reading(src).is_some();
     let page = state.page_handle(doc, src)?;
     let text_page = state.bindings.FPDFText_LoadPage(page);
     let extracted = links::extract_links(
@@ -1088,7 +1364,8 @@ fn do_page_links(
         page,
         text_page,
         display_size,
-        &layout.boxes,
+        // An OCR page's boxes index its recognized text, not PDFium's.
+        if recognized { &[] } else { &layout.boxes },
         page_count,
     );
     if !text_page.is_null() {
@@ -1465,6 +1742,7 @@ fn finish_library_text(
 /// as spent - or a deferred rescan is tried again.
 fn do_ocr_done(state: &mut WorkerState, shared: &EngineShared, done: OcrDone) {
     state.ocr_in_flight.remove(&done.path);
+    reader_took_reading(state, shared, &done);
     if let Some(candidate) = state.scan_waiting.take() {
         scan_step(state, shared, Some(candidate));
     }
@@ -1480,6 +1758,7 @@ fn do_ocr_done(state: &mut WorkerState, shared: &EngineShared, done: OcrDone) {
         Some(TextWaiting::Rescan) => requeue_library_text(shared),
         None => {}
     }
+    pump_reader_ocr(state, shared);
 }
 
 /// Read one already-indexed document's cited identifiers back out of its
@@ -1762,16 +2041,22 @@ impl OcrAsk<'_> {
     }
 }
 
+/// The scale a page is rendered at for Vision: 2x, unless that puts the
+/// long side past 3000 px. Display size, `/Rotate` applied and no view
+/// rotation, so Vision's boxes are display-space ones (`ocr_layer`).
+fn ocr_render_scale(size: [f32; 2]) -> f32 {
+    const MAX_SIDE_PX: f32 = 3000.0;
+    2f32.min(MAX_SIDE_PX / size[0].max(size[1]).max(1.0))
+}
+
 /// One page rendered at about 2x for Vision, as PNG.
 fn render_for_ocr(
     b: &dyn PdfiumLibraryBindings,
     doc: FPDF_DOCUMENT,
     index: u32,
 ) -> Option<Vec<u8>> {
-    /// 2x, unless that puts the long side past this many pixels.
-    const MAX_SIDE_PX: f32 = 3000.0;
     let size = render::page_display_size(b, doc, index as i32)?;
-    let scale = 2f32.min(MAX_SIDE_PX / size[0].max(size[1]).max(1.0));
+    let scale = ocr_render_scale(size);
     let page = b.FPDF_LoadPage(doc, index as i32);
     if page.is_null() {
         return None;
@@ -2449,6 +2734,7 @@ fn open_library_document(
             form_fields: None,
             formal_envs: None,
             ocr_cache: None,
+            reader_ocr: ReaderOcr::default(),
             equation_blocks: HashMap::new(),
             blanks: HashMap::new(),
             drawn_bubbles: HashMap::new(),
@@ -2647,6 +2933,7 @@ fn do_build_print_pdf(
     // breaks nothing.
     let options = save::SaveOptions {
         allow_signed_rewrite: true,
+        ..Default::default()
     };
     save::build_output_from(
         state.pdfium,
@@ -2744,6 +3031,7 @@ fn do_save(
     dest: PathBuf,
     protect_request: protect::ProtectRequest,
     allow_signed_rewrite: bool,
+    recognized_text: bool,
 ) -> AppResult<SaveResultDto> {
     if plan.pages.len() > u16::MAX as usize {
         return Err(AppError::Unsupported(
@@ -2807,6 +3095,11 @@ fn do_save(
         ));
     }
     let aux = aux_sources(state, &plan)?;
+    let recognized = if recognized_text {
+        recognized_text_layers(state, doc, &plan)?
+    } else {
+        Vec::new()
+    };
     let pdfium = state.pdfium;
     let bindings = state.bindings;
     let expected_pages = plan.pages.len();
@@ -2817,6 +3110,7 @@ fn do_save(
         |temp_path| {
             let options = save::SaveOptions {
                 allow_signed_rewrite,
+                recognized_text: &recognized,
             };
             save::build_output_from(
                 pdfium,
@@ -2890,6 +3184,7 @@ fn do_save(
                                 // page indices moved; recompute on next ask
                                 formal_envs: None,
                                 ocr_cache: None,
+                                reader_ocr: ReaderOcr::default(),
                                 equation_blocks: HashMap::new(),
                                 blanks: HashMap::new(),
                                 drawn_bubbles: HashMap::new(),
@@ -3906,6 +4201,8 @@ mod tests {
             metrics: Metrics::default(),
             main_epoch: AtomicU64::new(0),
             progress: Mutex::new(None),
+            ocr_progress: Mutex::new(None),
+            reader_ocr: AtomicBool::new(true),
             last_metrics: Mutex::new(EngineMetricsDto::default()),
             gram_index: Mutex::new(None),
             gram_building: AtomicBool::new(false),
@@ -3981,6 +4278,7 @@ mod tests {
                     text: format!("Recovered polynomial hierarchy reading {n}"),
                     confidence: 1.0,
                     bbox: [0.1, 0.1, 0.8, 0.05],
+                    words: Vec::new(),
                 }])
             })
         }
@@ -4168,11 +4466,14 @@ mod tests {
                 text: "Arthur-Merlin Games".into(),
                 confidence: 0.9,
                 bbox: [0.1, 0.2, 0.5, 0.05],
+                words: Vec::new(),
             }]),
         );
         cache.save(dir.path(), &pdf);
+        // Recognizing is off: the reader only uses what the cache has.
+        shared.reader_ocr.store(false, Ordering::SeqCst);
         let never = OcrService::new(
-            Arc::new(|_: &[u8]| panic!("an open document never runs OCR")),
+            Arc::new(|_: &[u8]| panic!("recognizing is off")),
             Arc::new(|_| {}),
         );
         let mut state = WorkerState::new(pdfium.bindings(), &pdfium, never, true);
@@ -4199,6 +4500,186 @@ mod tests {
         assert!((w - 150.0 * 12.0 / 19.0).abs() < 0.01, "{w}");
         assert!((y - (1.0 - 0.2 - 0.05) * 400.0).abs() < 0.01, "{y}");
         assert!((h - 0.05 * 400.0).abs() < 0.01, "{h}");
+
+        // Page 2 waits, unread. The library reads it meanwhile; turned on,
+        // the reader takes that reading rather than reading it again.
+        let status = state.doc(doc).unwrap().reader_ocr.status();
+        assert_eq!((status.done, status.total, status.pages), (1, 2, vec![0]));
+        assert!(shared.queue.is_empty(), "nothing is read while it is off");
+        let mut cache = OcrCache::load(dir.path(), &pdf, fingerprint.as_deref());
+        cache.insert(
+            1,
+            Some(vec![OcrLine {
+                text: "Polynomial hierarchy".into(),
+                confidence: 0.9,
+                bbox: [0.1, 0.5, 0.5, 0.05],
+                words: Vec::new(),
+            }]),
+        );
+        cache.save(dir.path(), &pdf);
+        shared.reader_ocr.store(true, Ordering::SeqCst);
+        handle_work(&mut state, &shared, idle(), Work::ReaderOcrNext);
+        assert!(state.reader_in_flight.is_none() && state.ocr_in_flight.is_empty());
+        let status = state.doc(doc).unwrap().reader_ocr.status();
+        assert_eq!(
+            (status.done, status.total, status.pages),
+            (2, 2, vec![0, 1])
+        );
+        let found = shared.search.lock().query(doc, "polynomial", false, 10);
+        assert_eq!(found.len(), 1);
+    }
+
+    #[test]
+    fn an_open_scan_is_recognized_page_on_screen_first_and_gets_a_text_layer() {
+        let _guard = pdfium_init::test_guard();
+        let pdfium = Pdfium::new(pdfium_init::init_bindings(&[]).unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let pdf = dir.path().join("scan.pdf");
+        scanned_pdf(&pdfium, &pdf, 3);
+        let shared = Arc::new(test_shared(dir.path()));
+        let progress = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let seen = Arc::clone(&progress);
+        *shared.ocr_progress.lock() = Some(Box::new(move |doc, status, page| {
+            seen.lock().push((doc, status.done, status.total, page));
+        }));
+        let read = Arc::new(parking_lot::Mutex::new(Vec::<usize>::new()));
+        let sizes = Arc::clone(&read);
+        let service = OcrService::new(
+            Arc::new(move |png: &[u8]| {
+                sizes.lock().push(png.len());
+                Some(vec![OcrLine {
+                    text: "Arthur-Merlin Games".into(),
+                    confidence: 0.9,
+                    bbox: [0.1, 0.2, 0.5, 0.05],
+                    words: vec![
+                        ocr::OcrWord {
+                            text: "Arthur-Merlin".into(),
+                            bbox: [0.1, 0.2, 0.33, 0.05],
+                        },
+                        ocr::OcrWord {
+                            text: "Games".into(),
+                            bbox: [0.46, 0.2, 0.14, 0.05],
+                        },
+                    ],
+                }])
+            }),
+            ocr_done_to_queue(Arc::downgrade(&shared)),
+        );
+        let mut state = WorkerState::new(pdfium.bindings(), &pdfium, service, true);
+        let doc = do_open(&mut state, pdf.to_str().unwrap().into(), None)
+            .unwrap()
+            .doc_id;
+        state.set_active_document(Some(doc), &shared);
+        // The indexer judges every page: all three need OCR.
+        for src in 0..3 {
+            ensure_search_extracted(&mut state, &shared, doc, src).unwrap();
+        }
+        assert_eq!(state.doc(doc).unwrap().reader_ocr.status().total, 3);
+        // Page 3 is on screen: it is read first.
+        let before = do_text_layout(&mut state, &shared, doc, 2).unwrap();
+        assert!(before.runs.is_empty(), "no text until it is read");
+        let (meta, work) = next_job(&shared);
+        assert!(matches!(work, Work::ReaderOcrNext));
+        handle_work(&mut state, &shared, meta, work);
+        assert!(state
+            .reader_in_flight
+            .as_ref()
+            .is_some_and(|(_, _, page)| *page == 2));
+        let (meta, work) = next_job(&shared);
+        let Work::OcrDone { done } = &work else {
+            panic!("expected the reading back");
+        };
+        assert_eq!(done.page, 2);
+        handle_work(&mut state, &shared, meta, work);
+        assert_eq!(progress.lock().last().copied(), Some((doc, 1, 3, Some(2))));
+
+        // Its text layer is the reading: one run, words where Vision saw
+        // them, on a 300 x 400 pt page.
+        let layout = do_text_layout(&mut state, &shared, doc, 2).unwrap();
+        assert_eq!(layout.runs.len(), 1);
+        let run = &layout.runs[0];
+        assert_eq!(run.text, "Arthur-Merlin Games");
+        assert!((run.x - 30.0).abs() < 0.01 && (run.w - 150.0).abs() < 0.01);
+        assert!((run.y - 300.0).abs() < 0.01 && (run.h - 20.0).abs() < 0.01);
+        assert!(
+            (run.edges[14] - (138.0 - 30.0)).abs() < 0.01,
+            "{:?}",
+            run.edges
+        );
+        // Find finds it, and highlights the word's own box.
+        let found = shared.search.lock().query(doc, "games", false, 10);
+        assert_eq!(found.len(), 1);
+        let hit = &found[0].matches[0];
+        let rects = do_match_rects(&mut state, &shared, doc, 2, hit.start, hit.len).unwrap();
+        assert_eq!(rects.len(), 1);
+        assert!((rects[0][0] - 138.0).abs() < 0.01 && (rects[0][2] - 42.0).abs() < 0.01);
+        // The library reads the same cache.
+        let fingerprint = library::content_fingerprint(&pdf);
+        let cache = OcrCache::load(
+            &shared.library.lock().app_data_dir(),
+            &pdf,
+            fingerprint.as_deref(),
+        );
+        assert!(cache.get(2).unwrap().is_some());
+
+        // The rest follow in page order, at idle, one at a time.
+        for expected in [0, 1] {
+            let (meta, work) = next_job(&shared);
+            assert!(matches!(work, Work::ReaderOcrNext));
+            handle_work(&mut state, &shared, meta, work);
+            let (meta, work) = next_job(&shared);
+            assert!(matches!(&work, Work::OcrDone { done } if done.page == expected));
+            handle_work(&mut state, &shared, meta, work);
+        }
+        let status = state.doc(doc).unwrap().reader_ocr.status();
+        assert_eq!(
+            (status.done, status.total, status.pages),
+            (3, 3, vec![0, 1, 2])
+        );
+        assert!(shared.queue.is_empty(), "nothing left to read");
+        assert_eq!(read.lock().len(), 3);
+
+        // Save with Recognized Text: a copy other readers can search.
+        let copy = dir.path().join("searchable.pdf");
+        let plan = EditPlan {
+            pages: (0..3)
+                .map(|src| PlanPage {
+                    src_index: Some(src),
+                    source: None,
+                    width_pt: 300.0,
+                    height_pt: 400.0,
+                    rotation: 0,
+                    annots: Vec::new(),
+                    texts: Vec::new(),
+                    images: Vec::new(),
+                    drop_src_annots: Vec::new(),
+                })
+                .collect(),
+            form: Vec::new(),
+            form_buttons: Vec::new(),
+            form_choices: Vec::new(),
+            scrub: Default::default(),
+            form_display: Vec::new(),
+            form_design: None,
+        };
+        do_save(
+            &mut state,
+            doc,
+            plan,
+            copy.clone(),
+            protect::ProtectRequest::Keep,
+            false,
+            true,
+        )
+        .unwrap();
+        let saved = pdfium.load_pdf_from_file(&copy, None).unwrap();
+        for page in saved.pages().iter() {
+            let text = page.text().unwrap().all();
+            assert_eq!(
+                text.split_whitespace().collect::<Vec<_>>(),
+                ["Arthur-Merlin", "Games"]
+            );
+        }
     }
 
     /// A one-page PDF whose only text is `label`, so every fixture has

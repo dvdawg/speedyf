@@ -1038,6 +1038,38 @@ mod saving {
     }
 
     #[test]
+    fn recognized_text_goes_only_into_a_copy_of_a_signed_document() {
+        let _guard = pdfium_init::test_guard();
+        let pdfium = pdfium();
+        let dir = tempfile::tempdir().unwrap();
+        let src = source(dir.path());
+        let out = dir.path().join("out.pdf");
+        let same = plan(vec![page(0, Vec::new())], Vec::new());
+        let words = vec![(
+            0,
+            vec![crate::engine::ocr_layer::InvisibleWord {
+                text: "Games".into(),
+                rect: [40.0, 40.0, 60.0, 14.0],
+            }],
+        )];
+        let in_place = SaveOptions {
+            recognized_text: &words,
+            ..Default::default()
+        };
+        let refused =
+            build_output_with(&pdfium, src.to_str().unwrap(), None, &same, &out, in_place);
+        assert!(matches!(refused, Err(AppError::Signed(_))), "{refused:?}");
+        let copy = SaveOptions {
+            allow_signed_rewrite: true,
+            recognized_text: &words,
+        };
+        build_output_with(&pdfium, src.to_str().unwrap(), None, &same, &out, copy).expect("copy");
+        let document = pdfium.load_pdf_from_file(&out, None).unwrap();
+        let text = document.pages().get(0).unwrap().text().unwrap().all();
+        assert!(text.contains("Games"), "{text}");
+    }
+
+    #[test]
     fn a_restructuring_save_is_refused_unless_a_copy_was_asked_for() {
         let _guard = pdfium_init::test_guard();
         let pdfium = pdfium();
@@ -1050,6 +1082,7 @@ mod saving {
 
         let copy = SaveOptions {
             allow_signed_rewrite: true,
+            ..Default::default()
         };
         build_output_with(&pdfium, src.to_str().unwrap(), None, &two, &out, copy).expect("copy");
         let reports = check_document(&std::fs::read(&out).unwrap());

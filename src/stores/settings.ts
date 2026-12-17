@@ -66,6 +66,11 @@ interface Settings {
   /** The page layout a document opens in when it has none remembered of its
    * own. Single pages by default. */
   pageLayout: PageLayoutMode;
+  /** Whether the pages of a scanned PDF that have no text are read with
+   * the system's text recognition (macOS Vision), so they can be selected,
+   * copied and searched. On by default: it runs on this Mac, nothing goes
+   * online. */
+  recognizeText: boolean;
 }
 
 const KEY = 'speedyf-settings';
@@ -120,6 +125,7 @@ function load(): Settings {
         restoreWindows: parsed.restoreWindows !== false,
         autoCheckUpdates: parsed.autoCheckUpdates === true,
         pageLayout: isPageLayoutMode(parsed.pageLayout) ? parsed.pageLayout : 'single',
+        recognizeText: parsed.recognizeText !== false,
       };
     }
   } catch {
@@ -145,6 +151,7 @@ function load(): Settings {
     restoreWindows: true,
     autoCheckUpdates: false,
     pageLayout: 'single',
+    recognizeText: true,
   };
 }
 
@@ -179,6 +186,7 @@ export function updateSettings(patch: Partial<Settings>) {
         restoreWindows: settings.restoreWindows,
         autoCheckUpdates: settings.autoCheckUpdates,
         pageLayout: settings.pageLayout,
+        recognizeText: settings.recognizeText,
       })
     );
   } catch {
@@ -224,6 +232,13 @@ export function followSettingsFromOtherWindows(): () => void {
 export function applyLowMemory(value: boolean) {
   updateSettings({ lowMemory: value });
   void engine.setLowMemory(value);
+}
+
+/** Recognizing text in scans is done by the engine, which has to be told.
+ * Every surface that changes it goes through here. */
+export function applyRecognizeText(value: boolean) {
+  updateSettings({ recognizeText: value });
+  void engine.setReaderOcr(value).catch(() => undefined);
 }
 
 /** The OS preference, as a signal.
