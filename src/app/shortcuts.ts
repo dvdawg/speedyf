@@ -145,7 +145,7 @@ const BINDINGS: readonly Binding[] = [
   { key: '+', mod: true, id: 'view.zoomIn', preventAlways: true },
   { key: '-', mod: true, id: 'view.zoomOut', preventAlways: true },
   // ⌘1-9 took the digits for tabs, so "zoom to 100%" sits on ⌘⇧0 beside
-  // ⌘0's fit-page, and fit-width on ⌘⇧9 next to it. Only unshifted digits
+  // Cmd+0's fit-page, and fit-width on Cmd+Shift+9 next to it. Only unshifted digits
   // reach the tabs.
   { key: '0', mod: true, shift: false, id: 'view.fitPage', preventAlways: true },
   { key: '0', mod: true, shift: true, id: 'view.actualSize', preventAlways: true },

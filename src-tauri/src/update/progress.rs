@@ -190,16 +190,16 @@ mod tests {
             "> speedyf@0.1.0 build /Users/me/speedyf",
             "> vite build",
             "vite v6.0.7 building for production...",
-            "✓ 812 modules transformed.",
-            "dist/index.html                  0.62 kB │ gzip:  0.38 kB",
-            "✓ built in 6.12s",
+            "812 modules transformed.",
+            "dist/index.html                  0.62 kB | gzip:  0.38 kB",
+            "built in 6.12s",
         ]);
         assert_eq!(w, BuildWatch::default());
     }
 
     #[test]
     fn cargo_starting_moves_to_rust_and_counts_crates() {
-        let mut w = watch(&["✓ built in 6.12s"]);
+        let mut w = watch(&["built in 6.12s"]);
         assert!(!w.line("        Info Running beforeBuildCommand `pnpm build`"));
         assert!(w.line("     Running [tauri_cli] Command `cargo build --release`"));
         assert_eq!(w.stage, Stage::Rust);
@@ -215,7 +215,7 @@ mod tests {
 
     #[test]
     fn cargo_fetching_starts_rust() {
-        let w = watch(&["✓ built in 6.12s", "    Updating crates.io index"]);
+        let w = watch(&["built in 6.12s", "    Updating crates.io index"]);
         assert_eq!(w.stage, Stage::Rust);
     }
 

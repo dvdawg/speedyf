@@ -195,7 +195,7 @@ export default function App() {
     // Register first, then drain; native routing delivers to exactly one window.
     // Scoped to this window, not the plain `listen` from the event module:
     // that one subscribes with target Any, which receives events emitted to
-    // *every* window — a document handed to one window would be opened by all.
+    // *every* window - a document handed to one window would be opened by all.
     void getCurrentWindow()
       .listen<string[]>('file-open-requested', (event) => {
         for (const p of event.payload) void openInNewTabOrFocus(p);
@@ -233,7 +233,7 @@ export default function App() {
       });
 
     // Native file drag-drop. A PDF let go over the Projects screen is copied
-    // into the library — and filed, when let go on a project row; over the
+    // into the library - and filed, when let go on a project row; over the
     // page thumbnails in edit mode its pages are inserted there; anywhere
     // else it opens in a tab (or focuses the one it is in). The position is
     // relative to the webview; dropPointToCss makes it the CSS pixels the
@@ -347,7 +347,7 @@ export default function App() {
                 {(tab) => {
                   // Sidebar state (open/mode) is window-level, so without this
                   // every open document would mount its own thumbnail list and
-                  // race the others for the one engine thread — for panels
+                  // race the others for the one engine thread - for panels
                   // nobody can see. The Viewer stays mounted either way and
                   // sheds its own page rasters internally.
                   const active = () => tab.id === tabsStore.state.activeId;

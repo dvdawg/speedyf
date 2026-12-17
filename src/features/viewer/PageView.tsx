@@ -3,7 +3,7 @@
  *
  * Overlays live inside an UNROTATED "page space" container that is rotated
  * into place with a single CSS transform, so overlay math never deals with
- * rotation — only the pointer-input path does (via lib/coordinates).
+ * rotation - only the pointer-input path does (via lib/coordinates).
  */
 import {
   createEffect,
@@ -145,7 +145,7 @@ export default function PageView(props: Props) {
     return next;
   };
 
-  /** Every tile the viewport currently wants has settled — decoded, or given
+  /** Every tile the viewport currently wants has settled - decoded, or given
    * up on. A tiled page has no whole-page raster to swap in, so without this
    * its loading placeholder would shimmer under the tiles forever. */
   const tilesSettled = createMemo(() => {
@@ -201,7 +201,7 @@ export default function PageView(props: Props) {
     });
   });
 
-  // Text layout (runs) — fetched only while this page is mounted, and
+  // Text layout (runs) - fetched only while this page is mounted, and
   // again when the page's scanned text has been recognized.
   const [textLayout] = createResource(
     () => {
