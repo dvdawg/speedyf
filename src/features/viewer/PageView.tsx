@@ -36,6 +36,7 @@ import MarkupLayer from '../markup/MarkupLayer';
 import PrepareLayer from '../prepare/PrepareLayer';
 import { preparing } from '../prepare/prepareStore';
 import { reveal } from '../../stores/revealStore';
+import { pageOcrVersion } from '../ocr/ocrStore';
 import type { Rotation } from '../../types/model';
 import { TabContext } from '../../app/TabContext';
 
@@ -195,9 +196,14 @@ export default function PageView(props: Props) {
     });
   });
 
-  // Text layout (runs) — fetched only while this page is mounted.
+  // Text layout (runs) — fetched only while this page is mounted, and
+  // again when the page's scanned text has been recognized.
   const [textLayout] = createResource(
-    () => (srcIndex() === null || !doc.loaded ? null : ([doc.docId, srcIndex()] as const)),
+    () => {
+      const src = srcIndex();
+      if (src === null || !doc.loaded) return null;
+      return [doc.docId, src, pageOcrVersion(doc.docId, src)] as const;
+    },
     async ([docId, src]) => {
       try {
         return await engine.getTextLayout(docId, src as number);

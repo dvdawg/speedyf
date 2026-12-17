@@ -21,6 +21,7 @@ import {
 import { toggleSignaturesPanel } from '../features/signatures/signatureCommands';
 import { openUpdatePanel, updateState } from '../features/update/updateStore';
 import { statusBarLabel } from '../features/update/updateText';
+import { ocrCounts, ocrProgressLabel } from '../features/ocr/ocrStore';
 
 export default function StatusBar() {
   const doc = () => activeTab()?.documentStore.state;
@@ -145,6 +146,9 @@ export default function StatusBar() {
           <span class="sb-dim">
             Indexing text {s()!.indexed}/{s()!.total}
           </span>
+        </Show>
+        <Show when={doc()?.loaded && ocrProgressLabel(ocrCounts(doc()!.docId))}>
+          {(label) => <span class="sb-dim">{label()}</span>}
         </Show>
         <Show when={libraryStore.state.library.scanning}>
           <span class="sb-dim">

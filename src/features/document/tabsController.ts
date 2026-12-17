@@ -48,6 +48,7 @@ import { resumeView } from './resumeView';
 import { abandonPrintFor } from '../print/printStore';
 import { captureView, forgetTab, noteTabSwitch, setNavTabActivator } from '../viewer/navHistory';
 import { popClosedTab, pushClosedTab, type ClosedTab } from './closedTabs';
+import { forgetOcr } from '../ocr/ocrStore';
 
 const MAX_TABS = 30;
 
@@ -302,6 +303,7 @@ export async function closeTab(id: string): Promise<boolean> {
     // is about to be closed underneath it.
     abandonPrintFor(tab.documentStore.state.docId);
     void engine.close(tab.documentStore.state.docId);
+    forgetOcr(tab.documentStore.state.docId);
   }
   tab.citationStore.dispose();
   removeTab(id);

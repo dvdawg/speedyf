@@ -70,6 +70,7 @@ import { installPlatformTitlebar } from '../lib/titlebar';
 import PresentOverlay from '../features/present/PresentOverlay';
 import { installPresentKeys } from '../features/present/presentKeys';
 import { installPresentEvents } from '../features/present/presentStore';
+import { applyOcrProgress } from '../features/ocr/ocrStore';
 
 export default function App() {
   /** What the overlay says while a file is held over the window; null when
@@ -164,6 +165,22 @@ export default function App() {
       .then((unlisten) => {
         if (disposed) unlisten();
         else unlistenProgress = unlisten;
+      });
+
+    // A scanned page's text was recognized: its text layer is fetched
+    // again (PageView keys on the page's OCR version) and an active search
+    // in its tab runs again over the new text.
+    let unlistenOcr: (() => void) | undefined;
+    void engine
+      .onOcrProgress((p) => {
+        applyOcrProgress(p);
+        if (p.page === null) return;
+        const tab = tabsStore.state.tabs.find((t) => t.documentStore.state.docId === p.docId);
+        tab?.searchStore.refresh();
+      })
+      .then((unlisten) => {
+        if (disposed) unlisten();
+        else unlistenOcr = unlisten;
       });
 
     // Files the OS asked us to open (double-click, "Open With", Dock drop):
@@ -270,6 +287,8 @@ export default function App() {
 
     // apply persisted low-memory budget at startup
     if (settings.lowMemory) void engine.setLowMemory(true);
+    // Recognizing scanned pages is on in the engine unless turned off here.
+    if (!settings.recognizeText) void engine.setReaderOcr(false);
     // The engine decides whether a lookup may go out; the setting lives here.
     void engine.librarySetLookup(settings.onlineLookup, settings.lookupContact, settings.s2Key);
     void libraryStore.initializeLibrary();
@@ -287,6 +306,7 @@ export default function App() {
       stopMenu?.();
       stopUpdates?.();
       unlistenProgress?.();
+      unlistenOcr?.();
       unlistenOpen?.();
       unlistenDrop?.();
       unlistenClose?.();
