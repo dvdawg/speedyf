@@ -122,7 +122,9 @@ fn steps(
         _ => return Err(Refusal::NotARepo(cfg.checkout.clone()).into()),
     }
     let folder = cfg.app_bundle.parent().unwrap_or(&cfg.app_bundle);
-    if !writable(folder) {
+    // The installer swaps the whole app when it can write its folder, or
+    // else the app's Contents, when the app is the user's own.
+    if !writable(folder) && !writable(&cfg.app_bundle) {
         return Err(Refusal::NotWritable(folder.to_path_buf()).into());
     }
     let status = git(&["status", "--porcelain", "--untracked-files=no"])

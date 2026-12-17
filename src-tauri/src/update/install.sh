@@ -16,10 +16,21 @@ state=$4
 commit=$5
 open_cmd=${SPEEDYF_OPEN:-open}
 wait_secs=${SPEEDYF_WAIT_SECONDS:-60}
-new="$target.new"
-old="$target.old"
-bad="$target.bad"
 log="$state/install.log"
+
+# What gets swapped: the whole app when its folder can take new entries, or
+# else, for an app the user owns in a folder they can't write to (a
+# non-admin account's /Applications), the app's Contents inside it.
+if [ -w "$(dirname "$target")" ]; then
+  from=$staged
+  into=$target
+else
+  from=$staged/Contents
+  into=$target/Contents
+fi
+new="$into.new"
+old="$into.old"
+bad="$into.bad"
 
 mkdir -p "$state"
 
@@ -52,7 +63,7 @@ running() {
   pgrep -f "$target/Contents/MacOS/" >/dev/null 2>&1
 }
 
-say "installing $commit from $staged into $target"
+say "installing $commit from $from into $into"
 
 # 1. Wait for SpeedyF to quit. If it doesn't, touch nothing: it is still open.
 waited=0
@@ -67,7 +78,7 @@ done
 
 # 2. Copy the new build next to the installed one.
 rm -rf "$new"
-if ! copy "$staged" "$new" >>"$log" 2>&1; then
+if ! copy "$from" "$new" >>"$log" 2>&1; then
   rm -rf "$new"
   result failed "SpeedyF couldn't copy the update into place, so it kept the previous version."
   launch "$target"
@@ -76,14 +87,14 @@ fi
 
 # 3. Swap them, putting the old one back if the second move fails.
 rm -rf "$old"
-if ! mv "$target" "$old" >>"$log" 2>&1; then
+if ! mv "$into" "$old" >>"$log" 2>&1; then
   rm -rf "$new"
   result failed "SpeedyF couldn't move the previous version aside, so it kept it."
   launch "$target"
   exit 1
 fi
-if ! mv "$new" "$target" >>"$log" 2>&1; then
-  mv "$old" "$target" >>"$log" 2>&1
+if ! mv "$new" "$into" >>"$log" 2>&1; then
+  mv "$old" "$into" >>"$log" 2>&1
   rm -rf "$new"
   result failed "SpeedyF couldn't move the update into place, so it kept the previous version."
   launch "$target"
@@ -120,12 +131,12 @@ while running && [ "$waited" -lt 5 ]; do
 done
 pkill -KILL -f "$target/Contents/MacOS/" >/dev/null 2>&1
 rm -rf "$bad"
-if mv "$target" "$bad" >>"$log" 2>&1 && mv "$old" "$target" >>"$log" 2>&1; then
+if mv "$into" "$bad" >>"$log" 2>&1 && mv "$old" "$into" >>"$log" 2>&1; then
   rm -rf "$bad"
   result rolledBack "The new build didn't start, so SpeedyF put the previous version back."
 else
   # Leave whichever app is still at the target path.
-  [ -e "$target" ] || mv "$bad" "$target" >>"$log" 2>&1
+  [ -e "$into" ] || mv "$bad" "$into" >>"$log" 2>&1
   result failed "The new build didn't start, and SpeedyF couldn't put the previous version back. It is beside the app, with .old at the end of its name."
 fi
 launch "$target"
