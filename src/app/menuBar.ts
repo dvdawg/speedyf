@@ -93,6 +93,7 @@ const DOCUMENT_MENUS: readonly MenuNode[] = [
     sep,
     cmd('file.save'),
     cmd('file.saveAs'),
+    cmd('file.saveRecognizedText'),
     sep,
     cmd('forms.importData'),
     cmd('forms.exportData'),

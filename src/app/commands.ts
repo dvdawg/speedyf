@@ -75,6 +75,7 @@ import { toggleShortcutSheet } from '../features/shortcuts/shortcutSheetStore';
 import { startPresenting } from '../features/present/presentStore';
 import { installUpdate, updateState } from '../features/update/updateStore';
 import { CANT_UPDATE, menuTitle } from '../features/update/updateText';
+import { hasRecognizedText } from '../features/ocr/ocrStore';
 
 /** Listed rather than only typed so a test can check every group is used —
  * an empty heading is a palette section nobody can reach. */
@@ -331,6 +332,18 @@ const ALL_COMMANDS: readonly Command[] = [
     enabled: loaded,
     run: (ctx) => {
       if (ctx.tab) void saveDocument(ctx.tab, true);
+    },
+  },
+  {
+    id: 'file.saveRecognizedText',
+    title: 'Save with Recognized Text...',
+    group: 'File',
+    keywords: ['ocr', 'searchable', 'scan', 'scanned', 'text layer', 'invisible text'],
+    enabled: (ctx) =>
+      loaded(ctx) && !state(ctx)?.saving && hasRecognizedText(state(ctx)?.docId ?? -1),
+    disabledReason: 'no page of this document had its text recognized',
+    run: (ctx) => {
+      if (ctx.tab) void saveDocument(ctx.tab, true, { recognizedText: true });
     },
   },
   {
