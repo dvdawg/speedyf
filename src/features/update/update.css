@@ -1,64 +1,317 @@
-/* Install Update's panel (UpdatePanel.tsx) and its Settings row. Every value
-   is a token, and each piece borrows a look the app already has: the step
-   markers are the project graph's nodes, the error is the inset the graph
-   and the extension cards use, the log is the extension log's surface. */
-.modal.update-panel {
-  width: min(520px, calc(100vw - 40px));
-}
+/* Install Update: the status bar item and its popover (UpdateItem.tsx,
+   UpdatePopover.tsx), the failure sheet (UpdateFailure.tsx) and the
+   Settings row. Every value is a token. The popover is the menus' raised
+   surface with a sheet's padding; the error is the inset the graph and the
+   extension cards use; the log is the extension log's surface. */
 
-.update-steps {
-  margin: var(--space-4) 0 var(--space-12);
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: var(--space-6);
-}
-
-.update-steps li {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  color: var(--ink-muted);
-}
-
-.update-steps li[data-state='current'] {
-  color: var(--ink);
-  font-weight: 500;
-}
-
-.update-steps li[data-state='failed'] {
-  color: var(--danger-ink);
-}
-
-.update-marker {
+/* ---------- the status bar item ---------- */
+.sb-update-wrap {
+  position: relative;
+  display: inline-flex;
   flex: none;
-  width: 16px;
-  height: 16px;
+}
+
+.sb-update {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: var(--space-6);
+  height: 18px;
+  padding: 0 var(--space-6);
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  cursor: default;
 }
 
-/* The running step's clock, after its name: quiet, and fixed-width digits
-   so the line does not shimmer as it counts. */
-.update-timing {
-  margin-left: auto;
-  color: var(--ink-muted);
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
+.sb-update:hover,
+.sb-update[aria-expanded='true'] {
+  background: var(--row-hover);
 }
 
-/* The step under way: a selected node in the graph, filled in the accent. */
+.sb-update.sb-warn {
+  color: var(--warn-ink);
+}
+
+/* Working: a ring with its top in the accent, turning. With reduced motion
+   it stands still and still reads as "under way" beside its words. */
+.update-ring {
+  flex: none;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: var(--radius-full);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .update-ring {
+    animation: update-spin 0.9s linear infinite;
+  }
+}
+
+@keyframes update-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Waiting on you: the accent dot, as a selected node in the graph. */
 .update-dot {
-  width: 8px;
-  height: 8px;
+  flex: none;
+  width: 7px;
+  height: 7px;
   border-radius: var(--radius-full);
   background: var(--accent);
 }
 
-.update-hint {
-  margin: 0 0 var(--space-12);
+/* ---------- the popover ---------- */
+.update-pop {
+  position: absolute;
+  right: 0;
+  /* Clear of the status bar by the gap a menu keeps from its button. */
+  bottom: calc(100% + 9px);
+  z-index: var(--z-popover);
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  padding: var(--space-12);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--ink);
+  font-size: var(--fs-md);
+  line-height: 1.45;
+  white-space: normal;
+  text-align: left;
+  cursor: default;
+}
+
+.update-pop-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-8);
+  font-weight: 600;
+}
+
+.update-pop-head small {
+  flex: none;
+  color: var(--ink-faint);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+
+.update-pop-big {
+  font-size: var(--fs-lg);
+}
+
+.update-pop-line {
+  margin: var(--space-2) 0 0;
   color: var(--ink-muted);
+  font-size: var(--fs-sm);
+}
+
+/* What the update brings: the hint inset, a short hash and a subject. */
+.update-commits {
+  max-height: 112px;
+  margin: 10px 0 0;
+  padding: var(--space-4) 0;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+}
+
+.update-commits li {
+  display: flex;
+  gap: var(--space-8);
+  min-width: 0;
+  padding: var(--space-2) var(--space-8);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+
+.update-commits li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.update-commits code {
+  flex: none;
+  padding-top: 1px;
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+.update-commits .update-commits-more {
+  color: var(--ink-faint);
+  font-size: var(--fs-xs);
+}
+
+/* The stages: one segment each, sized by the last run, a few px at least. */
+.update-seg {
+  display: flex;
+  gap: var(--space-2);
+  height: 8px;
+  margin-top: var(--space-8);
+}
+
+.update-seg i {
+  position: relative;
+  flex-basis: 0;
+  min-width: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-s);
+  background: var(--surface-sunken);
+}
+
+.update-seg i[data-state='done'] {
+  background: var(--accent);
+}
+
+.update-seg i[data-state='current']::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--fill);
+  background: var(--accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .update-seg i[data-state='current']::after {
+    transition: width 200ms ease-out;
+  }
+}
+
+/* Laid out as the segments are, so each name starts under its own. */
+.update-seg-labels {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  color: var(--ink-faint);
+  font-size: var(--fs-xs);
+}
+
+.update-seg-labels span {
+  display: flex;
+  flex-basis: 0;
+  min-width: 6px;
+  white-space: nowrap;
+}
+
+.update-seg-labels span.is-current {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.update-seg-labels span.is-end {
+  justify-content: flex-end;
+}
+
+.update-pop-rule {
+  margin: 10px calc(-1 * var(--space-12));
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.update-pop-detail {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px var(--space-12);
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.update-pop-detail dt {
+  color: var(--ink-muted);
+}
+
+.update-pop-detail dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.update-pop-detail dd.is-mono {
+  padding-top: 1px;
+  color: var(--ink-faint);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+
+.update-pop .update-log {
+  max-height: 160px;
+  margin: 10px 0 0;
+}
+
+.update-pop-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-6);
+  margin-top: var(--space-12);
+}
+
+.update-pop-buttons {
+  display: flex;
+  gap: var(--space-6);
+}
+
+.update-pop .primary-btn {
+  min-width: 0;
+  padding: 0 var(--space-12);
+}
+
+/* Later and Cancel: there, but quiet beside the one thing to do. */
+.update-quiet-btn {
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-md);
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-m);
+  background: transparent;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: var(--fs-md);
+  white-space: nowrap;
+  cursor: default;
+}
+
+.update-quiet-btn:hover {
+  background: var(--row-hover);
+  color: var(--ink);
+}
+
+/* Show log: a link, since it only reveals. */
+.update-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 2px;
+  cursor: default;
+}
+
+.update-link:hover {
+  color: var(--ink);
+}
+
+/* ---------- the failure sheet ---------- */
+.modal.update-panel {
+  width: min(520px, calc(100vw - 40px));
 }
 
 /* As .graph-error and .ext-error: a soft danger inset. */
