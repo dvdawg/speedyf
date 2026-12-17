@@ -5,6 +5,7 @@
  * ordinary unit test as a result.
  */
 import { matchScore, usageBoost } from './fuzzyScore';
+import { hasDistinctLabels, resolvePageInput } from '../../lib/pageLabels';
 
 export interface Candidate {
   key: string;
@@ -179,17 +180,24 @@ export function rankCandidates(
   ).sort((a, b) => (best.get(b.group) ?? 0) - (best.get(a.group) ?? 0));
 }
 
-/** A bare number is a page, not a search. Returns the 1-based page, or null.
+/** A bare number is a page, not a search; so is a printed page label
+ * ("xii") or `#12`, for a document with labels (see lib/pageLabels.ts).
+ * Returns the 1-based physical page, or null.
  *
  * Out-of-range numbers return null rather than clamping: offering "go to page
  * 900" in a 30-page document would be a lie.
  */
-export function pageJumpTarget(query: string, pageCount: number): number | null {
+export function pageJumpTarget(
+  query: string,
+  pageCount: number,
+  labels: readonly (string | null)[] = []
+): number | null {
   const trimmed = query.trim();
-  if (!/^\d{1,7}$/.test(trimmed)) return null;
-  const page = Number(trimmed);
-  if (page < 1 || page > pageCount) return null;
-  return page;
+  const labelled = hasDistinctLabels(labels);
+  // Without labels only a bare number counts; `#12` is a label-era escape.
+  if (!labelled && !/^\d{1,7}$/.test(trimmed)) return null;
+  const page = resolvePageInput(trimmed, labelled ? labels : [], pageCount);
+  return page === null ? null : page + 1;
 }
 
 /** Every row in draw order, for keyboard movement across group boundaries. */

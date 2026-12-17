@@ -39,6 +39,8 @@ import { popupMenu } from '../../lib/nativeMenu';
 import { thumbnailMenuEntries } from '../viewer/pageMenu';
 import { beginPointerDrag } from '../projects/pointerDrag';
 import { isNoopMove, thumbDropIndex } from './thumbDrop';
+import { pageLabelsOf } from '../viewer/pageLabelsStore';
+import { pageDisplayLabel } from '../../lib/pageLabels';
 
 const THUMB_W = 148;
 const SLOT_PAD = 30; // label + spacing
@@ -48,6 +50,7 @@ export default function PageThumbnails() {
   const tab = useContext(TabContext)!;
   const { documentStore, viewport: vp, zoom } = tab;
   const doc = documentStore.state;
+  const labels = createMemo(() => pageLabelsOf(doc));
   let scroller!: HTMLDivElement;
   const [scrollTop, setScrollTop] = createSignal(0);
   const [viewH, setViewH] = createSignal(600);
@@ -465,7 +468,7 @@ export default function PageThumbnails() {
                       )}
                     </Show>
                     <div class="thumb-meta">
-                      <span class="thumb-num">{i + 1}</span>
+                      <span class="thumb-num">{pageDisplayLabel(labels(), i)}</span>
                       <Show when={vp.state.editMode}>
                         <span class="thumb-ops">
                           <IconButton

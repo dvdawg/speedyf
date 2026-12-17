@@ -183,6 +183,16 @@ describe('pageJumpTarget', () => {
   it('ignores anything that is not purely a number', () => {
     expect(pageJumpTarget('page 12', 30)).toBeNull();
     expect(pageJumpTarget('12a', 30)).toBeNull();
+    expect(pageJumpTarget('#12', 30)).toBeNull();
+  });
+
+  it('reads printed page labels in a labelled document', () => {
+    const labels = ['i', 'ii', 'iii', '1', '2', '3'];
+    expect(pageJumpTarget('ii', 6, labels)).toBe(2);
+    expect(pageJumpTarget('III', 6, labels)).toBe(3);
+    expect(pageJumpTarget('2', 6, labels)).toBe(5);
+    expect(pageJumpTarget('#2', 6, labels)).toBe(2);
+    expect(pageJumpTarget('tool', 6, labels)).toBeNull();
   });
 });
 
