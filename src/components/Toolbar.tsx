@@ -36,6 +36,7 @@ import {
 import { saveDocument } from '../features/document/controller';
 import { openFromDialog } from '../features/document/tabsController';
 import { activeTab, tabsStore } from '../stores/tabsStore';
+import { stepPage } from '../lib/coordinates/layout';
 import { looksLikeDeck, startPresenting } from '../features/present/presentStore';
 import {
   canGoBack,
@@ -80,6 +81,21 @@ export default function Toolbar() {
       const tab = activeTab();
       if (tab) jumpToPage(tab, n - 1);
     }
+  };
+
+  /** Previous/next page, or spread in a two-page layout. */
+  const stepBy = (direction: 1 | -1) => {
+    const tab = activeTab();
+    if (!tab) return;
+    const vp = tab.viewport.state;
+    tab.viewport.requestScrollToPage(
+      stepPage(pageCount(), vp.pageLayout, vp.currentPage, direction)
+    );
+  };
+  const onLastRow = () => {
+    const vp = activeTab()?.viewport.state;
+    if (!vp) return true;
+    return stepPage(pageCount(), vp.pageLayout, vp.currentPage, 1) <= vp.currentPage;
   };
 
   const commitZoomInput = (raw: string) => {
@@ -214,22 +230,14 @@ export default function Toolbar() {
           <IconButton
             label="Previous page (Page Up)"
             disabled={!loaded() || (activeTab()?.viewport.state.currentPage ?? 0) <= 0}
-            onClick={() => {
-              const tab = activeTab();
-              if (tab) tab.viewport.requestScrollToPage(tab.viewport.state.currentPage - 1);
-            }}
+            onClick={() => stepBy(-1)}
           >
             <IconChevronUp />
           </IconButton>
           <IconButton
             label="Next page (Page Down)"
-            disabled={
-              !loaded() || (activeTab()?.viewport.state.currentPage ?? 0) >= pageCount() - 1
-            }
-            onClick={() => {
-              const tab = activeTab();
-              if (tab) tab.viewport.requestScrollToPage(tab.viewport.state.currentPage + 1);
-            }}
+            disabled={!loaded() || onLastRow()}
+            onClick={() => stepBy(1)}
           >
             <IconChevronDown />
           </IconButton>

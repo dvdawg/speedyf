@@ -20,7 +20,12 @@ import {
 import { VIEW_PADDING } from '../../stores/viewportStore';
 import type { AnchorPoint } from '../../lib/coordinates/coords';
 import { bucketForScale, wheelZoomFactor } from '../../lib/coordinates/coords';
-import { pageIndexAt, visibleRange } from '../../lib/coordinates/layout';
+import {
+  pageIndexAt,
+  pageIndexAtPoint,
+  rowTopOf,
+  visibleRange,
+} from '../../lib/coordinates/layout';
 import PageView from './PageView';
 import { openFromDialog } from '../document/tabsController';
 import { IconOpen } from '../../components/icons';
@@ -186,9 +191,11 @@ function ViewerContent(props: { tab: TabRecord }) {
     );
     const rect = range.getBoundingClientRect();
     if (rect.height === 0 && rect.width === 0) return;
-    const contentY = rect.top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    const box = scroller.getBoundingClientRect();
+    const contentY = rect.top - box.top + scroller.scrollTop;
+    const contentX = rect.left - box.left + scroller.scrollLeft;
     const l = layout();
-    const page = pageIndexAt(l, contentY);
+    const page = pageIndexAtPoint(l, contentX, contentY);
     const geom = documentStore.state.pages[page];
     const pageTop = l.tops[page];
     if (!geom || pageTop === undefined) return;
@@ -256,6 +263,7 @@ function ViewerContent(props: { tab: TabRecord }) {
         // long tail of digits out of storage.
         zoom: Math.round(vp.state.zoom * 1e4) / 1e4,
         fitMode: vp.state.fitMode,
+        pageLayout: vp.state.pageLayout,
       });
     }, 500);
   };
@@ -264,7 +272,7 @@ function ViewerContent(props: { tab: TabRecord }) {
   // already fits) is still a change worth remembering.
   createEffect(
     on(
-      () => [vp.state.zoom, vp.state.fitMode],
+      () => [vp.state.zoom, vp.state.fitMode, vp.state.pageLayout],
       () => rememberPosition(),
       { defer: true }
     )
@@ -411,6 +419,19 @@ function ViewerContent(props: { tab: TabRecord }) {
     });
   });
 
+  /** In a spread zoomed wider than the view, a jump to the page off to one
+   * side brings it in sideways too. Nothing moves when any of it shows. */
+  const revealHorizontally = (page: number) => {
+    const l = layout();
+    const left = l.lefts[page];
+    const width = l.widths[page];
+    if (left === undefined || width === undefined) return;
+    const viewLeft = scroller.scrollLeft;
+    const viewRight = viewLeft + vp.state.containerW;
+    if (left + width > viewLeft && left < viewRight) return;
+    scroller.scrollLeft = Math.max(0, left - VIEW_PADDING);
+  };
+
   // Programmatic scroll requests (page navigation, search jumps).
   createEffect(() => {
     // These are commands, not durable viewport state. Leaving the last page
@@ -434,14 +455,20 @@ function ViewerContent(props: { tab: TabRecord }) {
       // resize between the request and this callback must not use stale page
       // coordinates.
       const l = layout();
-      const top = l.tops[req.page];
+      const pageTop = l.tops[req.page];
       const height = l.heights[req.page];
-      if (top === undefined || height === undefined) return;
+      if (pageTop === undefined || height === undefined) return;
+      // A plain page jump lands on the top of its spread, so the taller page
+      // beside a shorter one is not cut off; anything aimed at a place on the
+      // page is measured from the page itself.
+      const plain = req.fraction === undefined && req.offsetCss === undefined;
+      const top = plain ? (rowTopOf(l, req.page) ?? pageTop) : pageTop;
       scroller.scrollTop = Math.max(
         0,
         top - VIEW_PADDING + (req.fraction ?? 0) * height + (req.offsetCss ?? 0)
       );
       if (req.left !== undefined) scroller.scrollLeft = req.left;
+      else revealHorizontally(req.page);
     };
 
     // A restored reading position has to outlast the initial fit: the
