@@ -135,6 +135,7 @@ fn a_form_survives_a_save_with_its_values() {
     let plan = EditPlan {
         pages: vec![PlanPage {
             src_index: Some(0),
+            source: None,
             width_pt: 300.0,
             height_pt: 400.0,
             rotation: 0,
@@ -207,6 +208,7 @@ fn text_field_updates_its_saved_appearance_without_button_edits() {
     let plan = EditPlan {
         pages: vec![PlanPage {
             src_index: Some(0),
+            source: None,
             width_pt: 300.0,
             height_pt: 400.0,
             rotation: 0,
@@ -273,6 +275,7 @@ fn shared_text_fields_save_multiline_values_and_can_be_cleared() {
             pages: (0..2)
                 .map(|index| PlanPage {
                     src_index: Some(index),
+                    source: None,
                     width_pt: 300.0,
                     height_pt: 400.0,
                     rotation: 0,
@@ -462,6 +465,7 @@ pub(super) fn one_page_plan() -> EditPlan {
     EditPlan {
         pages: vec![PlanPage {
             src_index: Some(0),
+            source: None,
             width_pt: 300.0,
             height_pt: 400.0,
             rotation: 0,

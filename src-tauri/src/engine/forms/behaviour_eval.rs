@@ -143,6 +143,7 @@ fn save() {
                 .enumerate()
                 .map(|(i, (w, h))| PlanPage {
                     src_index: Some(i as u32),
+                    source: None,
                     width_pt: *w,
                     height_pt: *h,
                     rotation: 0,

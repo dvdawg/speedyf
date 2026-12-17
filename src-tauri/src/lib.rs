@@ -410,6 +410,7 @@ pub fn run() {
             windows::detach_tab,
             windows::window_tab_snapshot,
             windows::accept_window_tab,
+            windows::claim_documents,
             windows::decline_window_tab,
             windows::take_window_restore,
             windows::open_in_new_window,

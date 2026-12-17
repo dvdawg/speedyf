@@ -1293,6 +1293,7 @@ mod tests {
     fn page(src_index: Option<u32>) -> PlanPage {
         PlanPage {
             src_index,
+            source: None,
             width_pt: 300.0,
             height_pt: 400.0,
             rotation: 0,
@@ -1708,6 +1709,7 @@ mod eval {
                 .iter()
                 .map(|slot| PlanPage {
                     src_index: *slot,
+                    source: None,
                     width_pt: 612.0,
                     height_pt: 792.0,
                     rotation: 0,

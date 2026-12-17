@@ -2642,19 +2642,43 @@ fn do_build_print_pdf(
         let d = state.doc(doc)?;
         (d.path.clone(), d.password.clone())
     };
+    let aux = aux_sources(state, &plan)?;
     // A printout is a throwaway file: rewriting a signed source for it
     // breaks nothing.
     let options = save::SaveOptions {
         allow_signed_rewrite: true,
     };
-    save::build_output_with(
+    save::build_output_from(
         state.pdfium,
         &src_path,
         password.as_deref(),
         &plan,
         dest,
         options,
+        &aux,
     )
+}
+
+/// The open documents `plan` inserts pages from, as the save reads them:
+/// each one's file and the password it was opened with.
+fn aux_sources(state: &WorkerState, plan: &EditPlan) -> AppResult<save::AuxSources> {
+    let mut aux = save::AuxSources::new();
+    for id in plan.pages.iter().filter_map(|page| page.source) {
+        if aux.contains_key(&id) {
+            continue;
+        }
+        let d = state.docs.get(&id).ok_or_else(|| {
+            AppError::Unsupported("a document pages were inserted from is no longer open".into())
+        })?;
+        aux.insert(
+            id,
+            save::AuxSource {
+                path: d.path.clone(),
+                password: d.password.clone(),
+            },
+        );
+    }
+    Ok(aux)
 }
 
 /// Put a signed file in place: written to a sibling, opened once to check
@@ -2782,6 +2806,7 @@ fn do_save(
             "password protection rewrites the file, which would break its signatures".into(),
         ));
     }
+    let aux = aux_sources(state, &plan)?;
     let pdfium = state.pdfium;
     let bindings = state.bindings;
     let expected_pages = plan.pages.len();
@@ -2793,13 +2818,14 @@ fn do_save(
             let options = save::SaveOptions {
                 allow_signed_rewrite,
             };
-            save::build_output_with(
+            save::build_output_from(
                 pdfium,
                 &src_path,
                 password.as_deref(),
                 &plan,
                 temp_path,
                 options,
+                &aux,
             )?;
             protect::encrypt_file(temp_path, &target)
         },

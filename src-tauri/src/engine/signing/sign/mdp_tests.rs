@@ -42,6 +42,7 @@ fn plan_with(annots: Vec<PlanAnnot>, form: Vec<(String, String)>) -> EditPlan {
     EditPlan {
         pages: vec![PlanPage {
             src_index: Some(0),
+            source: None,
             width_pt: 300.0,
             height_pt: 400.0,
             rotation: 0,

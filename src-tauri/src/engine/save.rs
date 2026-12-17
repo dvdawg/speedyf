@@ -980,7 +980,13 @@ fn carry_structure(
     plan: &EditPlan,
     out_path: &Path,
 ) -> AppResult<()> {
-    let layout: Vec<Option<u32>> = plan.pages.iter().map(|page| page.src_index).collect();
+    // A page inserted from another PDF is a page the source never had: the
+    // outline and destinations carried across do not point at it.
+    let layout: Vec<Option<u32>> = plan
+        .pages
+        .iter()
+        .map(|page| page.src_index.filter(|_| page.source.is_none()))
+        .collect();
     let bytes = std::fs::read(out_path)?;
     let (updated, carried) = match carry::carry_catalog(src_path, password, &layout, &bytes) {
         Ok(Some(result)) => result,
@@ -1016,8 +1022,19 @@ fn preserves_source_pages(plan: &EditPlan, src_page_count: u16) -> bool {
             .pages
             .iter()
             .enumerate()
-            .all(|(index, page)| page.src_index == Some(index as u32))
+            .all(|(index, page)| page.source.is_none() && page.src_index == Some(index as u32))
 }
+
+/// Another open PDF that plan pages were inserted from, as the save reads it:
+/// its own file, opened afresh with its own password.
+#[derive(Clone, Debug)]
+pub struct AuxSource {
+    pub path: String,
+    pub password: Option<String>,
+}
+
+/// The documents a plan's inserted pages come from, by `PlanPage::source`.
+pub type AuxSources = HashMap<crate::engine::types::DocId, AuxSource>;
 
 /// Build the output document from `plan` and write it to `out_path`.
 ///
@@ -1069,6 +1086,30 @@ pub fn build_output_with(
     out_path: &Path,
     options: SaveOptions,
 ) -> AppResult<()> {
+    build_output_from(
+        pdfium,
+        src_path,
+        password,
+        plan,
+        out_path,
+        options,
+        &AuxSources::new(),
+    )
+}
+
+/// `build_output_with`, for a plan that also takes pages from other PDFs:
+/// each `PlanPage::source` names one of `aux`. Those pages are imported
+/// with `FPDF_ImportPages` from their own document, like the source's own,
+/// and then edited like any other page.
+pub fn build_output_from(
+    pdfium: &Pdfium,
+    src_path: &str,
+    password: Option<&str>,
+    plan: &EditPlan,
+    out_path: &Path,
+    options: SaveOptions,
+    aux: &AuxSources,
+) -> AppResult<()> {
     // A signed source is read once more here, to trim what PDFium appends
     // to it down to what actually changed (see `minimal_update`).
     let signed_source = std::fs::read(src_path)
@@ -1088,20 +1129,39 @@ pub fn build_output_with(
         info_entries(&src)
     };
 
+    // Every other document a page is inserted from, opened once each.
+    let mut others: HashMap<crate::engine::types::DocId, PdfDocument<'_>> = HashMap::new();
+    for id in plan.pages.iter().filter_map(|page| page.source) {
+        if others.contains_key(&id) {
+            continue;
+        }
+        let other = aux.get(&id).ok_or_else(|| {
+            AppError::Unsupported("a document pages were inserted from is no longer open".into())
+        })?;
+        let document = pdfium
+            .load_pdf_from_file(&other.path, other.password.as_deref())
+            .map_err(|e| {
+                AppError::Malformed(format!("cannot reopen {}: {e:?}", other.path))
+            })?;
+        others.insert(id, document);
+    }
+
     let mut out = if edit_in_place {
         src
     } else {
         let mut fresh = pdfium.create_new_pdf()?;
 
-        // 1) assemble pages: coalesce consecutive source pages into single
-        //    FPDF_ImportPages calls (1-based index list), create blanks inline.
+        // 1) assemble pages: coalesce consecutive pages of one document into
+        //    single FPDF_ImportPages calls (1-based index list), create
+        //    blanks inline.
         let mut dest: u16 = 0;
         let mut i = 0;
         while i < plan.pages.len() {
             if plan.pages[i].src_index.is_some() {
+                let from = plan.pages[i].source;
                 let mut list = String::new();
                 let mut j = i;
-                while j < plan.pages.len() {
+                while j < plan.pages.len() && plan.pages[j].source == from {
                     if let Some(s) = plan.pages[j].src_index {
                         if !list.is_empty() {
                             list.push(',');
@@ -1112,9 +1172,13 @@ pub fn build_output_with(
                         break;
                     }
                 }
+                let document = match from {
+                    Some(id) => &others[&id],
+                    None => &src,
+                };
                 fresh
                     .pages_mut()
-                    .copy_pages_from_document(&src, &list, dest)
+                    .copy_pages_from_document(document, &list, dest)
                     .map_err(|e| AppError::Internal(format!("page import failed: {e:?}")))?;
                 dest += (j - i) as u16;
                 i = j;
@@ -1265,6 +1329,7 @@ mod tests {
     fn plan_page(src_index: Option<u32>, rotation: u16) -> PlanPage {
         PlanPage {
             src_index,
+            source: None,
             width_pt: 360.0,
             height_pt: 480.0,
             rotation,
@@ -1360,6 +1425,214 @@ mod tests {
         assert!(text_order[3].contains("SOURCE-C"));
         assert!(text_order[4].trim().is_empty());
         assert_eq!(rotations, vec![0, 180, 180, 270, 270]);
+    }
+
+    /// A second PDF, its pages labelled OTHER-X and OTHER-Y, the second
+    /// turned a quarter.
+    fn create_other_fixture(pdfium: &Pdfium, path: &Path) {
+        let mut document = pdfium.create_new_pdf().expect("create fixture");
+        let font = document.fonts_mut().helvetica();
+        for (label, rotation) in [
+            ("OTHER-X", PdfPageRenderRotation::None),
+            ("OTHER-Y", PdfPageRenderRotation::Degrees90),
+        ] {
+            let mut page = document
+                .pages_mut()
+                .create_page_at_end(PdfPagePaperSize::Custom(
+                    PdfPoints::new(500.0),
+                    PdfPoints::new(250.0),
+                ))
+                .expect("create fixture page");
+            let mut text = PdfPageTextObject::new(&document, label, font, PdfPoints::new(22.0))
+                .expect("create fixture text");
+            text.translate(PdfPoints::new(36.0), PdfPoints::new(120.0))
+                .expect("position fixture text");
+            page.objects_mut()
+                .add_text_object(text)
+                .expect("add fixture text");
+            page.set_rotation(rotation);
+        }
+        document.save_to_file(path).expect("save fixture");
+    }
+
+    fn empty_plan(pages: Vec<PlanPage>) -> EditPlan {
+        EditPlan {
+            pages,
+            form: Vec::new(),
+            form_buttons: Vec::new(),
+            form_choices: Vec::new(),
+            scrub: Default::default(),
+            form_display: Vec::new(),
+            form_design: None,
+        }
+    }
+
+    fn from_other(src_index: u32, rotation: u16) -> PlanPage {
+        PlanPage {
+            source: Some(7),
+            ..plan_page(Some(src_index), rotation)
+        }
+    }
+
+    fn other_sources(other: &Path) -> AuxSources {
+        AuxSources::from([(
+            7,
+            AuxSource {
+                path: other.to_string_lossy().into_owned(),
+                password: None,
+            },
+        )])
+    }
+
+    fn page_texts(pdfium: &Pdfium, path: &Path) -> (Vec<String>, Vec<u16>) {
+        let saved = pdfium
+            .load_pdf_from_file(path, None)
+            .expect("reopen output");
+        let mut texts = Vec::new();
+        let mut rotations = Vec::new();
+        for index in 0..saved.pages().len() {
+            let page = saved.pages().get(index).expect("saved page");
+            texts.push(page.text().expect("page text").all());
+            rotations.push(rotation_degrees(&page));
+        }
+        (texts, rotations)
+    }
+
+    #[test]
+    fn inserted_pages_are_imported_from_their_own_document() {
+        let _guard = pdfium_init::test_guard();
+        let pdfium = test_pdfium();
+        let dir = tempfile::tempdir().expect("temp dir");
+        let source = dir.path().join("source.pdf");
+        let other = dir.path().join("other.pdf");
+        let output = dir.path().join("output.pdf");
+        create_source_fixture(&pdfium, &source);
+        create_other_fixture(&pdfium, &other);
+
+        // Source, two inserted pages (one turned, one duplicated), a blank,
+        // the source again: runs of one document coalesce, runs of two do not.
+        let plan = empty_plan(vec![
+            plan_page(Some(0), 0),
+            from_other(1, 90),
+            from_other(0, 0),
+            from_other(0, 0),
+            plan_page(Some(2), 0),
+            plan_page(None, 0),
+            plan_page(Some(1), 0),
+        ]);
+        build_output_from(
+            &pdfium,
+            source.to_str().expect("source path"),
+            None,
+            &plan,
+            &output,
+            SaveOptions::default(),
+            &other_sources(&other),
+        )
+        .expect("build output with inserted pages");
+
+        let (texts, rotations) = page_texts(&pdfium, &output);
+        assert_eq!(texts.len(), 7);
+        assert!(texts[0].contains("SOURCE-A"));
+        assert!(texts[1].contains("OTHER-Y"));
+        assert!(texts[2].contains("OTHER-X"));
+        assert!(texts[3].contains("OTHER-X"));
+        assert!(texts[4].contains("SOURCE-C"));
+        assert!(texts[5].trim().is_empty());
+        assert!(texts[6].contains("SOURCE-B"));
+        // OTHER-Y's own quarter turn, plus the one asked for.
+        assert_eq!(rotations, vec![0, 180, 0, 0, 270, 0, 90]);
+    }
+
+    #[test]
+    fn a_plan_naming_a_closed_source_fails_without_writing() {
+        let _guard = pdfium_init::test_guard();
+        let pdfium = test_pdfium();
+        let dir = tempfile::tempdir().expect("temp dir");
+        let source = dir.path().join("source.pdf");
+        let output = dir.path().join("output.pdf");
+        create_source_fixture(&pdfium, &source);
+
+        let plan = empty_plan(vec![plan_page(Some(0), 0), from_other(0, 0)]);
+        let result = build_output_from(
+            &pdfium,
+            source.to_str().expect("source path"),
+            None,
+            &plan,
+            &output,
+            SaveOptions::default(),
+            &AuxSources::new(),
+        );
+        assert!(matches!(result, Err(AppError::Unsupported(_))));
+        assert!(!output.exists());
+    }
+
+    #[test]
+    fn a_plan_of_only_inserted_pages_is_never_an_edit_in_place() {
+        // Same count, same indices as the source: still not the source's own.
+        let plan = empty_plan(vec![from_other(0, 0), from_other(1, 0), from_other(2, 0)]);
+        assert!(!preserves_source_pages(&plan, 3));
+        let own = empty_plan(vec![plan_page(Some(0), 0), plan_page(Some(1), 0)]);
+        assert!(preserves_source_pages(&own, 2));
+    }
+
+    #[test]
+    fn extracting_pages_keeps_their_edits_and_annotations() {
+        let _guard = pdfium_init::test_guard();
+        let pdfium = test_pdfium();
+        let dir = tempfile::tempdir().expect("temp dir");
+        let source = dir.path().join("source.pdf");
+        let other = dir.path().join("other.pdf");
+        let output = dir.path().join("extract.pdf");
+        create_source_fixture(&pdfium, &source);
+        create_other_fixture(&pdfium, &other);
+
+        // An extraction is a save of a subset: here the third source page,
+        // turned, and an inserted page carrying a note.
+        let mut noted = from_other(0, 0);
+        noted.annots.push(PlanAnnot {
+            kind: "note".into(),
+            rect: RectDto {
+                x: 20.0,
+                y: 20.0,
+                w: 24.0,
+                h: 24.0,
+            },
+            color: "#ffd54a".into(),
+            opacity: 1.0,
+            stroke_width: None,
+            quads: None,
+            strokes: None,
+            text: Some("extracted".into()),
+            signature: None,
+            flatten: false,
+            mark: None,
+        });
+        let plan = empty_plan(vec![plan_page(Some(2), 90), noted]);
+        build_output_from(
+            &pdfium,
+            source.to_str().expect("source path"),
+            None,
+            &plan,
+            &output,
+            SaveOptions::default(),
+            &other_sources(&other),
+        )
+        .expect("extract pages");
+
+        let (texts, rotations) = page_texts(&pdfium, &output);
+        assert_eq!(texts.len(), 2);
+        assert!(texts[0].contains("SOURCE-C"));
+        assert!(texts[1].contains("OTHER-X"));
+        assert_eq!(rotations, vec![0, 0]);
+        let saved = pdfium
+            .load_pdf_from_file(&output, None)
+            .expect("reopen extract");
+        let page = saved.pages().get(1).expect("noted page");
+        assert_eq!(page.annotations().len(), 1);
+        // The source itself is untouched.
+        let (source_texts, _) = page_texts(&pdfium, &source);
+        assert_eq!(source_texts.len(), 3);
     }
 
     #[test]
