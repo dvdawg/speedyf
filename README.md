@@ -173,20 +173,25 @@ Home and Projects have no toolbar; it appears with a document. Open a PDF
 there with Cmd+O (Ctrl+O), Home's **Open PDF...** button or the palette. Theme, page inversion and low memory live in Home's
 **Settings** panel and in the command palette's Settings group.
 
-| Action                     | macOS                   | Windows/Linux             |
-| -------------------------- | ----------------------- | ------------------------- |
-| Open                       | `Cmd+O`                 | `Ctrl+O`                  |
-| New window                 | `Cmd+N`                 | `Ctrl+N`                  |
-| Reopen closed tab          | `Cmd+Shift+T`           | `Ctrl+Shift+T`            |
-| Save / Save As             | `Cmd+S` / `Cmd+Shift+S` | `Ctrl+S` / `Ctrl+Shift+S` |
-| Search                     | `Cmd+F`                 | `Ctrl+F`                  |
-| Undo / redo                | `Cmd+Z` / `Cmd+Shift+Z` | `Ctrl+Z` / `Ctrl+Y`       |
-| Library undo / redo        | `Cmd+Z` / `Cmd+Shift+Z` | `Ctrl+Z` / `Ctrl+Shift+Z` |
-| Zoom in/out                | `Cmd++` / `Cmd+-`       | `Ctrl++` / `Ctrl+-`       |
-| Fit page / 100%            | `Cmd+0` / `Cmd+1`       | `Ctrl+0` / `Ctrl+1`       |
-| Previous/next page         | Page Up / Page Down     | Page Up / Page Down       |
-| Close panel/tool/selection | Escape                  | Escape                    |
-| Keyboard shortcuts         | `Cmd+/`                 | `Ctrl+/`                  |
+| Action                     | macOS                   | Windows/Linux                                   |
+| -------------------------- | ----------------------- | ----------------------------------------------- |
+| Open                       | `Cmd+O`                 | `Ctrl+O`                                        |
+| New window                 | `Cmd+N`                 | `Ctrl+N`                                        |
+| Reopen closed tab          | `Cmd+Shift+T`           | `Ctrl+Shift+T`                                  |
+| Save / Save As             | `Cmd+S` / `Cmd+Shift+S` | `Ctrl+S` / `Ctrl+Shift+S`                       |
+| Search                     | `Cmd+F`                 | `Ctrl+F`                                        |
+| Undo / redo                | `Cmd+Z` / `Cmd+Shift+Z` | `Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y`           |
+| Library undo / redo        | `Cmd+Z` / `Cmd+Shift+Z` | `Ctrl+Z` / `Ctrl+Shift+Z`                       |
+| Zoom in/out                | `Cmd++` / `Cmd+-`       | `Ctrl++` / `Ctrl+-`                             |
+| Fit page                   | `Cmd+0`                 | `Ctrl+0`                                        |
+| Fit width                  | `Cmd+Shift+9`           | `Ctrl+Shift+9`                                  |
+| Actual size (100%)         | `Cmd+Shift+0`           | `Ctrl+Shift+0`                                  |
+| Go to tab 1-9              | `Cmd+1` ... `Cmd+9`     | `Ctrl+1` ... `Ctrl+9`                           |
+| Back / forward             | `Cmd+[` / `Cmd+]`       | `Ctrl+[` / `Ctrl+]` or `Alt+Left` / `Alt+Right` |
+| Previous/next page         | Page Up / Page Down     | Page Up / Page Down                             |
+| Close panel/tool/selection | Escape                  | Escape                                          |
+| Command palette            | `Cmd+Shift+P`           | `Ctrl+Shift+P`                                  |
+| Keyboard shortcuts         | `Cmd+/`                 | `Ctrl+/`                                        |
 
 **Keyboard Shortcuts** (`Cmd+/`, `Ctrl+/` elsewhere, or the palette) lists
 every key SpeedyF answers, grouped by area, including the ones your

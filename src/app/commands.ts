@@ -520,6 +520,7 @@ const ALL_COMMANDS: readonly Command[] = [
     id: 'view.fitWidth',
     title: 'Fit Width',
     group: 'View',
+    shortcut: 'mod+shift+9',
     enabled: loaded,
     checked: (ctx) => loaded(ctx) && ctx.tab?.viewport.state.fitMode === 'fit-width',
     run: (ctx) => ctx.tab?.zoom.applyFit('fit-width'),
