@@ -1,5 +1,5 @@
 /* Install Update: the status bar item and its popover (UpdateItem.tsx,
-   UpdatePopover.tsx), the failure sheet (UpdateFailure.tsx) and the
+   UpdatePopover.tsx), a failure, and the
    Settings row. Every value is a token. The popover is the menus' raised
    surface with a sheet's padding; the error is the inset the graph and the
    extension cards use; the log is the extension log's surface. */
@@ -30,8 +30,8 @@
   background: var(--row-hover);
 }
 
-.sb-update.sb-warn {
-  color: var(--warn-ink);
+.sb-update.sb-warn .update-dot {
+  background: var(--danger);
 }
 
 /* Working: a ring with its top in the accent, turning. With reduced motion
@@ -159,6 +159,10 @@
   gap: var(--space-2);
   height: 8px;
   margin-top: var(--space-8);
+  /* Rounded at the bar's two ends only: a short stage rounded on its own
+     reads as a dot. */
+  overflow: hidden;
+  border-radius: var(--radius-s);
 }
 
 .update-seg i {
@@ -166,7 +170,6 @@
   flex-basis: 0;
   min-width: 6px;
   overflow: hidden;
-  border-radius: var(--radius-s);
   background: var(--surface-sunken);
 }
 
@@ -309,20 +312,28 @@
   color: var(--ink);
 }
 
-/* ---------- the failure sheet ---------- */
-.modal.update-panel {
-  width: min(520px, calc(100vw - 40px));
+/* A failed step's last lines: the log's surface, error lines in the
+   danger ink, so the one colour is where the reason is. */
+.update-tail {
+  margin: var(--space-8) 0 0;
+  padding: var(--space-6) var(--space-8);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  user-select: text;
 }
 
-/* As .graph-error and .ext-error: a soft danger inset. */
-.modal p.update-error {
-  margin: 0 0 var(--space-12);
-  padding: var(--space-6) 10px;
-  border-radius: var(--radius-m);
-  background: var(--danger-soft);
+.update-tail > div {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.update-tail > .is-error {
   color: var(--danger-ink);
-  font-size: var(--fs-sm);
-  line-height: 1.4;
 }
 
 .update-log {
@@ -339,10 +350,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: text;
-}
-
-.update-log-toggle {
-  margin-right: auto;
 }
 
 /* The Updates row on the Settings page (UpdateSetting.tsx): its buttons keep
