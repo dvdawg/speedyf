@@ -4646,9 +4646,6 @@ html.is-dragging-tab * {
 .sidebar-resize:focus-visible {
   background: var(--accent-soft);
   outline: none;
-}
-
-.sidebar-resize:focus-visible {
   box-shadow: var(--focus-ring);
 }
 
