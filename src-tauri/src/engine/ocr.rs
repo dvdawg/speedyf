@@ -20,6 +20,20 @@ pub struct OcrLine {
     pub confidence: f32,
     /// Normalized to the image (0..1), top-left origin: `[x, y, w, h]`.
     pub bbox: [f32; 4],
+    /// The line's words with their own boxes, in the line's order. Empty
+    /// for a reading cached before words were kept, or when Vision gave no
+    /// box for one of them; `ocr_layer` then spreads the line's box over
+    /// its characters instead.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<OcrWord>,
+}
+
+/// One whitespace-separated word of an [`OcrLine`].
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct OcrWord {
+    pub text: String,
+    /// As [`OcrLine::bbox`]: normalized, top-left origin, `[x, y, w, h]`.
+    pub bbox: [f32; 4],
 }
 
 /// Lines below this confidence are dropped by [`page_text`]. Vision gives
@@ -215,12 +229,13 @@ fn sort_reading_order(lines: &mut Vec<OcrLine>) {
 
 #[cfg(target_os = "macos")]
 mod vision {
-    use super::OcrLine;
+    use super::{OcrLine, OcrWord};
     use objc2::rc::autoreleasepool;
     use objc2::AllocAnyThread;
-    use objc2_foundation::{NSArray, NSData, NSDictionary, NSString};
+    use objc2_foundation::{NSArray, NSData, NSDictionary, NSRange, NSString};
     use objc2_vision::{
-        VNImageRequestHandler, VNRecognizeTextRequest, VNRequest, VNRequestTextRecognitionLevel,
+        VNImageRequestHandler, VNRecognizeTextRequest, VNRecognizedText, VNRequest,
+        VNRequestTextRecognitionLevel,
     };
 
     pub(super) fn recognize(png: &[u8], languages: &[&str]) -> Option<Vec<OcrLine>> {
@@ -267,17 +282,73 @@ mod vision {
             // binding is only `unsafe` because it is generated from a header
             // without nullability/thread annotations.
             let r = unsafe { obs.boundingBox() };
-            // Vision: normalized, bottom-left origin -> ours: top-left origin.
-            let (x, w, h) = (r.origin.x as f32, r.size.width as f32, r.size.height as f32);
-            let y = 1.0 - (r.origin.y as f32 + h);
+            let text = top.string().to_string();
+            let words = words_of(&top, &text);
             lines.push(OcrLine {
-                text: top.string().to_string(),
+                text,
                 confidence: top.confidence(),
-                bbox: [x, y.clamp(0.0, 1.0), w, h],
+                bbox: top_left(r),
+                words,
             });
         }
         Some(lines)
     }
+
+    /// Vision: normalized, bottom-left origin -> ours: top-left origin.
+    fn top_left(r: objc2_core_foundation::CGRect) -> [f32; 4] {
+        let (x, w, h) = (r.origin.x as f32, r.size.width as f32, r.size.height as f32);
+        let y = 1.0 - (r.origin.y as f32 + h);
+        [x, y.clamp(0.0, 1.0), w, h]
+    }
+
+    /// Each whitespace-separated word of `text` with the box Vision gives
+    /// its characters. All or nothing: a line where one word has no box is
+    /// left to the even split (`ocr_layer`), which at least stays in order.
+    fn words_of(top: &VNRecognizedText, text: &str) -> Vec<OcrWord> {
+        let mut words = Vec::new();
+        for (start, len, word) in super::word_ranges_utf16(text) {
+            let range = NSRange::new(start, len);
+            // SAFETY: the range lies inside the candidate's own string, in
+            // the UTF-16 units NSString counts; Vision answers an error for
+            // a range it cannot place.
+            let Ok(observation) = (unsafe { top.boundingBoxForRange_error(range) }) else {
+                return Vec::new();
+            };
+            // SAFETY: a plain CGRect property getter on a live observation.
+            let r = unsafe { observation.boundingBox() };
+            if !(r.size.width > 0.0 && r.size.height > 0.0) {
+                return Vec::new();
+            }
+            words.push(OcrWord {
+                text: word.to_owned(),
+                bbox: top_left(r),
+            });
+        }
+        words
+    }
+}
+
+/// The whitespace-separated words of `text` as `(utf16 start, utf16 len,
+/// word)`: the ranges `boundingBoxForRange:` takes.
+#[cfg(any(target_os = "macos", test))]
+fn word_ranges_utf16(text: &str) -> Vec<(usize, usize, &str)> {
+    let mut out = Vec::new();
+    let mut utf16 = 0usize;
+    let mut start: Option<(usize, usize)> = None; // (byte, utf16)
+    for (byte, c) in text.char_indices() {
+        if c.is_whitespace() {
+            if let Some((b0, u0)) = start.take() {
+                out.push((u0, utf16 - u0, &text[b0..byte]));
+            }
+        } else if start.is_none() {
+            start = Some((byte, utf16));
+        }
+        utf16 += c.len_utf16();
+    }
+    if let Some((b0, u0)) = start {
+        out.push((u0, utf16 - u0, &text[b0..]));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -289,7 +360,24 @@ mod tests {
             text: text.into(),
             confidence,
             bbox,
+            words: Vec::new(),
         }
+    }
+
+    #[test]
+    fn word_ranges_count_utf16_units() {
+        let ranges = word_ranges_utf16("  Arthur-Merlin  Games \u{1d49c}x ok");
+        // The script A is two UTF-16 units.
+        assert_eq!(
+            ranges,
+            [
+                (2, 13, "Arthur-Merlin"),
+                (17, 5, "Games"),
+                (23, 3, "\u{1d49c}x"),
+                (27, 2, "ok")
+            ]
+        );
+        assert!(word_ranges_utf16("   ").is_empty());
     }
 
     const LETTER: f32 = LETTER_AREA_PTS;
@@ -444,6 +532,18 @@ mod tests {
         }
         // Title is in the top half, sentence in the bottom half.
         assert!(lines[0].bbox[1] < 0.5 && lines[1].bbox[1] > 0.4);
+        // Every word has its own box, left to right inside its line's.
+        for l in &lines {
+            let words: Vec<&str> = l.words.iter().map(|w| w.text.as_str()).collect();
+            assert_eq!(words, l.text.split_whitespace().collect::<Vec<_>>(), "{l:?}");
+            for pair in l.words.windows(2) {
+                assert!(pair[0].bbox[0] < pair[1].bbox[0], "{l:?}");
+            }
+            for w in &l.words {
+                let [x, _, ww, _] = w.bbox;
+                assert!(x >= l.bbox[0] - 0.02 && x + ww <= l.bbox[0] + l.bbox[2] + 0.02);
+            }
+        }
     }
 
     /// Manual: `OCR_PNG=/path/page.png cargo test ocr::tests::ocr_file -- --ignored --nocapture`

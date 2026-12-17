@@ -333,6 +333,7 @@ mod tests {
             text: text.into(),
             confidence: 1.0,
             bbox,
+            words: Vec::new(),
         }
     }
 
@@ -491,6 +492,7 @@ mod tests {
                 text: "~".into(),
                 confidence: 0.1,
                 bbox: [0.1, 0.5, 0.01, 0.01],
+                words: Vec::new(),
             },
         ];
         let out = text_lines(&lines, w, h);

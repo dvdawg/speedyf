@@ -3955,6 +3955,7 @@ mod tests {
                     text: format!("Recovered polynomial hierarchy reading {n}"),
                     confidence: 1.0,
                     bbox: [0.1, 0.1, 0.8, 0.05],
+                    words: Vec::new(),
                 }])
             })
         }
@@ -4142,6 +4143,7 @@ mod tests {
                 text: "Arthur-Merlin Games".into(),
                 confidence: 0.9,
                 bbox: [0.1, 0.2, 0.5, 0.05],
+                words: Vec::new(),
             }]),
         );
         cache.save(dir.path(), &pdf);

@@ -29,6 +29,7 @@ pub mod marks;
 pub mod markup_export;
 pub mod minimal_update;
 pub mod ocr;
+pub mod ocr_layer;
 pub mod ocr_thread;
 pub mod outline_gen;
 pub mod pdfium_init;
