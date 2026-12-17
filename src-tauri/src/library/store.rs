@@ -110,10 +110,11 @@ impl PaperStore {
             log::warn!("cannot create app-data directory for the paper library: {error}");
         }
         let app_data_dir = app_data_dir.canonicalize().unwrap_or(app_data_dir);
-        let (data_dir, unavailable) = match read_pointer(&app_data_dir) {
-            Pointer::Default => (app_data_dir.clone(), false),
-            Pointer::Dir(dir) => (dir, false),
-            Pointer::Unavailable(dir) => (dir, true),
+        let (data_dir, unavailable, pointer_error) = match read_pointer(&app_data_dir) {
+            Pointer::Default => (app_data_dir.clone(), false, None),
+            Pointer::Dir(dir) => (dir, false, None),
+            Pointer::Unavailable(dir) => (dir, true, None),
+            Pointer::Unreadable(error) => (app_data_dir.clone(), true, Some(error)),
         };
         let mut store = Self {
             app_data_dir,
@@ -130,6 +131,16 @@ impl PaperStore {
             last_flush: Instant::now(),
             journal: Journal::default(),
         };
+        if let Some(error) = pointer_error {
+            // Where the library lives is unknown. The copy in app data may
+            // be stale (the pointer moved it elsewhere), so writing to it
+            // would fork the library just as below.
+            log::warn!("cannot read {POINTER_FILE}: {error}; papers and projects are read-only");
+            store.write_block = Some(format!(
+                "the record of where the library data folder is ({POINTER_FILE}) cannot be read ({error}); papers and projects are read-only until you choose the folder again in Settings"
+            ));
+            return store;
+        }
         if unavailable {
             // Falling back to the copy left in app data would quietly fork
             // the library: edits made here would be stranded the moment the
@@ -447,6 +458,22 @@ impl PaperStore {
                             dir.display()
                         ))
                     })?;
+                    // Read-only means nothing was loaded: memory is empty,
+                    // and the next save would write that over the copy.
+                    // Load the copy instead, or undo it.
+                    if !self.writable() {
+                        match read_library_file(&target) {
+                            Loaded::Ok(file) => {
+                                adopted = Some((file.papers, file.projects, file.bibtex_options));
+                            }
+                            _ => {
+                                let _ = fs::remove_file(&target);
+                                return Err(AppError::Unsupported(
+                                    "the current library.json cannot be read by this build, so it cannot be moved".into(),
+                                ));
+                            }
+                        }
+                    }
                 } else {
                     // Nothing to copy: the old folder is unavailable, or
                     // nothing was ever saved. What is in memory is then
@@ -557,18 +584,20 @@ enum Pointer {
     /// Pointed at a folder that is not there right now: an unmounted drive,
     /// a sync folder not yet set up on this machine.
     Unavailable(PathBuf),
+    /// A pointer that is there but cannot be read or parsed: where the
+    /// library lives is unknown, so it is not taken to be app data.
+    Unreadable(String),
 }
 
 fn read_pointer(app_data_dir: &Path) -> Pointer {
-    let Ok(bytes) = fs::read(app_data_dir.join(POINTER_FILE)) else {
-        return Pointer::Default;
+    let bytes = match fs::read(app_data_dir.join(POINTER_FILE)) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Pointer::Default,
+        Err(error) => return Pointer::Unreadable(error.to_string()),
     };
     let pointer: DataDirPointer = match serde_json::from_slice(&bytes) {
         Ok(pointer) => pointer,
-        Err(error) => {
-            log::warn!("ignoring unreadable {POINTER_FILE}: {error}");
-            return Pointer::Default;
-        }
+        Err(error) => return Pointer::Unreadable(error.to_string()),
     };
     match pointer.dir.canonicalize() {
         Ok(dir) if dir.is_dir() => Pointer::Dir(dir),
@@ -592,8 +621,7 @@ fn write_pointer(app_data_dir: &Path, data_dir: &Path) -> AppResult<()> {
         dir: data_dir.to_path_buf(),
     })
     .map_err(|error| AppError::Internal(format!("cannot serialize {POINTER_FILE}: {error}")))?;
-    fs::write(&path, bytes)
-        .map_err(|error| AppError::Io(format!("cannot write {}: {error}", path.display())))
+    write_atomically(&path, &bytes)
 }
 
 pub(crate) fn now_unix_secs() -> u64 {
@@ -699,6 +727,26 @@ mod tests {
         store.papers.push(paper);
         store.create_project("Thesis").expect("create project");
         store
+    }
+
+    #[test]
+    fn a_corrupt_pointer_is_read_only_not_a_revert_to_app_data() {
+        let app_data = tempfile::tempdir().expect("app data");
+        let elsewhere = tempfile::tempdir().expect("data folder");
+        store_with_one_paper(app_data.path()).save().unwrap();
+        fs::write(app_data.path().join(POINTER_FILE), b"{\"dir\": \"/Us").unwrap();
+        let mut store = PaperStore::load(app_data.path().to_path_buf());
+        assert!(store.papers.is_empty(), "the stale app-data copy is not adopted");
+        assert!(!store.writable());
+        assert!(store.create_project("P").is_err());
+        // Choosing the folder again writes a fresh pointer and lifts it.
+        store.move_data(elsewhere.path().to_path_buf()).unwrap();
+        assert!(store.writable());
+        let reloaded = PaperStore::load(app_data.path().to_path_buf());
+        assert!(reloaded.writable());
+        assert_eq!(reloaded.data_dir(), elsewhere.path().canonicalize().unwrap());
+        // The app-data copy came along and was loaded, not emptied by a save.
+        assert_eq!(reloaded.papers.len(), 1);
     }
 
     #[test]
