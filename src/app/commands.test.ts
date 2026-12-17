@@ -50,7 +50,7 @@ vi.mock('../features/home/HomeScreen', () => ({
   showHomePanel: (id: string) => showHomePanel(id),
 }));
 
-const { COMMANDS, COMMAND_GROUPS, commandById, formatShortcut, runCommand } =
+const { COMMANDS, COMMAND_GROUPS, commandById, describeDisabled, formatShortcut, runCommand } =
   await import('./commands');
 const { settings, updateSettings } = await import('../stores/settings');
 const { screen, showScreen } = await import('../stores/screenStore');
@@ -177,6 +177,16 @@ describe('command registry', () => {
     expect(screen()).toBe('home');
     expect(settings.launchScreen).toBe('projects');
     expect(goHome).toHaveBeenCalledOnce();
+  });
+
+  it('disables inverted page colors, with a reason, under the light theme', () => {
+    const invert = commandById('settings.toggleInvertPages')!;
+    updateSettings({ theme: 'light', sleepyf: 'off' });
+    expect(invert.enabled(empty)).toBe(false);
+    expect(describeDisabled(invert, empty)).toBe('only applies in the dark theme');
+    updateSettings({ theme: 'dark' });
+    expect(invert.enabled(empty)).toBe(true);
+    updateSettings({ theme: 'system' });
   });
 
   it('refuses to run a disabled command', () => {

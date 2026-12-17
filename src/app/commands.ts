@@ -32,7 +32,13 @@ import { setActiveTool, toolState, type Tool } from '../features/annotations/too
 import { beginPrint } from '../features/print/printStore';
 import { openProtect } from '../features/protect/protectStore';
 import { allows, COMMAND_RIGHTS, deniedReason } from '../features/protect/permissions';
-import { settings, sleepyActive, toggleSleepy, updateSettings } from '../stores/settings';
+import {
+  effectiveTheme,
+  settings,
+  sleepyActive,
+  toggleSleepy,
+  updateSettings,
+} from '../stores/settings';
 import { forgetContributedText } from '../features/extensions/extensionStore';
 import { formInfo, isFillable } from '../features/forms/formStore';
 import { resetForm } from '../features/forms/formNav';
@@ -754,7 +760,9 @@ const ALL_COMMANDS: readonly Command[] = [
     title: 'Toggle Inverted Page Colors',
     group: 'Settings',
     keywords: ['dark', 'night', 'invert', 'appearance', 'contrast'],
-    enabled: () => true,
+    // The preference only takes effect under the dark theme (pagesInverted).
+    enabled: () => effectiveTheme() === 'dark',
+    disabledReason: 'only applies in the dark theme',
     checked: () => settings.invertPages,
     run: () => updateSettings({ invertPages: !settings.invertPages }),
   },
