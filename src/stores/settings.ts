@@ -62,6 +62,11 @@ interface Settings {
    * says when there are some. Off by default: it goes online. It only
    * checks; Install Update still pulls and builds. */
   autoCheckUpdates: boolean;
+  /** Whether the pages of a scanned PDF that have no text are read with
+   * the system's text recognition (macOS Vision), so they can be selected,
+   * copied and searched. On by default: it runs on this Mac, nothing goes
+   * online. */
+  recognizeText: boolean;
 }
 
 const KEY = 'speedyf-settings';
@@ -115,6 +120,7 @@ function load(): Settings {
         timestampUrl: typeof parsed.timestampUrl === 'string' ? parsed.timestampUrl : '',
         restoreWindows: parsed.restoreWindows !== false,
         autoCheckUpdates: parsed.autoCheckUpdates === true,
+        recognizeText: parsed.recognizeText !== false,
       };
     }
   } catch {
@@ -139,6 +145,7 @@ function load(): Settings {
     timestampUrl: '',
     restoreWindows: true,
     autoCheckUpdates: false,
+    recognizeText: true,
   };
 }
 
@@ -172,6 +179,7 @@ export function updateSettings(patch: Partial<Settings>) {
         timestampUrl: settings.timestampUrl,
         restoreWindows: settings.restoreWindows,
         autoCheckUpdates: settings.autoCheckUpdates,
+        recognizeText: settings.recognizeText,
       })
     );
   } catch {
@@ -217,6 +225,13 @@ export function followSettingsFromOtherWindows(): () => void {
 export function applyLowMemory(value: boolean) {
   updateSettings({ lowMemory: value });
   void engine.setLowMemory(value);
+}
+
+/** Recognizing text in scans is done by the engine, which has to be told.
+ * Every surface that changes it goes through here. */
+export function applyRecognizeText(value: boolean) {
+  updateSettings({ recognizeText: value });
+  void engine.setReaderOcr(value).catch(() => undefined);
 }
 
 /** The OS preference, as a signal.
