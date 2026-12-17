@@ -250,11 +250,21 @@ function pickDisplays(displays: DisplayInfo[]): {
   return { presenter: here?.index ?? null, audience: other?.index ?? null };
 }
 
+/** A start waiting on the display list: a second start meanwhile (a double
+ * press) must not run the whole start again. */
+let starting = false;
+
 export async function startPresenting(t: TabRecord): Promise<void> {
   const doc = t.documentStore.state;
-  if (state.active || !doc.loaded || doc.pages.length === 0) return;
-  setTab(t);
-  const displays = await presentApi.displays().catch(() => [] as DisplayInfo[]);
+  if (starting || state.active || !doc.loaded || doc.pages.length === 0) return;
+  starting = true;
+  let displays: DisplayInfo[];
+  try {
+    setTab(t);
+    displays = await presentApi.displays().catch(() => [] as DisplayInfo[]);
+  } finally {
+    starting = false;
+  }
   const { presenter, audience } = pickDisplays(displays);
   const start = Date.now();
   setNow(start);
