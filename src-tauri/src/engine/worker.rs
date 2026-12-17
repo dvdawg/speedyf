@@ -1350,6 +1350,7 @@ fn do_page_links(
     };
     let layout = ensure_text_layout(state, shared, doc, src)?;
     let display_size = state.display_size(doc, src)?;
+    let recognized = state.doc(doc)?.reader_ocr.reading(src).is_some();
     let page = state.page_handle(doc, src)?;
     let text_page = state.bindings.FPDFText_LoadPage(page);
     let extracted = links::extract_links(
@@ -1358,7 +1359,8 @@ fn do_page_links(
         page,
         text_page,
         display_size,
-        &layout.boxes,
+        // An OCR page's boxes index its recognized text, not PDFium's.
+        if recognized { &[] } else { &layout.boxes },
         page_count,
     );
     if !text_page.is_null() {
