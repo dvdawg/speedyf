@@ -220,6 +220,17 @@ pub struct BundleContents {
 /// The most a bundle's entries may inflate to, all together.
 const MAX_BUNDLE_INFLATED: u64 = 8 * 1024 * 1024 * 1024;
 
+/// Copy `reader` into `writer`, failing once more than `budget` bytes come.
+fn copy_bounded(reader: &mut impl io::Read, writer: &mut impl io::Write, budget: u64) -> AppResult<u64> {
+    use std::io::Read;
+    let count = io::copy(&mut reader.take(budget.saturating_add(1)), writer)
+        .map_err(|error| AppError::Io(format!("bundle: {error}")))?;
+    if count > budget {
+        return Err(AppError::Unsupported("the bundle is too large".into()));
+    }
+    Ok(count)
+}
+
 /// Read a bundle: its manifest (or one made from its `.bib` name and PDF
 /// names, for a bundle written before manifests), its PDFs written into
 /// `temp`, and its project files in memory. Entry names are never used as
@@ -236,6 +247,8 @@ pub fn read_bundle(path: &Path, temp: &Path) -> AppResult<BundleContents> {
     let mut pdfs = Vec::new();
     let mut files = Vec::new();
     let mut total: u64 = 0;
+    // Bytes actually inflated so far, which the headers' sizes need not match.
+    let mut written: u64 = 0;
     let mut taken = HashSet::new();
     for index in 0..archive.len() {
         let mut entry = archive
@@ -267,8 +280,17 @@ pub fn read_bundle(path: &Path, temp: &Path) -> AppResult<BundleContents> {
             let mut target = File::create(&out).map_err(|error| {
                 AppError::Io(format!("cannot write {}: {error}", out.display()))
             })?;
-            io::copy(&mut entry, &mut target)
-                .map_err(|error| AppError::Io(format!("bundle: {error}")))?;
+            // The header's size is the writer's word, not a bound: count
+            // what actually inflates.
+            let budget = MAX_BUNDLE_INFLATED.saturating_sub(written);
+            match copy_bounded(&mut entry, &mut target, budget) {
+                Ok(count) => written += count,
+                Err(error) => {
+                    drop(target);
+                    let _ = std::fs::remove_file(&out);
+                    return Err(error);
+                }
+            }
             pdfs.push((name, out));
         } else if name.starts_with(&format!("{}/", super::projectfiles::ROOT_DIR)) {
             let mut bytes = Vec::new();
@@ -276,6 +298,10 @@ pub fn read_bundle(path: &Path, temp: &Path) -> AppResult<BundleContents> {
                 .take(super::projectfiles::MAX_FILE_BYTES as u64 + 1)
                 .read_to_end(&mut bytes)
                 .map_err(|error| AppError::Io(format!("bundle: {error}")))?;
+            written = written.saturating_add(bytes.len() as u64);
+            if written > MAX_BUNDLE_INFLATED {
+                return Err(AppError::Unsupported("the bundle is too large".into()));
+            }
             if bytes.len() <= super::projectfiles::MAX_FILE_BYTES {
                 files.push((name, bytes));
             }
@@ -344,6 +370,15 @@ mod tests {
     use super::*;
     use std::fs;
     use std::io::Read;
+
+    #[test]
+    fn an_entry_inflating_past_the_budget_fails() {
+        let mut out = Vec::new();
+        assert_eq!(copy_bounded(&mut &[7u8; 10][..], &mut out, 10).unwrap(), 10);
+        let mut out = Vec::new();
+        assert!(copy_bounded(&mut &[7u8; 11][..], &mut out, 10).is_err());
+        assert!(out.len() <= 11, "it stops reading at the budget");
+    }
 
     fn plan(members: Vec<BundleMember>) -> BundlePlan {
         BundlePlan {
