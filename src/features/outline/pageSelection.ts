@@ -91,7 +91,8 @@ const byTab = new WeakMap<object, [Accessor<PageSelection>, Setter<PageSelection
 export function pageSelectionOf(tab: object): [Accessor<PageSelection>, Setter<PageSelection>] {
   let entry = byTab.get(tab);
   if (!entry) {
-    entry = createSignal<PageSelection>(NO_SELECTION);
+    const [get, set] = createSignal<PageSelection>(NO_SELECTION);
+    entry = [get, set];
     byTab.set(tab, entry);
   }
   return entry;

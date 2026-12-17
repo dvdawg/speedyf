@@ -561,12 +561,10 @@ export function createDocumentStore(opts?: {
             break;
           }
           case 'insertPages': {
-            const entries = op.pages.map(
-              (page, i): PageEntry => ({
-                ...(JSON.parse(JSON.stringify(page)) as Omit<PageEntry, 'id'>),
-                id: op.newIds![i]!,
-              })
-            );
+            const entries = op.pages.map((page, i): PageEntry => ({
+              ...(JSON.parse(JSON.stringify(page)) as Omit<PageEntry, 'id'>),
+              id: op.newIds![i]!,
+            }));
             s.pages.splice(Math.min(op.index, s.pages.length), 0, ...entries);
             break;
           }
