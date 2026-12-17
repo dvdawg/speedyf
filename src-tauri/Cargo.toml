@@ -1,6 +1,6 @@
 [package]
 name = "speedyf"
-version = "0.1.0"
+version = "0.2.0"
 description = "SpeedyF — fast, memory-bounded desktop PDF viewer and editor"
 license = "MIT"
 edition = "2021"
