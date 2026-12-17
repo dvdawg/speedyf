@@ -3,6 +3,7 @@
 //! can't change it. Runs on a worker thread; tells its caller what it is
 //! doing through `report`.
 use super::decide::{self, LocalFacts, Refusal, SyncAction};
+use super::progress::{parse_commits, Commit};
 use super::run::{capture, run, Cancel, RunError};
 use super::{Phase, Step};
 use std::collections::VecDeque;
@@ -16,6 +17,8 @@ pub enum JobEvent {
     Step(Step),
     /// Commits on GitHub the checkout didn't have, once fetched.
     NewCommits(u32),
+    /// What those commits are, newest first (at most `COMMITS_KEPT`).
+    Commits(Vec<Commit>),
     Pulled,
     Log(String),
 }
@@ -148,6 +151,12 @@ fn steps(
     let (ahead, behind) = parse_counts(&counts)
         .ok_or_else(|| Stop::Failed(Step::Check, format!("git said {counts:?}.")))?;
     report(JobEvent::NewCommits(behind));
+    if behind > 0 {
+        // Only for the panel's list: a failure here is no reason to stop.
+        if let Ok(log) = git(&LOG_ARGS) {
+            report(JobEvent::Commits(parse_commits(&log)));
+        }
+    }
     let action =
         decide::sync_action(ahead, behind).map_err(|r| Stop::Failed(Step::Check, r.message()))?;
     if action == SyncAction::FastForward {
@@ -299,7 +308,7 @@ fn io_failed(step: Step, e: std::io::Error) -> Stop {
 /// The automatic check: fetch, then count the commits on GitHub that the
 /// checkout doesn't have. Touches nothing but the remote-tracking refs, and
 /// refuses nothing: whether the update can run is Install Update's to say.
-pub fn check_only(checkout: &Path, path: &str) -> Result<u32, String> {
+pub fn check_only(checkout: &Path, path: &str) -> Result<(u32, Vec<Commit>), String> {
     let git = |args: &[&str]| {
         capture("git", &argv(args), checkout, path).map_err(|e| match e {
             RunError::NotFound(tool) => not_found(&tool),
@@ -308,10 +317,20 @@ pub fn check_only(checkout: &Path, path: &str) -> Result<u32, String> {
     };
     git(&["fetch", "--quiet"])?;
     let counts = git(&["rev-list", "--left-right", "--count", "HEAD...@{u}"])?;
-    parse_counts(&counts)
-        .map(|(_, behind)| behind)
-        .ok_or_else(|| format!("git said {counts:?}."))
+    let (_, behind) = parse_counts(&counts).ok_or_else(|| format!("git said {counts:?}."))?;
+    let commits = if behind > 0 {
+        git(&LOG_ARGS)
+            .map(|log| parse_commits(&log))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    Ok((behind, commits))
 }
+
+/// The commits upstream has that HEAD doesn't, one "hash<TAB>subject" each,
+/// as many as `progress::COMMITS_KEPT`.
+const LOG_ARGS: [&str; 4] = ["log", "-n50", "--format=%h%x09%s", "HEAD..@{u}"];
 
 /// `git rev-list --left-right --count` prints "<ahead>\t<behind>".
 fn parse_counts(text: &str) -> Option<(u32, u32)> {
@@ -456,6 +475,14 @@ mod tests {
         );
         assert!(events.contains(&JobEvent::NewCommits(1)), "{events:?}");
         assert!(events.contains(&JobEvent::Pulled), "{events:?}");
+        let listed = events.iter().find_map(|e| match e {
+            JobEvent::Commits(list) => Some(list.clone()),
+            _ => None,
+        });
+        let listed = listed.expect("commits listed");
+        assert_eq!(listed.len(), 1);
+        assert!(new.starts_with(&listed[0].hash), "{listed:?}");
+        assert_eq!(listed[0].subject, "b.txt");
         for step in [
             Step::Check,
             Step::Pull,
@@ -581,14 +608,23 @@ mod tests {
         let before = head(&repo);
         assert_eq!(
             check_only(&repo.work, &std::env::var("PATH").unwrap()),
-            Ok(0)
+            Ok((0, Vec::new()))
         );
-        push_elsewhere(&repo, "b.txt");
-        push_elsewhere(&repo, "c.txt");
-        assert_eq!(
-            check_only(&repo.work, &std::env::var("PATH").unwrap()),
-            Ok(2)
-        );
+        let b = push_elsewhere(&repo, "b.txt");
+        let c = push_elsewhere(&repo, "c.txt");
+        let (behind, commits) = check_only(&repo.work, &std::env::var("PATH").unwrap()).unwrap();
+        assert_eq!(behind, 2);
+        // Newest first, short hashes, subjects.
+        let listed: Vec<(bool, &str)> = commits
+            .iter()
+            .map(|commit| {
+                (
+                    c.starts_with(&commit.hash) || b.starts_with(&commit.hash),
+                    commit.subject.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(listed, vec![(true, "c.txt"), (true, "b.txt")]);
         assert_eq!(head(&repo), before);
     }
 
