@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { engine } from '../../lib/transport/engine';
 import { recentStore } from '../../stores/recentStore';
-import type { TabRecord } from '../../stores/tabsStore';
+import { addTab, createTab, removeTab, setActiveId, type TabRecord } from '../../stores/tabsStore';
 import { createDocumentStore } from './documentStore';
 import { reloadTabFromDisk } from './controller';
 
@@ -39,6 +39,8 @@ it('restores editable text and its formatting immediately after saving', async (
   ]);
   vi.spyOn(engine, 'close').mockResolvedValue();
   vi.spyOn(engine, 'bumpGeneration').mockResolvedValue(1);
+  vi.spyOn(engine, 'startIndexing').mockResolvedValue();
+  vi.spyOn(engine, 'setActiveDocument').mockResolvedValue();
   vi.spyOn(recentStore, 'recordOpen').mockImplementation(() => {});
   const documentStore = createDocumentStore();
   const tab = {
@@ -62,6 +64,35 @@ it('restores editable text and its formatting immediately after saving', async (
     expect(documentStore.state.dirty).toBe(false);
     expect(documentStore.buildEditPlan().pages[0]!.texts).toEqual([]);
   } finally {
+    vi.restoreAllMocks();
+  }
+});
+
+it('indexes the reopened document and keeps it the engine active one', async () => {
+  vi.spyOn(engine, 'open').mockResolvedValue({
+    docId: 7,
+    path: '/tmp/a.pdf',
+    name: 'a.pdf',
+    pageCount: 1,
+    sizes: [[612, 792, 0, 0, 0]],
+    estimatedSize: [612, 792],
+  });
+  vi.spyOn(engine, 'getAnnotations').mockResolvedValue([]);
+  vi.spyOn(engine, 'close').mockResolvedValue();
+  const startIndexing = vi.spyOn(engine, 'startIndexing').mockResolvedValue();
+  const setActive = vi.spyOn(engine, 'setActiveDocument').mockResolvedValue();
+  vi.spyOn(recentStore, 'recordOpen').mockImplementation(() => {});
+  const tab = createTab();
+  addTab(tab);
+  setActiveId(tab.id);
+  try {
+    await reloadTabFromDisk(tab, '/tmp/a.pdf');
+    expect(startIndexing).toHaveBeenCalledWith(7);
+    expect(setActive).toHaveBeenCalledWith(7);
+  } finally {
+    tab.citationStore.dispose();
+    removeTab(tab.id);
+    setActiveId(null);
     vi.restoreAllMocks();
   }
 });

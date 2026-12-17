@@ -23,12 +23,12 @@ import {
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { IS_MAC } from '../lib/platform';
 import { desktop } from '../lib/transport/desktop';
-import { modal } from '../stores/modalStore';
+import { anySheetOpen } from '../components/sheetsOpen';
 import { recentStore } from '../stores/recentStore';
 import { paletteOpen } from '../features/palette/paletteStore';
 import { quickOpenOpen } from '../features/palette/quickOpenStore';
 import { windowTransferPending } from '../features/windows/windowController';
-import { openInNewTabOrFocus } from '../features/document/tabsController';
+import { openPathOutcome } from '../features/document/tabsController';
 import { type CommandCtx } from './commands';
 import { commandToRun, itemState, menuBar, type ItemState, type MenuNode } from './menuBar';
 import { recentMenuEntries } from './recentMenu';
@@ -47,7 +47,7 @@ function isTypingTarget(element: Element | null): boolean {
 /** Whether a menu choice should be ignored: a dialog, the palette or a tab
  * handoff owns the window, as it owns the keyboard (shortcuts.ts). */
 function blocked(): boolean {
-  return modal.kind !== null || paletteOpen() || quickOpenOpen() || windowTransferPending();
+  return anySheetOpen() || paletteOpen() || quickOpenOpen() || windowTransferPending();
 }
 
 function choose(node: CommandNode, ctx: CommandCtx): void {
@@ -242,5 +242,5 @@ export async function installAppMenu(ctx: () => CommandCtx): Promise<() => void>
 async function openRecent(path: string): Promise<void> {
   if (blocked()) return;
   // An entry that no longer opens is dropped, as on the Recents panel.
-  if (!(await openInNewTabOrFocus(path))) recentStore.remove(path);
+  if ((await openPathOutcome(path)) === 'failed') recentStore.remove(path);
 }

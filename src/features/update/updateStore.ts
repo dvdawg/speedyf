@@ -65,13 +65,19 @@ export function setAutoCheck(enabled: boolean): void {
  * (it writes it only after this build's first window has painted).
  * Resolves to a function that stops following. Quiet outside a webview. */
 export async function initUpdates(): Promise<() => void> {
-  let stops: UnlistenFn[] = [];
+  const stops: UnlistenFn[] = [];
+  // Kept one by one: if one listener fails to register, the others that did
+  // must still be stoppable.
+  const follow = (registering: Promise<UnlistenFn>) =>
+    registering.then((stop) => void stops.push(stop));
   try {
-    stops = await Promise.all([
-      updateApi.onChanged(receive),
-      updateApi.onLog((lines) => setUpdateState('log', (log) => keep([...log, ...lines]))),
-      updateApi.onResult(() => void reportResult().catch(() => undefined)),
+    const registered = await Promise.allSettled([
+      follow(updateApi.onChanged(receive)),
+      follow(updateApi.onLog((lines) => setUpdateState('log', (log) => keep([...log, ...lines])))),
+      follow(updateApi.onResult(() => void reportResult().catch(() => undefined))),
     ]);
+    const failed = registered.find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
     const snapshot = await updateApi.snapshot();
     setUpdateState({ status: snapshot.status, log: snapshot.log });
     setAutoCheck(settings.autoCheckUpdates);

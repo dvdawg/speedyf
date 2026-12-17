@@ -1,7 +1,7 @@
 /** The keyboard while presenting: arrows, Space and Page Up/Down (what
  * clickers send), blanking, the grid, typed slide numbers. Captured ahead of
  * the app's own shortcuts, which a talk has no use for. */
-import { modal } from '../../stores/modalStore';
+import { anySheetOpen } from '../../components/sheetsOpen';
 import {
   clearTyped,
   commitTyped,
@@ -103,7 +103,7 @@ export function presentKey(
 /** Installs the handler; it does nothing until a presentation starts. */
 export function installPresentKeys(): () => void {
   const handler = (e: KeyboardEvent) => {
-    if (!present.active || modal.kind !== null) return;
+    if (!present.active || anySheetOpen()) return;
     if (isTyping(e.target)) {
       if (e.key === 'Escape') {
         (e.target as HTMLElement).blur();
