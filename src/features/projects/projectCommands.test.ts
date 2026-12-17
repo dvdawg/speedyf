@@ -128,7 +128,8 @@ const { PROJECT_COMMANDS, projectPaletteRows, primeProjectPalette, loadSuggestio
   await import('./projectCommands');
 const intents = await import('./screenIntents');
 const { dismissSuggestion, resetDismissedSuggestions } = await import('./suggestionDismissals');
-const { settings, updateSettings } = await import('../../stores/settings');
+const { updateSettings } = await import('../../stores/settings');
+const { screen: shownScreen, showScreen } = await import('../../stores/screenStore');
 const { PROJECTS } = await import('./testFixtures');
 
 const command = (id: string) => {
@@ -175,7 +176,8 @@ beforeEach(() => {
   h.active.known = false;
   h.cite.rows = [];
   for (const key of Object.keys(h.positions)) delete h.positions[key];
-  updateSettings({ launchScreen: 'projects', onlineLookup: false });
+  showScreen('projects');
+  updateSettings({ onlineLookup: false });
 });
 
 afterEach(() => {
@@ -185,9 +187,9 @@ afterEach(() => {
 
 describe('the screen', () => {
   it('sets the scope, switching to the Projects screen first when it is not showing', () => {
-    updateSettings({ launchScreen: 'home' });
+    showScreen('home');
     command('library.showNotFiled').run(screenCtx);
-    expect(settings.launchScreen).toBe('projects');
+    expect(shownScreen()).toBe('projects');
     expect(h.goHome).toHaveBeenCalled();
     expect(h.store.setScope).toHaveBeenLastCalledWith({ kind: 'unfiled' });
 
@@ -313,9 +315,9 @@ describe('the screen', () => {
 
 describe('projects', () => {
   it('asks the left column for its new-project field', () => {
-    updateSettings({ launchScreen: 'home' });
+    showScreen('home');
     command('library.newProject').run(screenCtx);
-    expect(settings.launchScreen).toBe('projects');
+    expect(shownScreen()).toBe('projects');
     expect(intents.newProjectRequested()).toBe(true);
     intents.takeNewProjectRequest();
   });
@@ -459,7 +461,7 @@ describe('items', () => {
     expect(byTitle.enabled(readerCtx())).toBe(true);
     byTitle.run(readerCtx());
     expect(h.store.select).toHaveBeenLastCalledWith('r');
-    expect(settings.launchScreen).toBe('projects');
+    expect(shownScreen()).toBe('projects');
     expect(intents.titleLookupRequested()).toBe('r');
     intents.takeTitleLookupRequest();
   });

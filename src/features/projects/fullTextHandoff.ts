@@ -10,7 +10,7 @@
  * the request as it mounts. */
 import { libraryStore } from '../citations/libraryStore';
 import { showHomePanel } from '../home/HomeScreen';
-import { updateSettings } from '../../stores/settings';
+import { showScreen } from '../../stores/screenStore';
 
 export function searchFullText(query: string, projectId: string | null = null): void {
   // Query first: a changed scope then runs the search at once, for this
@@ -18,5 +18,5 @@ export function searchFullText(query: string, projectId: string | null = null): 
   libraryStore.setQuery(query);
   libraryStore.setScope(projectId);
   showHomePanel('library');
-  updateSettings({ launchScreen: 'home' });
+  showScreen('home');
 }

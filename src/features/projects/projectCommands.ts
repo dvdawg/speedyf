@@ -14,7 +14,8 @@
 import { createSignal } from 'solid-js';
 import type { Command, CommandCtx } from '../../app/commands';
 import { engine } from '../../lib/transport/engine';
-import { settings, updateSettings } from '../../stores/settings';
+import { settings } from '../../stores/settings';
+import { screen, showScreen } from '../../stores/screenStore';
 import type { Paper, Project, ProjectSuggestion } from '../../types/engine';
 import { goHome, openInNewTabOrFocus } from '../document/tabsController';
 import { openInNewWindow } from '../windows/windowController';
@@ -44,11 +45,11 @@ const store = projectsStore;
 
 /** The Projects launch screen is what the window shows. */
 export function projectsShowing(ctx: CommandCtx): boolean {
-  return ctx.tab === null && settings.launchScreen === 'projects';
+  return ctx.tab === null && screen() === 'projects';
 }
 
 export function showProjectsScreen(): void {
-  if (settings.launchScreen !== 'projects') updateSettings({ launchScreen: 'projects' });
+  showScreen('projects');
   goHome();
 }
 

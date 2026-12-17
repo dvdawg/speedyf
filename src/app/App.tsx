@@ -21,6 +21,7 @@ import SignaturesPanel from '../features/signatures/SignaturesPanel';
 import { engine } from '../lib/transport/engine';
 import { ui } from '../stores/uiStore';
 import { applyPageAppearance, followSettingsFromOtherWindows, settings } from '../stores/settings';
+import { screen } from '../stores/screenStore';
 import { installShortcuts } from './shortcuts';
 import { followSleepyIcon } from './sleepyIcon';
 import { installAppMenu } from './appMenu';
@@ -352,7 +353,7 @@ export default function App() {
             </div>
           </Show>
           <Show when={tabsStore.state.activeId === null}>
-            <Show when={settings.launchScreen === 'projects'} fallback={<HomeScreen />}>
+            <Show when={screen() === 'projects'} fallback={<HomeScreen />}>
               <ProjectsScreen />
             </Show>
           </Show>

@@ -58,6 +58,7 @@ import { PREPARE_COMMANDS } from '../features/prepare/prepareCommands';
 import { SIGNATURE_COMMANDS } from '../features/signatures/signatureCommands';
 import { REDACT_COMMANDS } from '../features/protect/redact/redactCommands';
 import { setUi, ui, type SidebarMode } from '../stores/uiStore';
+import { screen, showScreen } from '../stores/screenStore';
 import { tabsStore, type TabRecord } from '../stores/tabsStore';
 import type { Paper } from '../types/engine';
 import { canGoBack, canGoForward, goBack, goForward } from '../features/viewer/navHistory';
@@ -395,7 +396,10 @@ const ALL_COMMANDS: readonly Command[] = [
     group: 'File',
     keywords: ['start', 'library', 'recents'],
     enabled: () => true,
-    run: () => goHome(),
+    run: () => {
+      showScreen('home');
+      goHome();
+    },
   },
 
   // ---- Edit ----------------------------------------------------------
@@ -644,18 +648,19 @@ const ALL_COMMANDS: readonly Command[] = [
     keywords: ['launch', 'screen', 'papers', 'library', 'bib'],
     enabled: () => true,
     run: () => {
-      updateSettings({ launchScreen: 'projects' });
+      showScreen('projects');
       goHome();
     },
   },
   {
     id: 'library.switchLaunchScreen',
-    title: 'Switch Launch Screen',
+    title: 'Switch Between Home and Projects',
     group: 'Library',
-    keywords: ['home', 'projects', 'toggle', 'start', 'recents'],
+    keywords: ['home', 'projects', 'toggle', 'start', 'recents', 'launch screen'],
     enabled: () => true,
+    // Moves this window only; the Launch screen preference is set in Settings.
     run: () => {
-      updateSettings({ launchScreen: settings.launchScreen === 'projects' ? 'home' : 'projects' });
+      showScreen(screen() === 'projects' ? 'home' : 'projects');
       goHome();
     },
   },
@@ -808,7 +813,10 @@ const ALL_COMMANDS: readonly Command[] = [
     // than a second copy of that panel.
     keywords: ['find', 'papers', 'everything'],
     enabled: () => true,
-    run: () => goHome(),
+    run: () => {
+      showScreen('home');
+      goHome();
+    },
   },
 
   // ---- Navigate ------------------------------------------------------

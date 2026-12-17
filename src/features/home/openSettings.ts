@@ -5,11 +5,11 @@
  * request is queued first: flipping the screen mounts HomeScreen, and
  * HomeScreen reads the request as it mounts. */
 import { goHome } from '../document/tabsController';
-import { settings, updateSettings } from '../../stores/settings';
+import { showScreen } from '../../stores/screenStore';
 import { showHomePanel } from './HomeScreen';
 
 export function openSettings(): void {
   showHomePanel('settings');
-  if (settings.launchScreen !== 'home') updateSettings({ launchScreen: 'home' });
+  showScreen('home');
   goHome();
 }

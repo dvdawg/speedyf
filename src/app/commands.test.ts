@@ -53,6 +53,7 @@ vi.mock('../features/home/HomeScreen', () => ({
 const { COMMANDS, COMMAND_GROUPS, commandById, formatShortcut, runCommand } =
   await import('./commands');
 const { settings, updateSettings } = await import('../stores/settings');
+const { screen, showScreen } = await import('../stores/screenStore');
 const { ui, setUi } = await import('../stores/uiStore');
 const { addTab, createTab, removeTab, tabsStore } = await import('../stores/tabsStore');
 
@@ -168,11 +169,13 @@ describe('command registry', () => {
 
   it('opens Settings as a page on Home, from Projects too', () => {
     updateSettings({ launchScreen: 'projects' });
+    showScreen('projects');
     goHome.mockClear();
     showHomePanel.mockClear();
     expect(runCommand('app.settings', empty)).toBe(true);
     expect(showHomePanel).toHaveBeenCalledWith('settings');
-    expect(settings.launchScreen).toBe('home');
+    expect(screen()).toBe('home');
+    expect(settings.launchScreen).toBe('projects');
     expect(goHome).toHaveBeenCalledOnce();
   });
 
@@ -459,16 +462,26 @@ describe('library commands', () => {
     await vi.waitFor(() => expect(libraryLookup).toHaveBeenCalledWith('paper-1', 'id'));
   });
 
-  it('goes to the Projects screen and remembers it as the launch screen', () => {
+  it('goes to the Projects screen without changing the launch screen', () => {
+    showScreen('home');
     runCommand('library.goToProjects', empty);
-    expect(settings.launchScreen).toBe('projects');
+    expect(screen()).toBe('projects');
+    expect(settings.launchScreen).toBe('home');
     expect(goHome).toHaveBeenCalledTimes(1);
   });
 
-  it('switches the launch screen both ways', () => {
+  it('goes to the Home screen from Projects', () => {
+    showScreen('projects');
+    runCommand('file.goHome', empty);
+    expect(screen()).toBe('home');
+  });
+
+  it('switches between Home and Projects both ways', () => {
+    showScreen('home');
     runCommand('library.switchLaunchScreen', empty);
-    expect(settings.launchScreen).toBe('projects');
+    expect(screen()).toBe('projects');
     runCommand('library.switchLaunchScreen', empty);
+    expect(screen()).toBe('home');
     expect(settings.launchScreen).toBe('home');
     expect(goHome).toHaveBeenCalledTimes(2);
   });
