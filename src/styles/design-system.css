@@ -236,6 +236,81 @@
   color: var(--danger-ink);
 }
 
+/* ---------- menus and popovers: one recipe ----------
+   A raised surface, a hairline, the large radius and 4px of padding; rows
+   28px tall with the accent wash under the pointer and the keyboard alike,
+   and disabled rows in muted ink with their icon dimmed. Rows of two lines
+   (a title over its detail) keep the row height as a minimum. */
+:is(
+  .tb-menu,
+  .projects-menu,
+  .sign-menu,
+  .redact-menu,
+  .mk-menu,
+  .note-picker,
+  .note-head-menu-list,
+  .note-popover
+) {
+  min-width: 200px;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+}
+.graph-view-menu {
+  min-width: 200px;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-l);
+}
+:is(
+  .tb-menu-item,
+  .projects-menu-item,
+  .sign-menu-item,
+  .redact-menu-item,
+  .note-head-menu-row,
+  .mk-menu-row,
+  .note-picker-row
+) {
+  min-height: var(--row-1);
+  gap: var(--space-8);
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-m);
+  font-size: var(--fs-md);
+}
+.note-head-menu-row {
+  line-height: var(--row-1);
+}
+.mk-menu-row.is-quick {
+  align-items: center;
+}
+.mk-menu-row:not(.is-quick),
+.note-picker-row {
+  justify-content: center;
+  padding-block: var(--space-4);
+}
+:is(.tb-menu-item, .projects-menu-item, .sign-menu-item, .redact-menu-item):is(
+    :hover:not(:disabled),
+    :focus-visible
+  ),
+:is(.note-head-menu-row, .mk-menu-row, .note-picker-row).is-current,
+.mk-menu-row:hover {
+  outline: none;
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+:is(.tb-menu-item, .projects-menu-item, .sign-menu-item, .redact-menu-item):disabled {
+  color: var(--ink-muted);
+}
+:is(.tb-menu-item, .projects-menu-item, .sign-menu-item, .redact-menu-item):disabled
+  :is(svg, .tb-menu-icon) {
+  opacity: 0.45;
+}
+/* A saved signature is a taller row: the art fills it inside 4px. */
+.sign-menu-item.sign-menu-saved {
+  padding-block: var(--space-4);
+}
+
 /* ---------- segmented controls: one look for every view switch ----------
    A sunken track with 2px padding; the chosen segment raised on it. Track
    radius m, segment radius s: concentric across the 2px. */

@@ -81,6 +81,15 @@
   --radius-s: 4px;
   --radius-m: 6px;
   --radius-l: 10px;
+  /* Stacking: sticky heads over their list; the page's own layers (2 to 6)
+     stay local to the page; popovers and menus over the window, under a
+     sheet's backdrop; pickers that must sit over a sheet; and drag ghosts
+     over everything. */
+  --z-sticky: 1;
+  --z-popover: 45;
+  --z-modal: 50;
+  --z-menu: 60;
+  --z-drag: 1000;
 }
 
 :root[data-theme='dark'] {
@@ -270,7 +279,13 @@ svg {
   /* Opened, not closed: a menu that lingers on its way out is in the way. */
   .palette,
   .tab-preview,
+  .tb-menu,
   .projects-menu,
+  .sign-menu,
+  .redact-menu,
+  .mk-menu,
+  .note-head-menu-list,
+  .note-popover,
   .graph-view-menu,
   .citation-popover,
   .math-popover,
@@ -667,7 +682,7 @@ svg {
 .home-panel-head {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: var(--z-sticky);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -939,7 +954,7 @@ svg {
 /* The overflow menu: the folded groups as labelled rows. */
 .tb-menu {
   position: fixed;
-  z-index: 70;
+  z-index: var(--z-popover);
   min-width: 220px;
   max-height: calc(100vh - 64px);
   overflow-y: auto;
@@ -1315,7 +1330,7 @@ html.is-dragging-tab * {
 
 .tab-drag-preview {
   position: fixed;
-  z-index: 1001;
+  z-index: calc(var(--z-drag) + 1);
   pointer-events: none;
 }
 
@@ -1342,7 +1357,7 @@ html.is-dragging-tab * {
 .window-transfer-overlay {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: var(--z-drag);
   display: grid;
   place-items: center;
   background: color-mix(in srgb, var(--surface) 85%, transparent);
@@ -1383,7 +1398,7 @@ html.is-dragging-tab * {
 
 .tab-preview {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-popover);
   width: 232px;
   padding: 8px;
   border: 1px solid var(--line);
@@ -1942,7 +1957,7 @@ html.is-dragging-tab * {
 
 .citation-popover {
   position: fixed;
-  z-index: 45;
+  z-index: var(--z-popover);
   width: min(420px, calc(100vw - 16px));
   max-height: min(320px, calc(100vh - 16px));
   overflow: auto;
@@ -2366,7 +2381,7 @@ html.is-dragging-tab * {
   width: 100%;
   height: 84px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
   background: var(--surface-sunken);
   color: var(--ink);
   font: inherit;
@@ -3740,7 +3755,7 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 50;
+  z-index: var(--z-modal);
 }
 
 .modal {
@@ -5984,7 +5999,7 @@ textarea.form-input {
 .paper-group-head {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: var(--z-sticky);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -6714,7 +6729,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
-  z-index: 60;
+  z-index: var(--z-drag);
 }
 
 /* A reorder lands before or after the row under the pointer; the line says
@@ -7749,7 +7764,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
    small button as an equation's. */
 .selection-actions {
   position: fixed;
-  z-index: 45;
+  z-index: var(--z-popover);
   display: flex;
   gap: 4px;
   user-select: none;
@@ -7785,7 +7800,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 /* ---------- math popover (ui.showMath) ---------- */
 .math-popover {
   position: fixed;
-  z-index: 46;
+  z-index: calc(var(--z-popover) + 1);
   max-height: min(360px, calc(100vh - 16px));
   overflow: auto;
   padding: 10px 12px;
@@ -8602,7 +8617,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .project-question {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--z-menu);
   display: flex;
   align-items: flex-start;
   justify-content: center;
