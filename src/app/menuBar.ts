@@ -128,6 +128,11 @@ const DOCUMENT_MENUS: readonly MenuNode[] = [
     cmd('view.fitPage'),
     cmd('view.fitWidth'),
     cmd('view.rotateView'),
+    submenu('Page Layout', [
+      cmd('view.layoutSingle'),
+      cmd('view.layoutTwo'),
+      cmd('view.layoutTwoCover'),
+    ]),
     sep,
     cmd('view.toggleSidebar'),
     submenu('Sidebar', [

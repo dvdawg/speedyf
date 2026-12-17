@@ -51,6 +51,7 @@ import {
   refreshActivePaper,
 } from '../features/projects/activePaper';
 import { engine } from '../lib/transport/engine';
+import { stepPage, type PageLayoutMode } from '../lib/coordinates/layout';
 import { openQuickOpen } from '../features/palette/quickOpenStore';
 import {
   citeSelection,
@@ -273,6 +274,24 @@ function rotate(id: string, title: string, delta: 90 | 270): Command {
     },
   };
 }
+
+/** View > Page Layout: one command per layout, so each is a checkable menu
+ * item and a palette row of its own. */
+const PAGE_LAYOUTS: readonly {
+  id: string;
+  mode: PageLayoutMode;
+  title: string;
+  keywords: string[];
+}[] = [
+  { id: 'view.layoutSingle', mode: 'single', title: 'Single Page', keywords: ['one page'] },
+  { id: 'view.layoutTwo', mode: 'two', title: 'Two Pages', keywords: ['facing', 'two-up'] },
+  {
+    id: 'view.layoutTwoCover',
+    mode: 'two-cover',
+    title: 'Two Pages with Cover',
+    keywords: ['facing', 'book', 'cover page'],
+  },
+];
 
 const ALL_COMMANDS: readonly Command[] = [
   {
@@ -587,6 +606,15 @@ const ALL_COMMANDS: readonly Command[] = [
       ctx.tab.zoom.refreshFit();
     },
   },
+  ...PAGE_LAYOUTS.map(({ id, mode, title, keywords }): Command => ({
+    id,
+    title,
+    group: 'View',
+    keywords: ['page layout', 'spread', ...keywords],
+    enabled: loaded,
+    checked: (ctx) => loaded(ctx) && ctx.tab?.viewport.state.pageLayout === mode,
+    run: (ctx) => ctx.tab?.zoom.setPageLayout(mode),
+  })),
   {
     id: 'view.toggleSidebar',
     title: 'Toggle Sidebar',
@@ -920,9 +948,8 @@ const ALL_COMMANDS: readonly Command[] = [
       const tab = ctx.tab;
       const s = state(ctx);
       if (!tab || !s) return;
-      tab.viewport.requestScrollToPage(
-        Math.min(tab.viewport.state.currentPage + 1, s.pages.length - 1)
-      );
+      const vp = tab.viewport.state;
+      tab.viewport.requestScrollToPage(stepPage(s.pages.length, vp.pageLayout, vp.currentPage, 1));
     },
   },
   {
@@ -933,8 +960,10 @@ const ALL_COMMANDS: readonly Command[] = [
     enabled: loaded,
     run: (ctx) => {
       const tab = ctx.tab;
-      if (!tab) return;
-      tab.viewport.requestScrollToPage(Math.max(tab.viewport.state.currentPage - 1, 0));
+      const s = state(ctx);
+      if (!tab || !s) return;
+      const vp = tab.viewport.state;
+      tab.viewport.requestScrollToPage(stepPage(s.pages.length, vp.pageLayout, vp.currentPage, -1));
     },
   },
   {

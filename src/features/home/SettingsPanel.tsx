@@ -23,6 +23,7 @@ import {
   updateSettings,
 } from '../../stores/settings';
 import type { DateFormat, LaunchScreen, SleepyMode, ThemePref } from '../../stores/settings';
+import type { PageLayoutMode } from '../../lib/coordinates/layout';
 import type { BibtexOptions, LibraryBackup, LibraryDataInfo } from '../../types/engine';
 import { formatDate } from './format';
 import UpdateSetting from '../update/UpdateSetting';
@@ -242,6 +243,25 @@ export default function SettingsPanel() {
             checked={settings.highlightFields}
             onInput={(e) => updateSettings({ highlightFields: e.currentTarget.checked })}
           />
+        </div>
+
+        <div class="home-setting">
+          <label class="home-setting-text" for="setting-page-layout">
+            <span class="home-setting-title">Page layout</span>
+            <span class="home-setting-desc">
+              How a document opens the first time. View &gt; Page Layout changes it for one
+              document, and that choice is remembered.
+            </span>
+          </label>
+          <select
+            id="setting-page-layout"
+            value={settings.pageLayout}
+            onInput={(e) => updateSettings({ pageLayout: e.currentTarget.value as PageLayoutMode })}
+          >
+            <option value="single">Single Page</option>
+            <option value="two">Two Pages</option>
+            <option value="two-cover">Two Pages with Cover</option>
+          </select>
         </div>
 
         <div class="home-setting">

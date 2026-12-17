@@ -3,6 +3,7 @@ import { createSignal } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 import { emit, listen } from '@tauri-apps/api/event';
 import { engine } from '../lib/transport/engine';
+import { isPageLayoutMode, type PageLayoutMode } from '../lib/coordinates/layout';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 export type LaunchScreen = 'home' | 'projects';
@@ -62,6 +63,9 @@ interface Settings {
    * says when there are some. Off by default: it goes online. It only
    * checks; Install Update still pulls and builds. */
   autoCheckUpdates: boolean;
+  /** The page layout a document opens in when it has none remembered of its
+   * own. Single pages by default. */
+  pageLayout: PageLayoutMode;
 }
 
 const KEY = 'speedyf-settings';
@@ -115,6 +119,7 @@ function load(): Settings {
         timestampUrl: typeof parsed.timestampUrl === 'string' ? parsed.timestampUrl : '',
         restoreWindows: parsed.restoreWindows !== false,
         autoCheckUpdates: parsed.autoCheckUpdates === true,
+        pageLayout: isPageLayoutMode(parsed.pageLayout) ? parsed.pageLayout : 'single',
       };
     }
   } catch {
@@ -139,6 +144,7 @@ function load(): Settings {
     timestampUrl: '',
     restoreWindows: true,
     autoCheckUpdates: false,
+    pageLayout: 'single',
   };
 }
 
@@ -172,6 +178,7 @@ export function updateSettings(patch: Partial<Settings>) {
         timestampUrl: settings.timestampUrl,
         restoreWindows: settings.restoreWindows,
         autoCheckUpdates: settings.autoCheckUpdates,
+        pageLayout: settings.pageLayout,
       })
     );
   } catch {
