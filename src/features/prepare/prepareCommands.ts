@@ -28,7 +28,7 @@ export const PREPARE_COMMANDS: Command[] = [
     id: 'forms.prepare',
     // Says what running it would do now.
     get title() {
-      return preparing() ? 'Form: Done Preparing' : 'Form: Prepare Form';
+      return preparing() ? 'Forms: Done Preparing' : 'Forms: Prepare Form';
     },
     group: 'Tools',
     keywords: [...KEYWORDS, 'add field', 'text field', 'checkbox', 'radio', 'dropdown'],
@@ -37,7 +37,7 @@ export const PREPARE_COMMANDS: Command[] = [
   },
   {
     id: 'forms.autodetect',
-    title: 'Form: Auto-Detect Fields',
+    title: 'Forms: Auto-Detect Fields',
     group: 'Tools',
     keywords: [...KEYWORDS, 'detect', 'blanks', 'automatic', 'recognise'],
     enabled: docOpen,
@@ -45,7 +45,7 @@ export const PREPARE_COMMANDS: Command[] = [
   },
   {
     id: 'forms.flatten',
-    title: 'Form: Flatten Form on Save',
+    title: 'Forms: Flatten Form on Save',
     group: 'Tools',
     keywords: [...KEYWORDS, 'flatten', 'merge', 'lock', 'remove fields'],
     enabled: docOpen,
@@ -53,7 +53,7 @@ export const PREPARE_COMMANDS: Command[] = [
   },
   {
     id: 'forms.exportData',
-    title: 'Form: Export Data...',
+    title: 'Forms: Export Data...',
     group: 'File',
     keywords: ['fdf', 'xfdf', 'json', 'csv', 'form', 'values', 'save data'],
     enabled: docOpen,
@@ -61,7 +61,7 @@ export const PREPARE_COMMANDS: Command[] = [
   },
   {
     id: 'forms.importData',
-    title: 'Form: Import Data...',
+    title: 'Forms: Import Data...',
     group: 'File',
     keywords: ['fdf', 'xfdf', 'json', 'csv', 'form', 'values', 'load data', 'fill'],
     enabled: docOpen,

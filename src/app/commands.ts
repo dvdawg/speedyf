@@ -763,7 +763,7 @@ const ALL_COMMANDS: readonly Command[] = [
   },
   {
     id: 'forms.reset',
-    title: 'Reset Form',
+    title: 'Forms: Reset Form',
     group: 'Edit',
     keywords: ['form', 'fields', 'clear', 'defaults'],
     enabled: loaded,

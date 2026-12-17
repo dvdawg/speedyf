@@ -279,7 +279,7 @@ it('stamps today in the format the setting names', async () => {
 
 it('is in the Sign menu', async () => {
   const view = mount();
-  fireEvent.click(view.getByRole('button', { name: 'Sign: signatures and filling printed forms' }));
+  fireEvent.click(view.getByRole('button', { name: 'Fill & Sign: signatures and printed forms' }));
   fireEvent.click(view.getByRole('menuitemcheckbox', { name: 'Fill printed form' }));
   expect(toolState.active).toBe('fill');
 });

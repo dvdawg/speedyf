@@ -119,7 +119,7 @@ export function SignMenu() {
   return (
     <div class="sign-menu-wrap" ref={wrap}>
       <IconButton
-        label="Sign: signatures and filling printed forms"
+        label="Fill & Sign: signatures and printed forms"
         submenu
         disabled={!loaded()}
         active={signState.menuOpen || signState.pending !== null || fillActive()}
