@@ -1126,6 +1126,11 @@ textarea:focus-visible {
   width: 44px;
 }
 
+/* Printed labels run longer than figures: "xviii", "A-12". */
+.page-input.has-label {
+  width: 60px;
+}
+
 .zoom-input {
   width: 54px;
 }

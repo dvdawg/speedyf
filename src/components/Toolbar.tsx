@@ -1,4 +1,4 @@
-import { createSignal, Show } from 'solid-js';
+import { createMemo, createSignal, Show } from 'solid-js';
 import IconButton from './IconButton';
 import OverflowRow, { type ToolbarGroup } from './OverflowRow';
 import { formatShortcut } from '../app/shortcutLabel';
@@ -37,6 +37,8 @@ import { saveDocument } from '../features/document/controller';
 import { openFromDialog } from '../features/document/tabsController';
 import { activeTab, tabsStore } from '../stores/tabsStore';
 import { stepPage } from '../lib/coordinates/layout';
+import { hasDistinctLabels, pageDisplayLabel, resolvePageInput } from '../lib/pageLabels';
+import { pageLabelsOf } from '../features/viewer/pageLabelsStore';
 import { looksLikeDeck, startPresenting } from '../features/present/presentStore';
 import {
   canGoBack,
@@ -74,13 +76,19 @@ export default function Toolbar() {
   const [pageInput, setPageInput] = createSignal<string | null>(null);
   const [zoomInput, setZoomInput] = createSignal<string | null>(null);
 
+  // Printed labels ("xii") when the document has its own; see lib/pageLabels.
+  const labels = createMemo(() => {
+    const d = doc();
+    return d ? pageLabelsOf(d) : [];
+  });
+  const labelled = () => hasDistinctLabels(labels());
+  const currentPage = () => activeTab()?.viewport.state.currentPage ?? 0;
+
   const commitPageInput = (raw: string) => {
     setPageInput(null);
-    const n = parseInt(raw, 10);
-    if (Number.isFinite(n) && n >= 1 && n <= pageCount()) {
-      const tab = activeTab();
-      if (tab) jumpToPage(tab, n - 1);
-    }
+    const page = resolvePageInput(raw, labels(), pageCount());
+    const tab = activeTab();
+    if (page !== null && tab) jumpToPage(tab, page);
   };
 
   /** Previous/next page, or spread in a two-page layout. */
@@ -242,17 +250,22 @@ export default function Toolbar() {
             <IconChevronDown />
           </IconButton>
           <span class="tb-page-field">
-            <label class="tb-field" title="Current page">
+            <label
+              class="tb-field"
+              title={
+                labelled()
+                  ? 'Current page. Type a printed page number, or #12 for the 12th page of the file.'
+                  : 'Current page'
+              }
+            >
               <span class="sr-only">Current page</span>
               <input
                 class="tb-input page-input"
+                classList={{ 'has-label': labelled() }}
                 type="text"
-                inputmode="numeric"
+                inputmode={labelled() ? 'text' : 'numeric'}
                 disabled={!loaded()}
-                value={
-                  pageInput() ??
-                  (loaded() ? String((activeTab()?.viewport.state.currentPage ?? 0) + 1) : '-')
-                }
+                value={pageInput() ?? (loaded() ? pageDisplayLabel(labels(), currentPage()) : '-')}
                 onFocus={(e) => {
                   setPageInput(e.currentTarget.value);
                   e.currentTarget.select();
@@ -269,9 +282,18 @@ export default function Toolbar() {
                 aria-label="Current page number"
               />
             </label>
-            <span class="tb-total" aria-label="Total pages">
-              / {loaded() ? pageCount() : '-'}
-            </span>
+            <Show
+              when={loaded() && labelled()}
+              fallback={
+                <span class="tb-total" aria-label="Total pages">
+                  / {loaded() ? pageCount() : '-'}
+                </span>
+              }
+            >
+              <span class="tb-total">
+                ({currentPage() + 1} of {pageCount()})
+              </span>
+            </Show>
           </span>
         </>
       ),
