@@ -243,7 +243,6 @@
 
 /* ---------- buttons ---------- */
 .primary-btn:hover:not(:disabled) {
-  filter: none;
   background: var(--accent-hover);
 }
 .destructive-btn {
