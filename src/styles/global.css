@@ -1247,17 +1247,14 @@ textarea:focus-visible {
   flex: 0 1 200px;
   padding: 0 4px 0 10px;
   cursor: default;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .tab-pill.is-active .tab-pill-close,
 .tab-pill.is-active .tab-pill-dirty {
   color: inherit;
-}
-
-.tab-pill {
-  touch-action: none;
-  -webkit-user-select: none;
-  user-select: none;
 }
 
 /* Override the PDF text layer's explicit selection rule while a tab owns
@@ -1401,8 +1398,10 @@ html.is-dragging-tab * {
 
 /* ---------- sidebar ---------- */
 .sidebar {
-  /* Width is set inline from uiStore; this is only the pre-hydration value. */
-  width: 188px;
+  /* Width is set inline from uiStore; this is only the pre-hydration value:
+     the strip holds six built-ins, which need 191px (DEFAULT_SIDEBAR_WIDTH),
+     and this keeps the first frame from wrapping the sixth button. */
+  width: 191px;
   position: relative;
   flex: none;
   display: flex;
@@ -3486,6 +3485,8 @@ html.is-dragging-tab * {
   background: var(--surface-raised);
   border-top: 1px solid var(--line);
   font-size: var(--fs-xs);
+  /* One line always: a long state gives up characters, never a second row. */
+  white-space: nowrap;
 }
 
 .sb-left,
@@ -3503,11 +3504,6 @@ html.is-dragging-tab * {
 
 .sb-right {
   margin-left: auto;
-}
-
-/* One line always: a long state gives up characters, never a second row. */
-.status-bar {
-  white-space: nowrap;
 }
 
 .sb-center > span {
@@ -3540,21 +3536,18 @@ html.is-dragging-tab * {
 }
 
 .sb-clear {
+  width: 16px;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--ink-muted);
   font: inherit;
+  font-size: var(--fs-md);
   cursor: default;
 }
 
 .sb-clear:hover {
   color: var(--ink);
-}
-
-.sb-clear {
-  width: 16px;
-  font-size: var(--fs-md);
 }
 
 /* SleepyF's reminder that it is on, and its off switch. */
@@ -3971,13 +3964,10 @@ html.is-dragging-tab * {
   line-height: 1.35;
   border-radius: var(--row-radius);
   cursor: default;
-}
-
-/* A soft tint rather than a filled accent: a solid fill would force
-   --on-accent on the title and crush the dim context and shortcut beside
-   it into something unreadable. The left bar carries the "you are here"
-   signal the tint alone is too quiet to give. */
-.palette-row {
+  /* A soft tint rather than a filled accent: a solid fill would force
+     --on-accent on the title and crush the dim context and shortcut beside
+     it into something unreadable. The left bar carries the "you are here"
+     signal the tint alone is too quiet to give. */
   border-left: 2px solid transparent;
 }
 
@@ -4950,13 +4940,6 @@ textarea.form-input {
 }
 
 /* ---------- paper panel ---------- */
-
-/* The strip now holds six built-ins, which need 191px (see
-   DEFAULT_SIDEBAR_WIDTH). The width is set inline from uiStore; this only
-   keeps the pre-hydration frame from wrapping the sixth button. */
-.sidebar {
-  width: 191px;
-}
 
 .paper-panel {
   padding: 6px 0 12px;
@@ -7278,11 +7261,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   stroke-width: 1.75;
 }
 
-.graph-control.is-on {
-  background: var(--surface-sunken);
-  color: var(--ink);
-}
-
 /* "- cited by >= 2 +", after a ghost kind's Off | On in the View popover.
    Same outer height and track as .projects-launch-toggle (the segmented
    rule in design-system.css), so the row reads as one control. */
@@ -8067,14 +8045,11 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  cursor: text;
 }
 
 .note-editor-empty {
   margin-inline: auto;
-}
-
-.note-editor-scroll {
-  cursor: text;
 }
 
 /* A page: a reading measure, top-aligned, room to write below. */

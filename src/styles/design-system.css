@@ -168,6 +168,7 @@
   background: transparent;
   color: var(--ink-muted);
   font-size: var(--fs-sm);
+  padding-right: var(--space-6);
 }
 .tab-pill:hover {
   background: var(--row-hover);
@@ -196,9 +197,6 @@
   margin-bottom: calc((30px - var(--control-md)) / 2);
 }
 /* The close x: smaller than the name and quiet until the tab is in play. */
-.tab-pill {
-  padding-right: var(--space-6);
-}
 .tab-pill-close,
 .tab-pill.is-active .tab-pill-close {
   height: 18px;
