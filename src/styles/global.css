@@ -710,6 +710,12 @@ svg {
   padding: 2px 28px 28px;
 }
 
+/* Settings: rows set their own rhythm (8px above and below, 44px at least),
+   with no rule between them; a rule only opens a group. */
+.home-panel-body:has(> .home-setting) {
+  gap: 0;
+}
+
 .home-panel-intro {
   margin: 0;
   max-width: 62ch;
@@ -793,13 +799,13 @@ svg {
 /* ---------- home: settings ---------- */
 .home-setting {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 24px;
+  min-height: var(--row-2);
   width: 100%;
   max-width: 620px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
 }
 
 /* A setting that belongs to the one above it, such as SleepyF's warmth,
@@ -815,7 +821,7 @@ svg {
 .home-setting-text {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   cursor: default;
 }
 
@@ -2675,7 +2681,7 @@ html.is-dragging-tab * {
   margin: 0;
   max-width: 52ch;
   color: var(--ink-muted);
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
 }
 
 .library-results {
@@ -3422,8 +3428,6 @@ html.is-dragging-tab * {
 .form-page-head {
   margin: 8px 10px 2px;
   color: var(--ink-muted);
-  font-size: var(--fs-xs);
-  font-weight: 600;
 }
 
 .form-nav-row {
@@ -3927,7 +3931,7 @@ html.is-dragging-tab * {
 .sig-changes-head {
   margin: 8px 0 2px;
   font-size: var(--fs-sm);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--ink);
 }
 
@@ -5287,7 +5291,7 @@ textarea.form-input {
 }
 
 .library-setting-actions .secondary-btn {
-    padding: 0 10px;
+  padding: 0 10px;
   font-size: var(--fs-sm);
 }
 
@@ -5306,8 +5310,7 @@ textarea.form-input {
 .settings-backups {
   width: 100%;
   max-width: 620px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
 }
 
 .settings-backups-note {
@@ -5364,6 +5367,9 @@ textarea.form-input {
 .settings-advanced {
   width: 100%;
   max-width: 620px;
+  margin-top: 8px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
 }
 
 .settings-advanced-summary {
@@ -5375,16 +5381,16 @@ textarea.form-input {
 .settings-advanced-body {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 0;
   padding-top: 12px;
 }
 
 .settings-group-title {
-  margin: 0;
+  margin: 0 0 4px;
 }
 
 .settings-group-desc {
-  margin: -10px 0 0;
+  margin: 0 0 4px;
   color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
@@ -6288,8 +6294,6 @@ textarea.paper-field-input {
   margin-top: 0;
   border: 0;
   font: inherit;
-  font-size: var(--fs-sm);
-  font-weight: 500;
   text-align: left;
 }
 
@@ -10115,7 +10119,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .prepare-hint {
   margin: 0;
   color: var(--ink-muted);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
 }
 
 .prepare-input {

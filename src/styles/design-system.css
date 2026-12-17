@@ -130,13 +130,25 @@
   .paper-panel-section-title,
   .prepare-kind,
   .mk-section-label,
-  .cert-section h3
+  .cert-section h3,
+  .form-page-head,
+  .library-folders-head > span,
+  .paper-candidates-head > span
 ) {
   color: var(--ink-muted);
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+/* Subheads: a list's count or a short heading over its rows, with any
+   action beside it. One voice: 12px, medium, in ink. */
+:is(.notes-head, .missing-list-head, .redact-results-head) > span,
+.sig-changes-head {
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  font-weight: 500;
 }
 
 /* ---------- tab strip: the active tab joins the toolbar ---------- */
