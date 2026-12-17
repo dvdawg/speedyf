@@ -631,7 +631,7 @@ const ALL_COMMANDS: readonly Command[] = [
   },
   {
     id: 'view.commandPalette',
-    title: 'Command Palette...',
+    title: 'Command Palette',
     group: 'View',
     shortcut: 'mod+shift+p',
     keywords: ['commands', 'actions', 'search'],
@@ -812,7 +812,7 @@ const ALL_COMMANDS: readonly Command[] = [
   },
   {
     id: 'settings.themeSystem',
-    title: 'Theme: Match System',
+    title: 'Theme: System',
     group: 'Settings',
     keywords: ['appearance', 'auto'],
     enabled: () => settings.theme !== 'system',
@@ -822,7 +822,7 @@ const ALL_COMMANDS: readonly Command[] = [
   },
   {
     id: 'tools.forgetContributedText',
-    title: 'Forget Text Contributed By Extensions',
+    title: 'Forget Text Contributed by Extensions',
     group: 'Tools',
     keywords: ['ocr', 'sidecar', 'recognised', 'discard'],
     enabled: loaded,

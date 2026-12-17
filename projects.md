@@ -737,7 +737,7 @@ its place. Re-read on item change and on `library:changed`. Nothing is ever
 filed without the click.
 
 New commands, in a new `Library` group in `commands.ts`: _Copy Cite Key_,
-_Copy BibTeX_, _Add to Project..._, _Look Up Metadata_, _Switch Launch Screen_.
+_Copy BibTeX_, _Add to Project..._, _Look Up Metadata_, _Switch Between Home and Projects_.
 The copy commands are also offered when a paper is selected on the Projects
 screen.
 

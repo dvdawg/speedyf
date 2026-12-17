@@ -55,7 +55,7 @@ export default function Figures() {
       <Show when={!figures.loading} fallback={<div class="panel-note">Finding figures...</div>}>
         <Show
           when={(figures() ?? []).length > 0}
-          fallback={<div class="panel-note">No figures or tables extractable.</div>}
+          fallback={<div class="panel-note">No figures or tables found.</div>}
         >
           <For each={figures()}>
             {(figure) => (

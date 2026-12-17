@@ -213,7 +213,7 @@ export default function QuickOpen() {
               when={shown().length > 0}
               fallback={
                 <div class="palette-empty">
-                  {loading() ? 'Reading the library...' : 'No items in the library'}
+                  {loading() ? 'Reading the library...' : 'No items in the library.'}
                 </div>
               }
             >

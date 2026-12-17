@@ -29,7 +29,7 @@ export default function FormalEnvs() {
       >
         <Show
           when={structure.formal.length > 0}
-          fallback={<div class="panel-note">No formal environments extractable.</div>}
+          fallback={<div class="panel-note">No theorems or definitions found.</div>}
         >
           <For each={structure.formal}>
             {(entry) => (

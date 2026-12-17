@@ -884,7 +884,7 @@ anything unreadable is ignored rather than costing you the whole panel.
 Storage and settings are namespaced to your extension and removed when it is
 uninstalled. Contributed text sidecars deliberately **survive** uninstall -
 losing a scanned document's text months later would be surprising. The user can
-discard them with **Forget Text Contributed By Extensions**.
+discard them with **Forget Text Contributed by Extensions**.
 
 ---
 

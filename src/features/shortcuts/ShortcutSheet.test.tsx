@@ -108,7 +108,7 @@ describe('ShortcutSheet', () => {
     expect(rowTexts(sheet)).toHaveLength(2);
 
     fireEvent.input(filter, { target: { value: 'nothing binds this' } });
-    expect(within(sheet).getByText('No matching shortcuts')).toBeTruthy();
+    expect(within(sheet).getByText('No matching shortcuts.')).toBeTruthy();
   });
 
   it('closes on Escape and on the chord that opened it', () => {

@@ -536,7 +536,7 @@ export const PROJECT_COMMANDS: readonly Command[] = [
   },
   {
     id: 'library.lookUpByTitle',
-    title: 'Look Up by Title',
+    title: 'Look Up by Title...',
     group: 'Library',
     keywords: ['metadata', 'find by title', 'search', 'crossref', 'online', 'match'],
     // The matches are picked in the Projects screen's detail column, so the
