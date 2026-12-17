@@ -1,6 +1,6 @@
 /** Search panel: debounced incremental querying, match navigation, results
  * grouped by page, indexing progress, image-only messaging. */
-import { createMemo, createResource, createSignal, For, onMount, Show, useContext } from 'solid-js';
+import { createMemo, createResource, For, onMount, Show, useContext } from 'solid-js';
 import type { FlatMatch } from './searchStore';
 import { engine } from '../../lib/transport/engine';
 import type { FormalEntry } from '../../types/engine';
@@ -41,7 +41,6 @@ export default function SearchPanel() {
     (docId) => engine.getFormalEnvs(docId).catch(() => [] as FormalEntry[])
   );
   const contextOf = (m: FlatMatch) => contextForMatch(structure() ?? [], m.src, m.start);
-  const [caseSensitive, setCase] = createSignal(false);
 
   onMount(() => inputEl.focus());
 
@@ -133,11 +132,8 @@ export default function SearchPanel() {
         <label class="check">
           <input
             type="checkbox"
-            checked={caseSensitive()}
-            onInput={(e) => {
-              setCase(e.currentTarget.checked);
-              searchStore.setCaseSensitive(e.currentTarget.checked);
-            }}
+            checked={s.caseSensitive}
+            onInput={(e) => searchStore.setCaseSensitive(e.currentTarget.checked)}
           />
           Case sensitive
         </label>
