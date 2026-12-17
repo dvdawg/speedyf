@@ -107,3 +107,20 @@ it('keeps the original untouched when the copy is declined', async () => {
   expect(save).toHaveBeenCalledTimes(1);
   expect(showError).not.toHaveBeenCalled();
 });
+
+it('does not call a save failed when only the reopen after it fails', async () => {
+  const tab = signedTab();
+  vi.spyOn(engine, 'saveDocument').mockResolvedValue({
+    path: '/tmp/out.pdf',
+    bytes: 1,
+    durationMs: 1,
+  });
+  vi.spyOn(engine, 'open').mockRejectedValue({ code: 'io', message: 'gone' });
+  saveDialog.mockResolvedValueOnce('/tmp/out.pdf');
+
+  expect(await saveDocument(tab, true)).toBe(true);
+  expect(showError).toHaveBeenCalledTimes(1);
+  expect(showError.mock.calls[0]![0]).toContain('was saved');
+  expect(showError.mock.calls[0]![0]).not.toContain('Save failed');
+  expect(tab.documentStore.state.saving).toBe(false);
+});

@@ -5,7 +5,7 @@
  * tab's own stores. */
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { engine, isEngineError } from '../../lib/transport/engine';
-import type { TabRecord } from '../../stores/tabsStore';
+import { activeTab, type TabRecord } from '../../stores/tabsStore';
 import { askConfirm, askUnsaved, showError } from '../../stores/modalStore';
 import { recentStore } from '../../stores/recentStore';
 import type { Annotation, MarkKind } from '../../types/model';
@@ -136,43 +136,53 @@ export async function saveDocument(
   if (!state.loaded || state.docId !== docId) return false;
   tab.documentStore.setSaving(true);
   const rememberPage = tab.viewport.state.currentPage;
-  let refusedSigned = false;
+  const settle = () => {
+    if (tab.documentStore.state.docId === docId) tab.documentStore.setSaving(false);
+  };
+  let saved: Awaited<ReturnType<typeof engine.saveDocument>>;
   try {
     const plan = await withFormDisplay(docId, tab.documentStore.buildEditPlan());
-    const saved = await engine.saveDocument(
+    saved = await engine.saveDocument(
       docId,
       plan,
       dest,
       state.protectChange ?? undefined,
       breakSignatures
     );
-    // A discard/open can replace the active document while the native save
-    // is running. The file was saved, but its completion must not overwrite
-    // the newer session's model or navigation.
-    if (!state.loaded || state.docId !== docId) return true;
-    tab.documentStore.markSaved();
-    // Reload from disk so the saved file becomes the new baseline (edits are
-    // baked in; undo history restarts clean).
+  } catch (e) {
+    settle();
+    if (isEngineError(e) && e.code === 'signed' && !breakSignatures) return offerSignedCopy(tab);
+    showError(
+      isEngineError(e)
+        ? `Save failed: ${e.message}. The original file was not modified.`
+        : `Save failed: ${String(e)}`
+    );
+    return false;
+  }
+  // A discard/open can replace the active document while the native save
+  // is running. The file was saved, but its completion must not overwrite
+  // the newer session's model or navigation.
+  if (!state.loaded || state.docId !== docId) return true;
+  tab.documentStore.markSaved();
+
+  // The file is on disk. Reload it so it becomes the new baseline (edits are
+  // baked in; undo history restarts clean). A failure here is not a failed
+  // save, and must not be reported as one.
+  try {
     await reloadTabFromDisk(tab, dest, saved.reopenPassword ?? undefined);
-    tab.viewport.requestScrollToPage(
-      Math.min(rememberPage, tab.documentStore.state.pages.length - 1)
+  } catch (e) {
+    showError(
+      `The document was saved to ${dest}, but could not be reopened: ` +
+        `${isEngineError(e) ? e.message : String(e)}`
     );
     return true;
-  } catch (e) {
-    if (isEngineError(e) && e.code === 'signed' && !breakSignatures) {
-      refusedSigned = true;
-    } else {
-      showError(
-        isEngineError(e)
-          ? `Save failed: ${e.message}. The original file was not modified.`
-          : `Save failed: ${String(e)}`
-      );
-      return false;
-    }
   } finally {
-    if (tab.documentStore.state.docId === docId) tab.documentStore.setSaving(false);
+    settle();
   }
-  return refusedSigned ? offerSignedCopy(tab) : false;
+  tab.viewport.requestScrollToPage(
+    Math.min(rememberPage, tab.documentStore.state.pages.length - 1)
+  );
+  return true;
 }
 
 /** A signed document is only ever appended to. When the edits cannot be
@@ -196,6 +206,14 @@ async function offerSignedCopy(tab: TabRecord): Promise<boolean> {
  *
  * A protected file reopens with `password`, which the save hands back: the
  * one it was opened with, or the new one it was just protected with. */
+let tabPathListener: (() => void) | null = null;
+
+/** Called whenever a reload may have changed a tab's path (tabsController
+ * publishes the window's tabs from it; it cannot be imported here). */
+export function onTabReloaded(listener: () => void): void {
+  tabPathListener = listener;
+}
+
 export async function reloadTabFromDisk(
   tab: TabRecord,
   dest: string,
@@ -209,7 +227,13 @@ export async function reloadTabFromDisk(
   tab.searchStore.resetForDocument(meta.docId, meta.pageCount);
   tab.citationStore.syncDocument(meta.docId);
   tab.structureStore.syncDocument(meta.docId);
+  void engine.startIndexing(meta.docId).catch(() => undefined);
+  // The engine forgets its active document when that document closes; the
+  // reopened one takes its place.
+  if (activeTab()?.id === tab.id) void engine.setActiveDocument(meta.docId).catch(() => undefined);
   recentStore.recordOpen({ path: dest, name: meta.name });
+  // Save As gives the tab a new path: other windows must learn of it.
+  tabPathListener?.();
   tab.ready = Promise.all([
     hydrateSizes(tab, meta.pageCount),
     hydrateAnnotations(tab, meta.docId),
