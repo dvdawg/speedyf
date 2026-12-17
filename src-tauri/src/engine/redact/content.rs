@@ -680,6 +680,41 @@ impl<'a> Filter<'a> {
         } else {
             Matrix::translate(disp, 0.0).then(tm)
         };
+        if !usable && !hit_any && size.abs() > 1e-6 {
+            // The glyph boxes above sit at guessed advances (0.6 em), so a
+            // wide font's glyphs past the guessed run can lie under a mark
+            // none of them touched. Test the widest the run could be: a full
+            // em per glyph, every spacing and adjustment at full size either
+            // way. Any overlap drops the operation.
+            let (mut ahead, mut behind) = (0.0f32, 0.0f32);
+            for item in &items {
+                match item {
+                    ShowItem::Adjust(n) => {
+                        let adv = n.abs() / 1000.0 * size.abs() * th.abs();
+                        ahead += adv;
+                        behind += adv;
+                    }
+                    ShowItem::Text(bytes, _) => {
+                        for g in font.glyphs(bytes) {
+                            let spacing = gs.tc + if g.space { gs.tw } else { 0.0 };
+                            ahead += (size.abs() + spacing.max(0.0)) * th.abs();
+                            behind += (-spacing).max(0.0) * th.abs();
+                        }
+                    }
+                }
+            }
+            let run = if vertical {
+                let s = size.abs();
+                trm.map_box(-s, -ahead, s, behind)
+            } else {
+                let y0 = font.descent * size + gs.rise;
+                let y1 = font.ascent * size + gs.rise;
+                trm.map_box(-behind, y0, ahead, y1)
+            };
+            if run.is_valid() && self.marks.iter().any(|m| m.rect.overlaps(&run)) {
+                hit_any = true;
+            }
+        }
         if !hit_any {
             return None;
         }

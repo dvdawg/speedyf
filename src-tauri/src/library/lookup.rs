@@ -117,11 +117,41 @@ pub fn client() -> reqwest::Client {
         .timeout(TIMEOUT)
         .gzip(true)
         .user_agent(USER_AGENT_VALUE)
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() < MAX_REDIRECTS
+                && same_origin_redirect(attempt.url(), attempt.previous())
+            {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
         .build()
         .unwrap_or_else(|error| {
-            log::warn!("lookup: cannot configure the HTTP client ({error}); using defaults");
-            reqwest::Client::new()
+            // The defaults would follow a redirect to any host with the
+            // Semantic Scholar key on it: no lookups rather than that.
+            log::warn!("lookup: cannot configure the HTTP client ({error}); redirects off");
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .unwrap_or_default()
         })
+}
+
+/// The most redirects a lookup follows.
+const MAX_REDIRECTS: usize = 5;
+
+/// Whether a redirect to `next` stays where the request started: same
+/// scheme, host and port as the first URL. reqwest strips only the standard
+/// credential headers across hosts, not `x-api-key`, and a hop to another
+/// host is also a host the user never agreed to contact.
+fn same_origin_redirect(next: &reqwest::Url, previous: &[reqwest::Url]) -> bool {
+    let Some(first) = previous.first() else {
+        return false;
+    };
+    next.scheme() == first.scheme()
+        && next.host_str() == first.host_str()
+        && next.port_or_known_default() == first.port_or_known_default()
 }
 
 // ---------------------------------------------------------------------------
@@ -1636,6 +1666,32 @@ fn unix_now() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redirects_are_followed_only_where_the_request_started() {
+        let url = |s: &str| reqwest::Url::parse(s).unwrap();
+        let start = [url("https://api.semanticscholar.org/graph/v1/paper/x")];
+        assert!(same_origin_redirect(
+            &url("https://api.semanticscholar.org/graph/v1/paper/y"),
+            &start
+        ));
+        assert!(!same_origin_redirect(
+            &url("https://evil.example/steal"),
+            &start
+        ));
+        assert!(!same_origin_redirect(
+            &url("http://api.semanticscholar.org/graph/v1/paper/y"),
+            &start
+        ));
+        assert!(!same_origin_redirect(
+            &url("https://api.semanticscholar.org:8443/x"),
+            &start
+        ));
+        // A chain is judged against where it began, not its last hop.
+        let chain = [start[0].clone(), url("https://api.semanticscholar.org/a")];
+        assert!(!same_origin_redirect(&url("https://other.org/b"), &chain));
+        assert!(!same_origin_redirect(&url("https://x.org/"), &[]));
+    }
 
     fn author(family: &str, given: &str) -> Author {
         Author {
