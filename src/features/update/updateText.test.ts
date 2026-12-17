@@ -15,6 +15,7 @@ import {
   readyLine,
   resultNotice,
   secondsLeft,
+  runningLong,
   segmentLabels,
   segments,
   settingText,
@@ -191,22 +192,25 @@ describe('time left', () => {
     expect(secondsLeft(status({ kind: 'ready', commit: 'abc' }), t0)).toBeNull();
   });
 
-  it('counts the Rust compile by its crates against the last count', () => {
-    // Half the crates, on the last run's pace: half of 500s, then the bundle.
+  it('counts the Rust compile by time against the last run, not by crates', () => {
+    // 250s into a compile that took 500s last time, then the bundle.
     expect(secondsLeft(compiling(250), t0)).toBeCloseTo(250 + 65);
     expect(leftText(secondsLeft(compiling(250), t0)!)).toBe('5 min left');
   });
 
-  it('scales what is left by how this run compares to the last so far', () => {
-    const slower = compiling(250, {
-      stageSecs: { check: 5, pull: 5, packages: 20, interface: 80 },
+  it('does not finish an incremental compile on its one crate', () => {
+    // The whole compile is SpeedyF's own crate: 1 of 1 crates is not done.
+    const incremental = compiling(10, {
+      crates: 1,
+      lastCrates: 1,
+      lastStageSecs: { ...LAST, rust: 114 },
     });
-    const pace = (360 + 60) / (320 + 60);
-    expect(secondsLeft(slower, t0)).toBeCloseTo(pace * (250 + 65));
-    expect(leftText(secondsLeft(slower, t0)!)).toBe('6 min left');
+    expect(secondsLeft(incremental, t0)).toBeCloseTo(104 + 65);
+    const rust = segments(incremental, t0).find((s) => s.part === 'rust')!;
+    expect(rust.fill).toBeCloseTo(10 / 114);
   });
 
-  it('stretches the stages to come when one runs over its time', () => {
+  it('gives no number once a stage runs past its last time', () => {
     const stuck = status(
       { kind: 'running', step: 'packages' },
       {
@@ -217,13 +221,19 @@ describe('time left', () => {
         lastStageSecs: LAST,
       }
     );
-    const pace = (110 + 60) / (30 + 60);
-    expect(secondsLeft(stuck, t0)).toBeCloseTo(pace * (40 + 500 + 60 + 5));
+    expect(secondsLeft(stuck, t0)).toBeNull();
+    expect(runningLong(stuck, t0)).toBe(true);
+    expect(runningLong(compiling(250), t0)).toBe(false);
   });
 
-  it('never caps the crate share at done: a bigger build still has some left', () => {
-    const more = compiling(600, { crates: 700 });
-    expect(secondsLeft(more, t0)).toBeGreaterThan(65);
+  it('expects a full compile when far more crates rebuild than last time', () => {
+    const rebuild = compiling(10, {
+      crates: 40,
+      lastCrates: 1,
+      lastStageSecs: { ...LAST, rust: 114 },
+    });
+    // The guessed full compile, not the last incremental 114s.
+    expect(secondsLeft(rebuild, t0)).toBeCloseTo(600 - 10 + 65);
   });
 
   it('reads under a minute near the end', () => {

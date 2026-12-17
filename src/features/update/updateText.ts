@@ -99,9 +99,10 @@ export const GUESS_SECS: Readonly<Record<UpdateStage, number>> = {
   copy: 5,
 };
 
-/** Seconds of the guess the pace starts from, so the first stages of a run
- * nudge the estimate rather than swing it. */
-const PACE_PRIOR = 60;
+/** More crates than the last build compiled by this many means a fuller
+ * rebuild (a dependency changed), which the last incremental time says
+ * nothing about. */
+const REBUILD_EXTRA_CRATES = 10;
 
 /** What each stage should take: the last finished update's times; for a
  * build timed only as a whole, the guesses scaled to its total; else the
@@ -140,56 +141,51 @@ interface Progress {
   /** Index of the stage under way in `stages`. */
   at: number;
   est: Record<UpdateStage, number>;
-  /** How this run compares to the last so far: 1.2 is 20% slower. */
-  pace: number;
-  /** How far the stage under way has got, 0 to 0.99. */
+  /** How far the stage under way has got by time, 0 to 0.95. */
   fraction: number;
   elapsed: number;
+  /** The stage under way has run past what it took last time. */
+  over: boolean;
 }
 
-/** Where a running job stands against its estimate; null when none runs. */
+/** Whether this build is recompiling far more than the last one did: a
+ * dependency changed, so the last (incremental) time doesn't apply. */
+function fullerRebuild(status: UpdateStatus): boolean {
+  return status.crates > Math.max(status.lastCrates ?? 0, 1) + REBUILD_EXTRA_CRATES;
+}
+
+/** Where a running job stands against its estimate; null when none runs.
+ * Progress is time against what each stage took last time: cargo's crate
+ * count is no measure of it, since an incremental build spends its whole
+ * compile on SpeedyF's own crate. */
 function progress(status: UpdateStatus, now: number): Progress | null {
   if (status.phase.kind !== 'running' || !status.stage) return null;
   const stages = jobStages(status);
   const at = stages.indexOf(status.stage);
   if (at < 0) return null;
   const est = stageEstimates(status);
+  if (fullerRebuild(status)) est.rust = Math.max(est.rust, GUESS_SECS.rust);
   const stage = status.stage;
   const elapsed = elapsedSecs(status, now);
-  const byCrates = stage === 'rust' && status.lastCrates ? status.lastCrates : null;
-  // The finished stages, and the one under way once it says something:
-  // its crates against the last count, or time beyond its estimate.
-  let actual = 0;
-  let expected = 0;
-  for (const s of stages.slice(0, at)) {
-    const secs = status.stageSecs?.[s];
-    if (secs === undefined) continue;
-    actual += secs;
-    expected += est[s];
-  }
-  const crateShare = byCrates ? Math.min(0.99, status.crates / byCrates) : null;
-  actual += elapsed;
-  expected += crateShare !== null ? est[stage] * crateShare : Math.min(elapsed, est[stage]);
-  const pace = clamp((actual + PACE_PRIOR) / (expected + PACE_PRIOR), 0.5, 2);
-  const fraction = crateShare ?? Math.min(0.99, elapsed / (est[stage] * pace));
-  return { stages, at, est, pace, fraction, elapsed };
+  const fraction = Math.min(0.95, elapsed / est[stage]);
+  return { stages, at, est, fraction, elapsed, over: elapsed > est[stage] };
 }
 
-const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
-
 /** Seconds left of a running job: what is left of the stage under way and
- * the estimates of those after it, all scaled by this run's pace. */
+ * what the stages after it took last time. Null when there is no job, and
+ * when the stage under way has run past its time: then there is no honest
+ * number to give. */
 export function secondsLeft(status: UpdateStatus, now: number): number | null {
   const p = progress(status, now);
-  if (!p) return null;
+  if (!p || p.over) return null;
   const stage = p.stages[p.at]!;
-  const scaled = p.est[stage] * p.pace;
-  const current =
-    stage === 'rust' && status.lastCrates
-      ? scaled * (1 - p.fraction)
-      : Math.max(0, scaled - p.elapsed);
-  const after = p.stages.slice(p.at + 1).reduce((sum, s) => sum + p.est[s] * p.pace, 0);
-  return current + after;
+  const after = p.stages.slice(p.at + 1).reduce((sum, s) => sum + p.est[s], 0);
+  return p.est[stage] - p.elapsed + after;
+}
+
+/** Whether the stage under way is taking longer than it did last time. */
+export function runningLong(status: UpdateStatus, now: number): boolean {
+  return progress(status, now)?.over ?? false;
 }
 
 /** "6 min left", or near the end "Under a minute left". */

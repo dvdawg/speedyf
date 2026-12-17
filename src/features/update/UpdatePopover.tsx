@@ -20,6 +20,7 @@ import {
   failureOf,
   leftText,
   readyLine,
+  runningLong,
   secondsLeft,
   segmentLabels,
   segments,
@@ -144,7 +145,14 @@ export default function UpdatePopover(props: { now: number }) {
                 <span class="update-pop-big">
                   {left() === null ? 'Updating' : leftText(left()!)}
                 </span>
-                <Show when={left() !== null}>
+                <Show
+                  when={left() !== null}
+                  fallback={
+                    <Show when={runningLong(s(), props.now)}>
+                      <small>longer than last time</small>
+                    </Show>
+                  }
+                >
                   <small>{doneAround(props.now, left()!)}</small>
                 </Show>
               </div>
