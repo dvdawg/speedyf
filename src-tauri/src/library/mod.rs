@@ -13,6 +13,7 @@ use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
+use store::write_atomically;
 
 pub mod automerge;
 pub mod backup;
@@ -266,6 +267,9 @@ pub struct LibraryState {
     /// watched and kept like a root that is one file. Kept while the file
     /// is gone, so a file rebuilt in place comes back as the same item.
     files: Vec<PathBuf>,
+    /// The root file was there but unreadable at load (a copy is kept
+    /// beside it as `.corrupt`): an empty folder list is not written over it.
+    root_corrupt: bool,
     /// Keyed by path. Was a `Vec` with a linear containment check per scanned
     /// file, which is O(n²) across a scan - tolerable for one folder, not for
     /// several.
@@ -301,26 +305,27 @@ impl LibraryState {
         if let Err(error) = fs::create_dir_all(&app_data_dir) {
             log::warn!("cannot create app-data directory for citation library: {error}");
         }
-        let config = fs::read(app_data_dir.join(ROOT_FILE))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<RootConfig>(&bytes).ok());
+        let (config, root_corrupt) = match read_root_config(&app_data_dir) {
+            Ok(config) => (config, false),
+            Err(error) => {
+                // A torn or garbled folder list must not be taken for an
+                // empty one: the next persist would write the empty list
+                // over it and every folder would be forgotten. Keep a copy
+                // aside and write nothing over it this session.
+                log::warn!("citation library root file is unreadable: {error}");
+                let path = app_data_dir.join(ROOT_FILE);
+                let aside = app_data_dir.join(format!("{ROOT_FILE}.corrupt"));
+                if let Err(error) = fs::copy(&path, &aside) {
+                    log::warn!("cannot keep a copy of the unreadable root file: {error}");
+                }
+                (None, true)
+            }
+        };
         let files: Vec<PathBuf> = config
             .as_ref()
             .map(|config| config.files.clone())
             .unwrap_or_default();
-        let listed: Vec<PathBuf> = config
-            .map(|config| {
-                // A v1 file names a single root; carry it forward rather than
-                // making the user pick their folder again.
-                let mut roots = config.roots;
-                if let Some(legacy) = config.root {
-                    if !roots.contains(&legacy) {
-                        roots.push(legacy);
-                    }
-                }
-                roots
-            })
-            .unwrap_or_default();
+        let listed: Vec<PathBuf> = config.map(RootConfig::all_roots).unwrap_or_default();
         let mut configured: Vec<PathBuf> = Vec::new();
         let mut lost: Vec<PathBuf> = Vec::new();
         for root in listed {
@@ -366,6 +371,7 @@ impl LibraryState {
             roots: configured,
             lost,
             files,
+            root_corrupt,
             entries,
             pending: VecDeque::new(),
             processed: 0,
@@ -883,9 +889,13 @@ impl LibraryState {
             root: None,
             files: self.files.clone(),
         };
+        if self.root_corrupt && data.roots.is_empty() && data.files.is_empty() {
+            log::warn!("not writing an empty folder list over an unreadable root file");
+            return;
+        }
         match serde_json::to_vec_pretty(&data) {
             Ok(bytes) => {
-                if let Err(error) = fs::write(self.app_data_dir.join(ROOT_FILE), bytes) {
+                if let Err(error) = write_atomically(&self.app_data_dir.join(ROOT_FILE), &bytes) {
                     log::warn!("cannot persist citation library root: {error}");
                 }
             }
@@ -900,7 +910,8 @@ impl LibraryState {
         };
         match serde_json::to_vec_pretty(&data) {
             Ok(bytes) => {
-                if let Err(error) = fs::write(self.app_data_dir.join(INDEX_FILE), bytes) {
+                if let Err(error) = write_atomically(&self.app_data_dir.join(INDEX_FILE), &bytes)
+                {
                     log::warn!("cannot persist citation library index: {error}");
                 }
             }
@@ -989,6 +1000,43 @@ fn read_index(bytes: &[u8]) -> Vec<LibraryEntry> {
             Vec::new()
         }
     }
+}
+
+impl RootConfig {
+    /// Every folder the file names. A v1 file names a single root; carry it
+    /// forward rather than making the user pick their folder again.
+    fn all_roots(self) -> Vec<PathBuf> {
+        let mut roots = self.roots;
+        if let Some(legacy) = self.root {
+            if !roots.contains(&legacy) {
+                roots.push(legacy);
+            }
+        }
+        roots
+    }
+}
+
+/// The root file in `app_data_dir`: None when there is none yet, an error
+/// when it is there but cannot be read or parsed.
+fn read_root_config(app_data_dir: &Path) -> Result<Option<RootConfig>, String> {
+    match fs::read(app_data_dir.join(ROOT_FILE)) {
+        Ok(bytes) => serde_json::from_slice::<RootConfig>(&bytes)
+            .map(Some)
+            .map_err(|error| error.to_string()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// The library folders configured in `app_data_dir`, as written (not
+/// canonicalised, so ones that are gone are listed too). Empty when the
+/// root file is absent or unreadable.
+pub(crate) fn configured_roots(app_data_dir: &Path) -> Vec<PathBuf> {
+    read_root_config(app_data_dir)
+        .ok()
+        .flatten()
+        .map(RootConfig::all_roots)
+        .unwrap_or_default()
 }
 
 /// The canonical form of `path` if it lies inside any of `roots`.
@@ -2692,6 +2740,22 @@ mod tests {
         assert_eq!(named.doi.as_deref(), Some("10.1145/1234567"));
         assert_eq!(named.doi_source, Some(types::MetaSource::Filename));
         assert!(entry_from_filename(&candidate("/lib/notes.pdf")).is_none());
+    }
+
+    #[test]
+    fn a_torn_root_file_is_kept_aside_and_not_overwritten_with_nothing() {
+        let app_data = tempfile::tempdir().expect("app data");
+        let torn = br#"{"version":2,"roots":["/Users/me/Pap"#;
+        fs::write(app_data.path().join(ROOT_FILE), torn).unwrap();
+        let state = LibraryState::load(app_data.path().to_path_buf());
+        assert!(state.roots().is_empty());
+        state.persist_root();
+        assert_eq!(fs::read(app_data.path().join(ROOT_FILE)).unwrap(), torn);
+        assert_eq!(
+            fs::read(app_data.path().join(format!("{ROOT_FILE}.corrupt"))).unwrap(),
+            torn
+        );
+        assert!(configured_roots(app_data.path()).is_empty());
     }
 
     #[test]

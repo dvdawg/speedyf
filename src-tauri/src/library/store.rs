@@ -399,6 +399,11 @@ impl PaperStore {
         &self.data_dir
     }
 
+    /// App data, where the folder list (`library-root.json`) lives.
+    pub(super) fn app_data_dir(&self) -> &Path {
+        &self.app_data_dir
+    }
+
     pub fn data_info(&self) -> LibraryDataInfoDto {
         LibraryDataInfoDto {
             dir: self.data_dir.to_string_lossy().into_owned(),
@@ -514,14 +519,20 @@ fn read_library_bytes(bytes: &[u8]) -> Loaded {
     }
 }
 
-fn write_atomically(path: &Path, bytes: &[u8]) -> AppResult<()> {
+/// Write `bytes` to `path` through a temp file beside it and a rename, so
+/// a crash leaves the old file or the new one, never half of either.
+pub(super) fn write_atomically(path: &Path, bytes: &[u8]) -> AppResult<()> {
     let dir = path
         .parent()
         .ok_or_else(|| AppError::Io(format!("{} has no parent folder", path.display())))?;
     fs::create_dir_all(dir)
         .map_err(|error| AppError::Io(format!("cannot create {}: {error}", dir.display())))?;
+    let prefix = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| LIBRARY_FILE.to_owned());
     let mut temp = tempfile::Builder::new()
-        .prefix(LIBRARY_FILE)
+        .prefix(&prefix)
         .suffix(".tmp")
         .tempfile_in(dir)
         .map_err(|error| AppError::Io(format!("cannot write in {}: {error}", dir.display())))?;
