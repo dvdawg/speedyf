@@ -28,8 +28,7 @@ vi.mock('../../lib/transport/update', () => ({
 }));
 
 const { default: UpdateItem } = await import('./UpdateItem');
-const { initUpdates, updateState, closeUpdatePanel, installUpdate, updateSheetOpen } =
-  await import('./updateStore');
+const { initUpdates, updateState, closeUpdatePanel, installUpdate } = await import('./updateStore');
 
 function status(over: Partial<UpdateStatus>): UpdateStatus {
   return {
@@ -138,11 +137,30 @@ describe('the update item', () => {
     expect(screen.getByText('$ pnpm tauri build')).toBeTruthy();
   });
 
-  it('opens the sheet for a failure instead of the popover', async () => {
-    await given(status({ phase: { kind: 'failed', step: 'build', message: 'Building failed.' } }));
+  it('tells a build failure in the popover, with its last lines', async () => {
+    await given(
+      status({
+        phase: {
+          kind: 'failed',
+          step: 'build',
+          message: 'Building failed.\n\n   Compiling speedyf\nerror[E0063]: missing field\n',
+        },
+      })
+    );
     render(() => <UpdateItem />);
     fireEvent.click(screen.getByRole('button', { name: 'Update failed' }));
-    expect(updateSheetOpen()).toBe(true);
-    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByText('Building failed.')).toBeTruthy();
+    expect(screen.getByText('error[E0063]: missing field').className).toContain('is-error');
+    expect(screen.getByRole('button', { name: 'Try Again' })).toBeTruthy();
+  });
+
+  it('tells a refusal as one that never started', async () => {
+    await given(
+      status({ phase: { kind: 'failed', step: null, message: 'Commit or discard them.' } })
+    );
+    render(() => <UpdateItem />);
+    fireEvent.click(screen.getByRole('button', { name: "Update didn't start" }));
+    expect(screen.getByText("Couldn't start the update")).toBeTruthy();
   });
 });

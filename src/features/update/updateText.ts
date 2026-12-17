@@ -348,10 +348,10 @@ export function buildDetail(status: UpdateStatus): {
 } {
   const stage = status.stage;
   const compiled =
-    (stage === 'rust' || stage === 'bundle' || stage === 'copy') && status.crates > 0
-      ? status.crates === 1
-        ? '1 crate'
-        : `${status.crates} crates`
+    // An incremental build recompiles SpeedyF's own crate alone; "1 crate"
+    // would say nothing, so the count shows once there is more than one.
+    (stage === 'rust' || stage === 'bundle' || stage === 'copy') && status.crates > 1
+      ? `${status.crates} crates`
       : null;
   let now: { text: string; mono: boolean } | null = null;
   switch (stage) {
@@ -446,7 +446,11 @@ export function statusItem(
     case 'ready':
       return { label: 'Restart to update', mark: 'dot', warn: false };
     case 'failed':
-      return { label: 'Update failed', mark: null, warn: true };
+      return {
+        label: failureOf(status).refused ? "Update didn't start" : 'Update failed',
+        mark: 'dot',
+        warn: true,
+      };
     case 'upToDate':
       return open ? { label: 'Up to date', mark: null, warn: false } : null;
     case 'cancelled':
@@ -465,4 +469,29 @@ export function resultNotice(result: InstallResult): { kind: 'status' | 'error';
     return { kind: 'status', text: `SpeedyF is updated to ${result.commit.slice(0, 7)}.` };
   }
   return { kind: 'error', text: result.message };
+}
+
+/** A failed job, as the popover tells it: its sentence, and the last lines
+ * of the failed step's output when there are some. A job that stopped
+ * before anything ran (uncommitted changes, no branch to follow) was
+ * refused: there is no output to read, only something to fix. */
+export function failureOf(status: UpdateStatus | null): {
+  refused: boolean;
+  text: string;
+  tail: string[];
+} {
+  const phase = status?.phase;
+  if (phase?.kind !== 'failed') return { refused: false, text: '', tail: [] };
+  const split = phase.message.indexOf('\n\n');
+  const text = split < 0 ? phase.message : phase.message.slice(0, split);
+  const tail =
+    split < 0
+      ? []
+      : phase.message
+          .slice(split + 2)
+          .split('\n')
+          .map((l) => l.trimEnd())
+          .filter((l) => l.trim() !== '')
+          .slice(-3);
+  return { refused: phase.step === null && tail.length === 0, text, tail };
 }

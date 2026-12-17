@@ -2,10 +2,10 @@
  * deal with (a ring and the time left while it builds, the accent dot when
  * it waits on you), and the popover above it. The popover is not modal:
  * clicking away or Escape closes it and the job carries on. A failed job
- * opens the sheet instead (UpdateFailure.tsx), since it has a log to read. */
+ * says what went wrong there too. */
 import { createEffect, createSignal, onCleanup, Show } from 'solid-js';
 import UpdatePopover from './UpdatePopover';
-import { closeUpdatePanel, openUpdatePanel, toggleUpdatePanel, updateState } from './updateStore';
+import { closeUpdatePanel, toggleUpdatePanel, updateState } from './updateStore';
 import { statusItem } from './updateText';
 import './update.css';
 
@@ -20,7 +20,7 @@ export default function UpdateItem() {
     onCleanup(() => clearInterval(timer));
   });
   const item = () => statusItem(updateState.status, now(), updateState.panelOpen);
-  const popoverOpen = () => updateState.panelOpen && kind() !== 'failed';
+  const popoverOpen = () => updateState.panelOpen;
 
   let wrap: HTMLDivElement | undefined;
   createEffect(() => {
@@ -50,7 +50,7 @@ export default function UpdateItem() {
             aria-haspopup="dialog"
             aria-expanded={updateState.panelOpen}
             title={kind() === 'failed' ? 'Show what went wrong' : 'Show the update'}
-            onClick={() => (kind() === 'failed' ? openUpdatePanel() : toggleUpdatePanel())}
+            onClick={() => toggleUpdatePanel()}
           >
             <Show when={it().mark === 'spinner'}>
               <span class="update-ring" aria-hidden="true" />

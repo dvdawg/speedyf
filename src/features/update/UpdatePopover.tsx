@@ -9,6 +9,7 @@ import {
   startUpdate,
   updateState,
 } from './updateStore';
+import { flashStatus } from '../../stores/statusMessage';
 import {
   availableLine,
   buildDetail,
@@ -16,6 +17,7 @@ import {
   commitCount,
   commitList,
   doneAround,
+  failureOf,
   leftText,
   readyLine,
   secondsLeft,
@@ -93,6 +95,13 @@ export default function UpdatePopover(props: { now: number }) {
     const lines = updateState.log.length;
     if (showLog() && logBox && lines >= 0) logBox.scrollTop = logBox.scrollHeight;
   });
+
+  const copyLog = () => {
+    navigator.clipboard
+      .writeText(updateState.log.join('\n'))
+      .then(() => flashStatus('Copied the update log'))
+      .catch(() => flashStatus('Could not copy the update log'));
+  };
 
   const logLink = () => (
     <Show when={updateState.log.length > 0} fallback={<span />}>
@@ -202,6 +211,52 @@ export default function UpdatePopover(props: { now: number }) {
               </div>
             </>
           )}
+        </Match>
+        <Match when={kind() === 'failed'}>
+          <div class="update-pop-head">
+            <span>
+              {failureOf(status()).refused ? "Couldn't start the update" : 'Update failed'}
+            </span>
+          </div>
+          <p class="update-pop-line" role="alert">
+            {failureOf(status()).text}
+          </p>
+          <Show when={failureOf(status()).tail.length > 0 && !showLog()}>
+            <div class="update-tail">
+              <For each={failureOf(status()).tail}>
+                {(line) => (
+                  <div classList={{ 'is-error': /^error\b/i.test(line.trim()) }}>{line}</div>
+                )}
+              </For>
+            </div>
+          </Show>
+          <Show when={showLog()}>
+            <pre class="update-log" ref={logBox}>
+              {updateState.log.join('\n')}
+            </pre>
+          </Show>
+          <div class="update-pop-actions">
+            <Show when={updateState.log.length > 0} fallback={<span />}>
+              <span class="update-pop-buttons">
+                <button type="button" class="update-link" onClick={() => setShowLog((v) => !v)}>
+                  {showLog() ? 'Hide log' : 'Show full log'}
+                </button>
+                <Show when={showLog()}>
+                  <button type="button" class="update-link" onClick={copyLog}>
+                    Copy log
+                  </button>
+                </Show>
+              </span>
+            </Show>
+            <span class="update-pop-buttons">
+              <button type="button" class="update-quiet-btn" onClick={() => closeUpdatePanel()}>
+                Close
+              </button>
+              <button type="button" class="secondary-btn" onClick={() => startUpdate()}>
+                Try Again
+              </button>
+            </span>
+          </div>
         </Match>
         <Match when={true}>
           <div class="update-pop-head">

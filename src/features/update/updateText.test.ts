@@ -143,10 +143,13 @@ describe('the status bar item', () => {
       'Restart to update'
     );
     expect(statusItem(status({ kind: 'failed', step: null, message: 'x' }), t0)).toEqual({
-      label: 'Update failed',
-      mark: null,
+      label: "Update didn't start",
+      mark: 'dot',
       warn: true,
     });
+    expect(
+      statusItem(status({ kind: 'failed', step: 'build', message: 'x\n\nerror' }), t0)?.label
+    ).toBe('Update failed');
   });
 
   it('stays under an open popover while a job that just ended is read', () => {
@@ -319,9 +322,10 @@ describe('the build detail', () => {
     });
     expect(at('pull', { newCommits: 3 }).now?.text).toBe('Pulling 3 commits');
     expect(at('bundle', { crates: 1 })).toEqual({
-      compiled: '1 crate',
+      compiled: null,
       now: { text: 'Bundling the app', mono: false },
     });
+    expect(at('bundle', { crates: 2 }).compiled).toBe('2 crates');
   });
 });
 

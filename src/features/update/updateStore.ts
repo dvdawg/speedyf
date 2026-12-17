@@ -111,8 +111,7 @@ export function startUpdate(): void {
     });
 }
 
-/** Shows the update: the popover over the status bar item, or for a failed
- * job the sheet with its error and log. */
+/** Shows the update: the popover over the status bar item. */
 export function openUpdatePanel(): void {
   setUpdateState('panelOpen', true);
 }
@@ -121,12 +120,6 @@ export function openUpdatePanel(): void {
 export function toggleUpdatePanel(): void {
   if (updateState.panelOpen) closeUpdatePanel();
   else openUpdatePanel();
-}
-
-/** Whether the failure sheet is up. Only a failure is modal: the popover
- * leaves the window working, the keyboard included. */
-export function updateSheetOpen(): boolean {
-  return updateState.panelOpen && updateState.status?.phase.kind === 'failed';
 }
 
 /** Hide, Later, Close, OK. A finished job (up to date, failed, cancelled)
