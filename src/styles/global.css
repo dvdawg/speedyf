@@ -718,29 +718,11 @@ svg {
 
 .home-placeholder {
   align-self: center;
-  max-width: 42ch;
   margin: 12vh 0;
-  text-align: center;
-  color: var(--ink-muted);
 }
 
 .home-placeholder p {
   margin: 0;
-}
-
-.home-placeholder-icon {
-  display: inline-flex;
-  padding: 12px;
-  margin-bottom: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-l);
-  color: var(--ink-muted);
-}
-
-.home-placeholder p.home-placeholder-title {
-  margin-bottom: 6px;
-  color: var(--ink);
-  font-weight: 500;
 }
 
 /* ---------- home: recents ---------- */
@@ -862,12 +844,6 @@ svg {
   white-space: nowrap;
   color: var(--ink-muted);
   font-size: var(--fs-sm);
-}
-
-.home-library-empty {
-  color: var(--ink-muted);
-  font-size: var(--fs-sm);
-  font-style: italic;
 }
 
 .home-library-scan {
@@ -3649,17 +3625,18 @@ html.is-dragging-tab * {
 }
 
 .empty-card {
-  text-align: center;
-  color: var(--ink-muted);
   -webkit-user-select: none;
   user-select: none;
 }
 
+/* The empty document window: the one empty state with a larger title. */
 .empty-card h1 {
-  color: var(--ink);
-  font-size: var(--fs-xl);
-  margin: 0 0 6px;
-  font-weight: 600;
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+
+.empty-card p {
+  margin: 0;
 }
 
 /* One button system, used by every sheet and panel. Primary is the default
@@ -3723,7 +3700,7 @@ html.is-dragging-tab * {
 }
 
 .empty-card .primary-btn {
-  margin-top: 14px;
+  margin-top: 12px;
 }
 
 .drop-overlay {
@@ -4107,9 +4084,7 @@ html.is-dragging-tab * {
 }
 
 .palette-empty {
-  padding: 18px 10px;
-  text-align: center;
-  color: var(--ink-muted);
+  margin-inline: auto;
 }
 
 .palette-foot {
@@ -5988,11 +5963,8 @@ textarea.form-input {
 }
 
 .paper-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 24px 8px;
+  margin-inline: auto;
+  gap: 8px;
 }
 
 .paper-group-head {
@@ -8196,8 +8168,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .note-editor-empty {
-  padding: 18px;
-  color: var(--ink-muted);
+  margin-inline: auto;
 }
 
 .note-editor-scroll {
@@ -9764,18 +9735,18 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 /* Empty state */
 
 .mk-empty {
-  padding: 10px 2px;
-  color: var(--ink);
-  font-size: var(--fs-sm);
-  line-height: 1.5;
+  margin-inline: auto;
 }
 
 .mk-empty p {
-  margin: 0 0 6px;
+  margin: 0 0 4px;
+  color: var(--ink);
+  font-size: var(--fs-md);
+  font-weight: 500;
 }
 
 .mk-empty ul {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
   padding: 0;
   list-style: none;
 }

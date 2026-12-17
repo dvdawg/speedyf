@@ -747,6 +747,49 @@ input[type='radio']:not(.page *):checked {
   box-shadow: var(--shadow-dialog);
 }
 
+/* ---------- empty states: one pattern ----------
+   Centred, a short measure, no box: an optional bare icon in faint ink, a
+   13px title, and a muted line under it. A lone line takes the muted voice. */
+:is(
+  .empty-card,
+  .home-placeholder,
+  .palette-empty,
+  .paper-empty,
+  .mk-empty,
+  .note-editor-empty
+) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 36ch;
+  padding: 24px 16px;
+  color: var(--ink-muted);
+  font-size: var(--fs-sm);
+  font-style: normal;
+  line-height: 1.45;
+  text-align: center;
+}
+.home-placeholder-icon {
+  display: inline-flex;
+  margin-bottom: var(--space-8);
+  color: var(--ink-faint);
+}
+.home-placeholder-icon svg {
+  width: 16px;
+  height: 16px;
+}
+:is(.empty-card h1, .home-placeholder p.home-placeholder-title) {
+  margin: 0 0 var(--space-2);
+  color: var(--ink);
+  font-weight: 500;
+}
+.home-placeholder p.home-placeholder-title {
+  font-size: var(--fs-md);
+}
+.paper-empty .library-hint {
+  font-size: inherit;
+}
+
 /* ---------- presenting ----------
    The document window while it presents: the presenter's view in the app's
    theme, or the slides on black. The projector window is always black. */
