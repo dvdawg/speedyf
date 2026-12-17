@@ -66,16 +66,17 @@ impl<K: Eq + Hash + Clone + Ord> ByteLru<K> {
         self.lookups += 1;
         self.tick += 1;
         let tick = self.tick;
-        match self.map.get_mut(key) {
-            Some(e) => {
-                e.last_used = tick;
-                e.stale = false;
-                self.hits += 1;
-                self.order.push(Reverse((1, tick, key.clone())));
-                Some(Arc::clone(&e.bytes))
-            }
-            None => None,
-        }
+        let e = self.map.get_mut(key)?;
+        e.last_used = tick;
+        e.stale = false;
+        let bytes = Arc::clone(&e.bytes);
+        self.hits += 1;
+        self.order.push(Reverse((1, tick, key.clone())));
+        // Hits push a record each and are by far the commonest call: a
+        // cache read over and over without inserts must not grow `order`
+        // without bound.
+        self.compact_order_if_needed();
+        Some(bytes)
     }
 
     /// Insert an entry with an explicit cost, evicting as needed. Entries
@@ -176,6 +177,21 @@ mod tests {
 
     fn arc(n: usize) -> Arc<Vec<u8>> {
         Arc::new(vec![0u8; n])
+    }
+
+    #[test]
+    fn repeated_hits_do_not_grow_the_order_heap() {
+        let mut cache = ByteLru::new(1_000);
+        cache.insert(1u32, arc(10), 10);
+        cache.insert(2u32, arc(10), 10);
+        for _ in 0..10_000 {
+            assert!(cache.get(&1).is_some());
+        }
+        assert!(cache.order.len() <= 2 * 8 + 64 + 1, "{}", cache.order.len());
+        // Recency survives compaction: 2 is the one to go.
+        cache.set_budget(10);
+        assert!(cache.get(&1).is_some());
+        assert!(cache.get(&2).is_none());
     }
 
     #[test]
