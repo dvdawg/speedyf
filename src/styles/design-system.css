@@ -168,6 +168,12 @@
 .tab-pill-dirty {
   color: var(--ink-muted);
 }
+/* The strip scrolls sideways, which clips anything drawn outside a tab:
+   its focus ring goes inside. */
+.tab-pill:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
 /* One centre line for the row. The tabs stand on the toolbar, so their
    middle is 19px down (34 - 30 / 2), below the strip's own; the strip's
    buttons and the traffic lights (tauri.conf.json) sit on it too. */

@@ -206,6 +206,17 @@ svg {
   outline: none;
 }
 
+/* One focus ring for everything the keyboard can reach. Zero specificity,
+   so a control's own focus rule wins; marks on the page keep their outline
+   (see .annot-keyboard-target), and containers focused from script
+   (tabindex -1) draw nothing. */
+:where(button, [role='button'], a, summary, [tabindex]:not([tabindex='-1'])):not(
+    :where(.page *)
+  ):focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1093,7 +1104,6 @@ svg {
 .primary-btn:focus-visible,
 .secondary-btn:focus-visible,
 .search-result:focus-visible,
-.annot-keyboard-target:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
@@ -1927,7 +1937,7 @@ html.is-dragging-tab * {
 
 .citation-hotspot:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 .citation-popover {
@@ -7953,7 +7963,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .hover-span-target:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 .page-space.is-over-hover-span .text-layer {
