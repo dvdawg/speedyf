@@ -111,6 +111,7 @@ export function rightForOp(type: string): Right | null {
     case 'duplicate':
     case 'rotate':
     case 'addBlank':
+    case 'insertPages':
       return 'assemble';
     case 'addAnnot':
     case 'patchAnnot':

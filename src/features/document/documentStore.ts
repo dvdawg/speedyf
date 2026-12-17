@@ -20,6 +20,11 @@ export type EditOp =
   | { type: 'duplicate'; pageId: PageId; newId?: PageId; annotIds?: string[] }
   | { type: 'rotate'; pageId: PageId; delta: 90 | 180 | 270 }
   | { type: 'addBlank'; index: number; widthPt: number; heightPt: number; newId?: PageId }
+  /** Pages of another PDF, inserted before `index`. Their source must be
+   * registered first (`addSource`). */
+  | { type: 'insertPages'; index: number; pages: Omit<PageEntry, 'id'>[]; newIds?: PageId[] }
+  /** Several edits as one undo step: an operation on a page selection. */
+  | { type: 'batch'; ops: EditOp[] }
   | { type: 'addAnnot'; annot: Annotation }
   | { type: 'patchAnnot'; pageId: PageId; id: string; patch: Partial<Annotation> }
   | { type: 'deleteAnnot'; pageId: PageId; id: string }
@@ -126,6 +131,9 @@ export interface PlanImage {
 
 export interface PlanPage {
   srcIndex: number | null;
+  /** The engine document `srcIndex` is a page of, for a page inserted from
+   * another PDF; absent for the document's own pages. */
+  source?: number;
   widthPt: number;
   heightPt: number;
   /** extra clockwise rotation applied after importing the source page */
@@ -187,12 +195,23 @@ export interface EditPlan {
   formDesign?: PlanFormDesign;
 }
 
+/** Another PDF this document has pages inserted from, open in the engine
+ * for as long as a page, or an undo or redo step, refers to it. */
+export interface PageSourceDoc {
+  docId: number;
+  path: string;
+  name: string;
+  pageCount: number;
+}
+
 export interface DocState {
   loaded: boolean;
   docId: number;
   path: string | null;
   name: string;
   pages: PageEntry[];
+  /** The other PDFs inserted pages come from, keyed by engine document id. */
+  sources: Record<string, PageSourceDoc>;
   annotations: Record<PageId, Annotation[]>;
   formEdits: Record<string, string>;
   /** Checkbox and radio states the user changed, keyed `"<page>:<index>"`. */
@@ -227,6 +246,7 @@ const emptyState = (): DocState => ({
   path: null,
   name: '',
   pages: [],
+  sources: {},
   annotations: {},
   formEdits: {},
   formButtonEdits: {},
@@ -274,6 +294,9 @@ export interface DocumentStore {
   setProtectionInfo: (protection: ProtectionInfo) => void;
   setSearchIndex: (s: Partial<DocState['searchIndex']>) => void;
   reset: () => void;
+  /** Register another PDF that pages are about to be inserted from. Not an
+   * edit: it is released again as soon as nothing refers to it. */
+  addSource: (source: PageSourceDoc) => void;
   pageIndexById: (id: PageId) => number;
   buildEditPlan: () => EditPlan;
 }
@@ -290,8 +313,36 @@ export interface DocumentSnapshot {
   hydratedByPage: [PageId, number[]][];
 }
 
-export function createDocumentStore(opts?: { historyLimit?: number }): DocumentStore {
+/** Closes an engine document a store no longer refers to. Set once by the
+ * app (tabsController.ts); tests pass their own to the store. */
+let defaultReleaser: (docId: number) => void = () => undefined;
+export function setSourceReleaser(release: (docId: number) => void): void {
+  defaultReleaser = release;
+}
+
+/** Every inserted-page source an op refers to, nested batches included. */
+function sourcesOfOp(op: EditOp, out: Set<number>): void {
+  switch (op.type) {
+    case 'insertPages':
+      for (const page of op.pages) if (page.source) out.add(page.source.docId);
+      break;
+    case 'restorePage':
+      if (op.entry.source) out.add(op.entry.source.docId);
+      break;
+    case 'batch':
+      for (const sub of op.ops) sourcesOfOp(sub, out);
+      break;
+    default:
+      break;
+  }
+}
+
+export function createDocumentStore(opts?: {
+  historyLimit?: number;
+  onReleaseSource?: (docId: number) => void;
+}): DocumentStore {
   const historyLimit = opts?.historyLimit ?? 200;
+  const releaseSource = (docId: number) => (opts?.onReleaseSource ?? defaultReleaser)(docId);
   const [state, setState] = createStore<DocState>(emptyState());
 
   let undoStack: HistoryEntry[] = [];
@@ -341,6 +392,9 @@ export function createDocumentStore(opts?: { historyLimit?: number }): DocumentS
     if (op.type === 'addBlank') {
       return { ...op, newId: op.newId ?? genId('pg') };
     }
+    if (op.type === 'insertPages') {
+      return { ...op, newIds: op.newIds ?? op.pages.map(() => genId('pg')) };
+    }
     return op;
   };
 
@@ -366,6 +420,14 @@ export function createDocumentStore(opts?: { historyLimit?: number }): DocumentS
         };
       case 'addBlank':
         return { type: 'delete', pageId: op.newId! };
+      case 'insertPages':
+        return {
+          type: 'batch',
+          ops: op.newIds!.map((pageId): EditOp => ({ type: 'delete', pageId })),
+        };
+      case 'batch':
+        // Built step by step as the batch runs: see `runBatch`.
+        throw new Error('a batch is inverted while it runs');
       case 'addAnnot':
         return { type: 'deleteAnnot', pageId: op.annot.pageId, id: op.annot.id };
       case 'patchAnnot': {
@@ -441,6 +503,10 @@ export function createDocumentStore(opts?: { historyLimit?: number }): DocumentS
   };
 
   const execute = (op: EditOp) => {
+    if (op.type === 'batch') {
+      for (const sub of op.ops) execute(sub);
+      return;
+    }
     setState(
       produce((s) => {
         switch (op.type) {
@@ -492,6 +558,16 @@ export function createDocumentStore(opts?: { historyLimit?: number }): DocumentS
               sizeKnown: true,
             };
             s.pages.splice(op.index, 0, entry);
+            break;
+          }
+          case 'insertPages': {
+            const entries = op.pages.map(
+              (page, i): PageEntry => ({
+                ...(JSON.parse(JSON.stringify(page)) as Omit<PageEntry, 'id'>),
+                id: op.newIds![i]!,
+              })
+            );
+            s.pages.splice(Math.min(op.index, s.pages.length), 0, ...entries);
             break;
           }
           case 'addAnnot': {
@@ -599,29 +675,101 @@ export function createDocumentStore(opts?: { historyLimit?: number }): DocumentS
       op.type === 'delete' ||
       op.type === 'duplicate' ||
       op.type === 'addBlank' ||
+      op.type === 'insertPages' ||
       op.type === 'restorePage'
     ) {
       rebuildPageLookups();
     }
   };
 
+  /** Run a batch one edit at a time, each inverted against the state the
+   * ones before it left, and return it materialized with its inverse. */
+  const runBatch = (op: Extract<EditOp, { type: 'batch' }>): [EditOp, EditOp] => {
+    const done: EditOp[] = [];
+    const inverses: EditOp[] = [];
+    for (const sub of op.ops) {
+      if (sub.type === 'batch') {
+        const [m, inv] = runBatch(sub);
+        done.push(m);
+        inverses.push(inv);
+        continue;
+      }
+      const m = materialize(sub);
+      inverses.push(computeInverse(m));
+      execute(m);
+      done.push(m);
+    }
+    return [
+      { type: 'batch', ops: done },
+      { type: 'batch', ops: inverses.reverse() },
+    ];
+  };
+
+  const deniedFor = (op: EditOp): string | null => {
+    if (op.type === 'batch') {
+      for (const sub of op.ops) {
+        const denied = deniedFor(sub);
+        if (denied) return denied;
+      }
+      return null;
+    }
+    const right = rightForOp(op.type);
+    return right ? deniedReason(state.protection, right) : null;
+  };
+
+  /** Close every inserted-page source that neither a page nor an undo or
+   * redo step refers to any more. */
+  const releaseUnreferenced = () => {
+    const ids = Object.keys(state.sources);
+    if (ids.length === 0) return;
+    const live = new Set<number>();
+    for (const page of state.pages) if (page.source) live.add(page.source.docId);
+    for (const entry of [...undoStack, ...redoStack]) {
+      sourcesOfOp(entry.op, live);
+      sourcesOfOp(entry.inverse, live);
+    }
+    const gone = ids.filter((id) => !live.has(Number(id)));
+    if (gone.length === 0) return;
+    setState(
+      produce((s) => {
+        for (const id of gone) delete s.sources[id];
+      })
+    );
+    for (const id of gone) releaseSource(Number(id));
+  };
+
+  /** Close every source, whatever refers to it: the document is going. */
+  const releaseAll = () => {
+    for (const id of Object.keys(state.sources)) releaseSource(Number(id));
+  };
+
   const apply = (op: EditOp, group?: symbol) => {
     // A protected file's permissions are honoured, not stripped: what they
     // withhold is refused here, whichever control asked, and says why.
-    const right = rightForOp(op.type);
-    const denied = right && deniedReason(state.protection, right);
+    const denied = deniedFor(op);
     if (denied) {
       flashStatus(denied);
+      releaseUnreferenced();
       return;
     }
-    const mat = materialize(op);
-    const inverse = computeInverse(mat);
+    if (op.type === 'batch' && op.ops.length === 0) {
+      releaseUnreferenced();
+      return;
+    }
+    let mat: EditOp;
+    let inverse: EditOp;
+    if (op.type === 'batch') {
+      [mat, inverse] = runBatch(op);
+    } else {
+      mat = materialize(op);
+      inverse = computeInverse(mat);
+    }
     const previous = undoStack.at(-1);
     // Consecutive typing updates share one undo step. A style change, undo,
     // or savepoint always starts a fresh step, even within the same editor.
     const coalesce =
       group && previous?.group === group && redoStack.length === 0 && savedLen !== undoStack.length;
-    execute(mat);
+    if (mat.type !== 'batch') execute(mat);
     if (redoStack.length > 0) {
       redoStack = [];
       if (savedLen !== null && savedLen > undoStack.length) savedLen = null;
@@ -692,6 +840,7 @@ export function createDocumentStore(opts?: { historyLimit?: number }): DocumentS
       }
     }
     syncHistoryMeta();
+    releaseUnreferenced();
   };
 
   const undo = () => {
@@ -713,6 +862,7 @@ export function createDocumentStore(opts?: { historyLimit?: number }): DocumentS
   };
 
   const initFromMeta = (meta: DocMeta) => {
+    releaseAll();
     undoStack = [];
     redoStack = [];
     savedLen = 0;
@@ -870,7 +1020,9 @@ export function createDocumentStore(opts?: { historyLimit?: number }): DocumentS
       const dropSrcAnnots = [...hydratedIndicesFor(p.id)].filter((index) => !surviving.has(index));
 
       return {
-        srcIndex: p.srcIndex,
+        ...(p.source
+          ? { srcIndex: p.source.index, source: p.source.docId }
+          : { srcIndex: p.srcIndex }),
         widthPt: p.widthPt,
         heightPt: p.heightPt,
         rotation: p.userRotation,
@@ -963,6 +1115,7 @@ export function createDocumentStore(opts?: { historyLimit?: number }): DocumentS
       // Snapshots written before choice edits existed carry no record.
       setState({
         ...snapshot.state,
+        sources: snapshot.state.sources ?? {},
         formChoiceEdits: snapshot.state.formChoiceEdits ?? {},
         formDesign: snapshot.state.formDesign ?? null,
         scrub: snapshot.state.scrub ?? NO_SCRUB,
@@ -993,6 +1146,7 @@ export function createDocumentStore(opts?: { historyLimit?: number }): DocumentS
         })
       ),
     reset: () => {
+      releaseAll();
       undoStack = [];
       redoStack = [];
       savedLen = 0;
@@ -1001,6 +1155,7 @@ export function createDocumentStore(opts?: { historyLimit?: number }): DocumentS
       setState(emptyState());
       rebuildPageLookups();
     },
+    addSource: (source) => setState('sources', String(source.docId), { ...source }),
     pageIndexById,
     buildEditPlan,
   };
