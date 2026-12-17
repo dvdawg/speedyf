@@ -23,11 +23,13 @@ import {
   resolveConfirm,
   resolveExternalLink,
   resolvePassword,
+  resolveText,
   resolveUnsaved,
 } from '../stores/modalStore';
 
 const LABELS: Record<NonNullable<typeof modal.kind>, string> = {
   password: 'Password required',
+  text: 'Enter text',
   unsaved: 'Unsaved changes',
   confirm: 'Confirm',
   'external-link': 'Open this link?',
@@ -37,16 +39,23 @@ const LABELS: Record<NonNullable<typeof modal.kind>, string> = {
 export default function Modals() {
   const [password, setPassword] = createSignal('');
   const [rememberHost, setRememberHost] = createSignal(false);
+  const [text, setText] = createSignal('');
 
   // Each link is its own decision: never carry a ticked box into the next one.
   createEffect(() => {
     if (modal.kind === 'external-link') setRememberHost(false);
+  });
+  // A text prompt starts from the value it was asked with.
+  createEffect(() => {
+    if (modal.kind === 'text') setText(modal.value ?? '');
   });
 
   const cancelModal = () => {
     if (modal.kind === 'password') {
       setPassword('');
       resolvePassword(null);
+    } else if (modal.kind === 'text') {
+      resolveText(null);
     } else if (modal.kind === 'unsaved') {
       resolveUnsaved('cancel');
     } else if (modal.kind === 'error') {
@@ -93,7 +102,10 @@ export default function Modals() {
       </Show>
       <Show when={modal.kind} keyed>
         {(kind) => (
-          <Sheet label={LABELS[kind]} onCancel={cancelModal}>
+          <Sheet
+            label={kind === 'text' ? (modal.title ?? LABELS.text) : LABELS[kind]}
+            onCancel={cancelModal}
+          >
             <Show when={kind === 'password'}>
               <h2>Password required</h2>
               <p>{modal.message}</p>
@@ -124,6 +136,35 @@ export default function Modals() {
                   </button>
                   <button type="submit" class="primary-btn">
                     Open
+                  </button>
+                </div>
+              </form>
+            </Show>
+
+            <Show when={kind === 'text'}>
+              <h2>{modal.title}</h2>
+              <p>{modal.message}</p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  resolveText(text());
+                }}
+              >
+                <input
+                  type="text"
+                  class="modal-text-field"
+                  value={text()}
+                  onInput={(e) => setText(e.currentTarget.value)}
+                  aria-label={modal.fieldLabel}
+                  autocomplete="off"
+                  spellcheck={false}
+                />
+                <div class="modal-actions">
+                  <button type="button" class="secondary-btn" onClick={() => resolveText(null)}>
+                    Cancel
+                  </button>
+                  <button type="submit" class="primary-btn">
+                    {modal.confirmLabel ?? 'OK'}
                   </button>
                 </div>
               </form>

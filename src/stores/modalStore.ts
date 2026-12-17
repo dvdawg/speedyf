@@ -12,8 +12,12 @@ export interface ExternalLinkChoice {
 }
 
 interface ModalState {
-  kind: null | 'password' | 'unsaved' | 'error' | 'confirm' | 'external-link';
+  kind: null | 'password' | 'text' | 'unsaved' | 'error' | 'confirm' | 'external-link';
   message: string;
+  /** A text prompt's heading, field label and starting value. */
+  title?: string | undefined;
+  fieldLabel?: string | undefined;
+  value?: string | undefined;
   confirmLabel?: string | undefined;
   /** The confirmed action cannot be taken back: it is drawn destructive and
    * Cancel, not it, answers Return. */
@@ -40,6 +44,9 @@ const EMPTY: ModalState = {
   confirmLabel: undefined,
   destructive: undefined,
   link: undefined,
+  title: undefined,
+  fieldLabel: undefined,
+  value: undefined,
 };
 
 let current: Entry | null = null;
@@ -72,6 +79,25 @@ export function askPassword(message: string): Promise<string | null> {
 
 export function resolvePassword(value: string | null) {
   answer('password', value);
+}
+
+/** One line of text, such as a page range; null when cancelled. */
+export function askText(
+  message: string,
+  options: { title: string; fieldLabel: string; value?: string; confirmLabel?: string }
+): Promise<string | null> {
+  return show({
+    kind: 'text',
+    message,
+    title: options.title,
+    fieldLabel: options.fieldLabel,
+    value: options.value ?? '',
+    confirmLabel: options.confirmLabel ?? 'OK',
+  });
+}
+
+export function resolveText(value: string | null) {
+  answer('text', value);
 }
 
 export function askUnsaved(message: string): Promise<UnsavedChoice> {

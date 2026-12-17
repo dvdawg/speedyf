@@ -5,6 +5,19 @@
 import type { EditOp, EditPlan } from './documentStore';
 import type { PageEntry, PageId, Rotation } from '../../types/model';
 
+/** What draws a page: the document's own page `srcIndex`, or for a page
+ * inserted from another PDF that document's page, at its own generation
+ * (always 0: nothing ever re-renders a source). Null for a blank page. */
+export function rasterSource(
+  page: Pick<PageEntry, 'srcIndex' | 'source'> | undefined,
+  doc: { docId: number; generation: number }
+): { docId: number; srcIndex: number; generation: number } | null {
+  if (!page) return null;
+  if (page.source) return { docId: page.source.docId, srcIndex: page.source.index, generation: 0 };
+  if (page.srcIndex === null) return null;
+  return { docId: doc.docId, srcIndex: page.srcIndex, generation: doc.generation };
+}
+
 /** The reorder steps that move `moving` (kept in document order) to the
  * insertion index `to`: before the page now at `to`, or at the end when `to`
  * is the page count. Empty when nothing would change. */
@@ -61,6 +74,9 @@ export function sourceEntries(
   }));
 }
 
+/** A page or a range of them; a typographic dash counts as a hyphen. */
+const RANGE = new RegExp('^(\\d+)(?:[-\\u2013\\u2014](\\d+))?$');
+
 /** Pages named in `text` as 0-based indices, in document order, each once:
  * page numbers and ranges ("4-9, 12", "3 5-7"), 1-based as printed in the
  * sidebar. An error says what is wrong instead. */
@@ -75,7 +91,7 @@ export function parsePageRange(
   if (parts.length === 0) return { error: 'Enter the pages to extract, such as 4-9, 12.' };
   const pages = new Set<number>();
   for (const part of parts) {
-    const match = /^(\d+)(?:[-–—](\d+))?$/.exec(part);
+    const match = RANGE.exec(part);
     if (!match) return { error: `"${part}" is not a page or a range of pages.` };
     const first = Number(match[1]);
     const last = match[2] === undefined ? first : Number(match[2]);
@@ -97,7 +113,7 @@ export function parsePageRange(
 export function formatPageRange(indices: readonly number[]): string {
   const sorted = [...new Set(indices)].sort((a, b) => a - b);
   const runs: string[] = [];
-  for (let i = 0; i < sorted.length; ) {
+  for (let i = 0; i < sorted.length;) {
     let j = i;
     while (j + 1 < sorted.length && sorted[j + 1] === sorted[j]! + 1) j++;
     const a = sorted[i]! + 1;

@@ -203,9 +203,30 @@ describe('moveOps', () => {
   const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
 
   it('gathers scattered pages at the drop point', () => {
-    expect(apply(ids, moveOps(ids, new Set(['b', 'e']), 0))).toEqual(['b', 'e', 'a', 'c', 'd', 'f']);
-    expect(apply(ids, moveOps(ids, new Set(['a', 'c']), 4))).toEqual(['b', 'd', 'a', 'c', 'e', 'f']);
-    expect(apply(ids, moveOps(ids, new Set(['a', 'f']), 6))).toEqual(['b', 'c', 'd', 'e', 'a', 'f']);
+    expect(apply(ids, moveOps(ids, new Set(['b', 'e']), 0))).toEqual([
+      'b',
+      'e',
+      'a',
+      'c',
+      'd',
+      'f',
+    ]);
+    expect(apply(ids, moveOps(ids, new Set(['a', 'c']), 4))).toEqual([
+      'b',
+      'd',
+      'a',
+      'c',
+      'e',
+      'f',
+    ]);
+    expect(apply(ids, moveOps(ids, new Set(['a', 'f']), 6))).toEqual([
+      'b',
+      'c',
+      'd',
+      'e',
+      'a',
+      'f',
+    ]);
     expect(apply(ids, moveOps(ids, new Set(['b', 'd', 'f']), 3))).toEqual([
       'a',
       'c',
@@ -228,7 +249,7 @@ describe('page ranges', () => {
   it('reads numbers and ranges, once each, in order', () => {
     expect(parsePageRange('4-9, 12', 20)).toEqual({ pages: [3, 4, 5, 6, 7, 8, 11] });
     expect(parsePageRange(' 3 1  2-3 ', 5)).toEqual({ pages: [0, 1, 2] });
-    expect(parsePageRange('2–4', 5)).toEqual({ pages: [1, 2, 3] });
+    expect(parsePageRange(`2${String.fromCharCode(0x2013)}4`, 5)).toEqual({ pages: [1, 2, 3] });
   });
 
   it('says what is wrong', () => {
