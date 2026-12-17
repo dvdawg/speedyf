@@ -671,6 +671,7 @@ fn benchmark_valid(
                     dest,
                     protect: Default::default(),
                     allow_signed_rewrite: false,
+                    recognized_text: false,
                     respond,
                 })
                 .map_err(|error| StageError::new("save", error))?;

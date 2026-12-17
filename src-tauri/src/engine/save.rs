@@ -13,6 +13,7 @@
 //! origin at the displayed crop-box bottom-left); `disp_to_user` maps them
 //! back into raw PDF user space honoring crop box + /Rotate.
 
+use crate::engine::ocr_layer::{InvisibleWord, BASELINE_OF_BOX, SIZE_OF_BOX};
 use crate::engine::types::{EditPlan, RectDto, TextFontFamily};
 use crate::engine::{carry, forms};
 use crate::errors::{AppError, AppResult};
@@ -218,10 +219,13 @@ fn save_in_place(document: &PdfDocument<'_>, path: &Path, keep_signatures: bool)
 
 /// What a save may do beyond the default.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct SaveOptions {
+pub struct SaveOptions<'a> {
     /// Rewrite a signed document in full, breaking its signatures. Only a
     /// "Save a copy" the user confirmed asks for this.
     pub allow_signed_rewrite: bool,
+    /// Recognized text to write over scanned pages as invisible text, by
+    /// output page ("Save with Recognized Text"; `ocr_layer`).
+    pub recognized_text: &'a [(usize, Vec<InvisibleWord>)],
 }
 
 fn signed_rewrite_error() -> AppError {
@@ -860,6 +864,53 @@ fn add_annotations<'a>(
     Ok(())
 }
 
+/// Write recognized words into the page's own content as invisible text
+/// (render mode 3), each set in Helvetica over its word's box: its size
+/// from the box's height, stretched to the box's width, its baseline a
+/// descender above the box's bottom. Nothing shows; another reader's search
+/// and selection find the words where the scan shows them. Boxes are in
+/// the page's display space, mapped through `PageSpace` like every other
+/// edit, so a page under `/Rotate` gets them upright.
+fn add_invisible_text<'a>(
+    doc: &PdfDocument<'a>,
+    page: &mut PdfPage<'a>,
+    words: &[InvisibleWord],
+    font: PdfFontToken,
+) -> AppResult<()> {
+    let space = PageSpace::of(page);
+    // One content rewrite for the page, not one per word.
+    page.set_content_regeneration_strategy(PdfPageContentRegenerationStrategy::Manual);
+    for word in words {
+        let [x, y, w, h] = word.rect;
+        if !(w > 0.0 && h > 0.0) || word.text.trim().is_empty() {
+            continue;
+        }
+        let size = h * SIZE_OF_BOX;
+        let mut object = PdfPageTextObject::new(doc, &word.text, font, PdfPoints::new(size))?;
+        object.set_render_mode(PdfPageTextRenderMode::Invisible)?;
+        let natural = object.width()?.value;
+        let stretch = if natural > 0.0 { w / natural } else { 1.0 };
+        let base = y + h * BASELINE_OF_BOX;
+        let (x0, y0) = space.disp_to_user(x, base);
+        let (xx, xy) = space.disp_to_user(x + 1.0, base);
+        let (yx, yy) = space.disp_to_user(x, base + 1.0);
+        object.transform(
+            (xx - x0) * stretch,
+            (xy - y0) * stretch,
+            yx - x0,
+            yy - y0,
+            x0,
+            y0,
+        )?;
+        page.objects_mut().add_text_object(object)?;
+    }
+    page.regenerate_content()?;
+    page.set_content_regeneration_strategy(
+        PdfPageContentRegenerationStrategy::AutomaticOnEveryChange,
+    );
+    Ok(())
+}
+
 /// Preserve explicit line breaks and wrap at whitespace, like the text overlay.
 /// Measure using the same PDF font used to draw the saved text.
 fn wrapped_text_lines(
@@ -1067,7 +1118,7 @@ pub fn build_output_with(
     password: Option<&str>,
     plan: &EditPlan,
     out_path: &Path,
-    options: SaveOptions,
+    options: SaveOptions<'_>,
 ) -> AppResult<()> {
     // A signed source is read once more here, to trim what PDFium appends
     // to it down to what actually changed (see `minimal_update`).
@@ -1079,7 +1130,9 @@ pub fn build_output_with(
         .load_pdf_from_file(src_path, password)
         .map_err(|e| AppError::Malformed(format!("cannot reopen source: {e:?}")))?;
     let edit_in_place = preserves_source_pages(plan, src.pages().len());
-    if keep_signatures && !edit_in_place {
+    // Recognized text changes the pages' own content, which a signature
+    // covers: it only ever goes into a copy.
+    if keep_signatures && (!edit_in_place || !options.recognized_text.is_empty()) {
         return Err(signed_rewrite_error());
     }
     let source_info = if edit_in_place {
@@ -1160,12 +1213,23 @@ pub fn build_output_with(
             });
     }
 
+    let recognized_font =
+        (!options.recognized_text.is_empty()).then(|| out.fonts_mut().helvetica());
+
     // 2) per-page: annotations/texts/images in ORIGINAL display space, then rotation delta.
     for (idx, pp) in plan.pages.iter().enumerate() {
-        if !page_requires_mutation(pp) {
+        let recognized = options
+            .recognized_text
+            .iter()
+            .find(|(page, _)| *page == idx)
+            .map(|(_, words)| words.as_slice());
+        if !page_requires_mutation(pp) && recognized.is_none() {
             continue;
         }
         let mut page = out.pages().get(idx as u16)?;
+        if let (Some(words), Some(font)) = (recognized, recognized_font) {
+            add_invisible_text(&out, &mut page, words, font)?;
+        }
         drop_replaced_annotations(&mut page, &pp.drop_src_annots);
         add_annotations(&out, &mut page, pp, &fonts)?;
         apply_rotation(&mut page, pp.rotation % 360);
@@ -2661,5 +2725,161 @@ mod tests {
 
         assert_eq!(pdf_text_string("\u{e9}"), "<FEFF00E9>");
         assert!(info_update(b"%PDF-1.7\nno trailer here", &[("Title", "x".into())]).is_none());
+    }
+
+    /// Two image-only pages, the second turned a quarter by `/Rotate`.
+    fn scanned_fixture(pdfium: &Pdfium, path: &Path) {
+        let mut document = pdfium.create_new_pdf().expect("new document");
+        let picture = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            30,
+            40,
+            image::Rgb([220, 220, 220]),
+        ));
+        for rotation in [
+            PdfPageRenderRotation::None,
+            PdfPageRenderRotation::Degrees90,
+        ] {
+            let object = PdfPageImageObject::new_with_size(
+                &document,
+                &picture,
+                PdfPoints::new(300.0),
+                PdfPoints::new(400.0),
+            )
+            .expect("image");
+            let mut page = document
+                .pages_mut()
+                .create_page_at_end(PdfPagePaperSize::Custom(
+                    PdfPoints::new(300.0),
+                    PdfPoints::new(400.0),
+                ))
+                .expect("page");
+            page.objects_mut()
+                .add_image_object(object)
+                .expect("add image");
+            page.set_rotation(rotation);
+        }
+        document.save_to_file(path).expect("save fixture");
+    }
+
+    #[test]
+    fn recognized_text_is_written_invisible_where_the_scan_shows_it() {
+        use crate::engine::ocr_layer::InvisibleWord;
+        let _guard = pdfium_init::test_guard();
+        let pdfium = test_pdfium();
+        let dir = tempfile::tempdir().expect("temp dir");
+        let source = dir.path().join("scan.pdf");
+        let output = dir.path().join("searchable.pdf");
+        scanned_fixture(&pdfium, &source);
+
+        let word = |text: &str, rect: [f32; 4]| InvisibleWord {
+            text: text.into(),
+            rect,
+        };
+        // Display space: page 1 is shown 300 x 400, page 2 (turned) 400 x 300.
+        let recognized = vec![
+            (
+                0,
+                vec![
+                    word("Arthur-Merlin", [30.0, 300.0, 99.0, 20.0]),
+                    word("Games", [138.0, 300.0, 42.0, 20.0]),
+                ],
+            ),
+            (1, vec![word("Hierarchy", [200.0, 40.0, 120.0, 24.0])]),
+        ];
+        let plan = EditPlan {
+            pages: vec![plan_page(Some(0), 0), plan_page(Some(1), 0)],
+            form: Vec::new(),
+            form_buttons: Vec::new(),
+            form_choices: Vec::new(),
+            scrub: Default::default(),
+            form_display: Vec::new(),
+            form_design: None,
+        };
+        build_output_with(
+            &pdfium,
+            source.to_str().expect("source path"),
+            None,
+            &plan,
+            &output,
+            SaveOptions {
+                recognized_text: &recognized,
+                ..Default::default()
+            },
+        )
+        .expect("save with recognized text");
+
+        let b = pdfium.bindings();
+        let document = pdfium
+            .load_pdf_from_file(output.to_str().unwrap(), None)
+            .expect("reopen");
+        let expected: [&[(&str, [f32; 4])]; 2] = [
+            &[
+                ("Arthur-Merlin", [30.0, 300.0, 99.0, 20.0]),
+                ("Games", [138.0, 300.0, 42.0, 20.0]),
+            ],
+            &[("Hierarchy", [200.0, 40.0, 120.0, 24.0])],
+        ];
+        for (index, words) in expected.iter().enumerate() {
+            let page = document.pages().get(index as u16).expect("page");
+            // Invisible, and the scan's image still there.
+            let mut invisible = 0;
+            let mut images = 0;
+            for object in page.objects().iter() {
+                if let Some(text) = object.as_text_object() {
+                    assert_eq!(text.render_mode(), PdfPageTextRenderMode::Invisible);
+                    invisible += 1;
+                } else if object.as_image_object().is_some() {
+                    images += 1;
+                }
+            }
+            assert_eq!((invisible, images), (words.len(), 1), "page {index}");
+
+            // PDFium reads the words back, each over its box in display space.
+            let handle = b.get_handle_from_page(&page);
+            let [w, h] = crate::engine::render::page_display_size(
+                b,
+                b.get_handle_from_document(&document),
+                index as i32,
+            )
+            .expect("display size");
+            assert_eq!(
+                [w, h],
+                if index == 0 {
+                    [300.0, 400.0]
+                } else {
+                    [400.0, 300.0]
+                }
+            );
+            let extracted = crate::engine::text::extract_page(b, handle, w, h);
+            let text: String = extracted
+                .raw
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let joined = words.iter().map(|(t, _)| *t).collect::<Vec<_>>().join(" ");
+            assert_eq!(text, joined, "page {index}");
+            let mut at = 0;
+            for (text, [x, y, ww, hh]) in words.iter() {
+                let start = extracted.raw[at..].find(text).expect("word") + at;
+                let first = extracted.raw[..start].chars().count();
+                let n = text.chars().count();
+                at = start + text.len();
+                let boxes = &extracted.boxes[first..first + n];
+                let left = boxes.iter().map(|b| b[0]).fold(f32::INFINITY, f32::min);
+                let right = boxes.iter().map(|b| b[0] + b[2]).fold(0.0, f32::max);
+                let mid = boxes.iter().map(|b| b[1] + b[3] / 2.0).sum::<f32>() / n as f32;
+                assert!((left - x).abs() < 3.0, "{text}: left {left} vs {x}");
+                assert!(
+                    (right - (x + ww)).abs() < 3.0,
+                    "{text}: right {right} vs {}",
+                    x + ww
+                );
+                assert!(
+                    mid > *y && mid < y + hh,
+                    "{text}: middle {mid} outside {y}..{}",
+                    y + hh
+                );
+            }
+        }
     }
 }

@@ -535,7 +535,11 @@ mod tests {
         // Every word has its own box, left to right inside its line's.
         for l in &lines {
             let words: Vec<&str> = l.words.iter().map(|w| w.text.as_str()).collect();
-            assert_eq!(words, l.text.split_whitespace().collect::<Vec<_>>(), "{l:?}");
+            assert_eq!(
+                words,
+                l.text.split_whitespace().collect::<Vec<_>>(),
+                "{l:?}"
+            );
             for pair in l.words.windows(2) {
                 assert!(pair[0].bbox[0] < pair[1].bbox[0], "{l:?}");
             }

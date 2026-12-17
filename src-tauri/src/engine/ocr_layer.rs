@@ -62,7 +62,8 @@ pub fn page(lines: &[OcrLine], page_w: f32, page_h: f32) -> OcrPageText {
         let text = line.text.trim_end();
         let start = out.boxes.len() as u32;
         let boxes = line_char_boxes(line, text, page_w, page_h);
-        out.runs.push(line_run(line, text, start, &boxes, page_w, page_h));
+        out.runs
+            .push(line_run(line, text, start, &boxes, page_w, page_h));
         out.text.push_str(text);
         out.boxes.extend(boxes);
     }
@@ -100,15 +101,17 @@ fn line_char_boxes(line: &OcrLine, text: &str, page_w: f32, page_h: f32) -> Vec<
         && line.words.len() == spans.len()
         && line.words.iter().zip(&spans).all(|(word, &(from, to))| {
             word.text.chars().count() == to - from
-                && text.chars().skip(from).take(to - from).eq(word.text.chars())
+                && text
+                    .chars()
+                    .skip(from)
+                    .take(to - from)
+                    .eq(word.text.chars())
         });
     if !words_match {
         // Even split over the line's box, whitespace and all.
         let [x, y, w, h] = line_rect;
         let step = w / n.max(1) as f32;
-        return (0..n)
-            .map(|i| [x + step * i as f32, y, step, h])
-            .collect();
+        return (0..n).map(|i| [x + step * i as f32, y, step, h]).collect();
     }
 
     let mut boxes = vec![[0.0f32; 4]; n];
@@ -301,7 +304,10 @@ mod tests {
         let page = page(&lines, 100.0, 100.0);
         // 50 pt over five characters, the space included.
         for (i, b) in page.boxes.iter().enumerate() {
-            assert!(close(*b, [10.0 + 10.0 * i as f32, 45.0, 10.0, 5.0]), "{i} {b:?}");
+            assert!(
+                close(*b, [10.0 + 10.0 * i as f32, 45.0, 10.0, 5.0]),
+                "{i} {b:?}"
+            );
         }
         let run = &page.runs[0];
         assert!(close([run.x, run.y, run.w, run.h], [10.0, 45.0, 50.0, 5.0]));

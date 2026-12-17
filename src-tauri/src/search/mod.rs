@@ -671,6 +671,18 @@ impl SearchStore {
             }
         }
     }
+
+    /// Forget one page, so it is indexed again: its text changed (OCR).
+    pub fn remove_page(&mut self, doc: DocId, src: u32) {
+        let Some(index) = self.docs.get_mut(&doc) else {
+            return;
+        };
+        if let Some(entry) = index.pages.remove(&src) {
+            self.used = self.used.saturating_sub(entry.cost);
+            index.used = index.used.saturating_sub(entry.cost);
+            index.chars_indexed = index.chars_indexed.saturating_sub(entry.char_count as u64);
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -774,6 +786,12 @@ impl TextLayoutCache {
         );
         self.used += cost;
         data
+    }
+
+    pub fn remove_page(&mut self, doc: DocId, src: u32) {
+        if let Some(entry) = self.pages.remove(&(doc, src)) {
+            self.used = self.used.saturating_sub(entry.cost);
+        }
     }
 
     pub fn remove_doc(&mut self, doc: DocId) {
