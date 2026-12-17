@@ -1625,8 +1625,8 @@ html.is-dragging-tab * {
 }
 
 .thumb-ops .icon-btn {
-  height: 22px;
-  min-width: 22px;
+  height: var(--control-xs);
+  min-width: var(--control-xs);
 }
 
 .sidebar-footer {
@@ -2443,8 +2443,8 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--control-md);
+  height: var(--control-md);
   border-radius: 50%;
   border: 1px solid var(--line);
   background: var(--surface-raised);
@@ -2587,8 +2587,8 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 38px;
-  padding: 0 10px;
+  height: var(--control-lg);
+  padding: 0 var(--space-8);
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
   background: var(--surface-sunken);
@@ -2626,8 +2626,8 @@ html.is-dragging-tab * {
 
 .library-search-clear {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: var(--control-xs);
+  height: var(--control-xs);
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -2648,7 +2648,7 @@ html.is-dragging-tab * {
 .library-search-scope {
   flex: none;
   max-width: 140px;
-  height: 24px;
+  height: var(--control-md);
   padding: 0 22px 0 8px;
   border: none;
   border-left: 1px solid var(--line);
@@ -2904,8 +2904,8 @@ html.is-dragging-tab * {
 
 .library-folder-remove {
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: var(--control-xs);
+  height: var(--control-xs);
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -2974,7 +2974,7 @@ html.is-dragging-tab * {
   flex: none;
   width: 4px;
   align-self: stretch;
-  min-height: 28px;
+  min-height: var(--control-lg);
   border-radius: var(--radius-s);
 }
 
@@ -3084,7 +3084,7 @@ html.is-dragging-tab * {
   align-items: center;
   justify-content: center;
   width: 26px;
-  height: 24px;
+  height: var(--control-md);
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
@@ -5158,7 +5158,7 @@ textarea.form-input {
 
 /* The house buttons at a size that fits a 190px column beside each other. */
 .paper-panel .secondary-btn.paper-panel-btn {
-  height: 24px;
+  height: var(--control-md);
   padding: 0 9px;
   font-size: var(--fs-sm);
 }
@@ -5312,8 +5312,7 @@ textarea.form-input {
 }
 
 .library-setting-actions .secondary-btn {
-  height: 26px;
-  padding: 0 10px;
+    padding: 0 10px;
   font-size: var(--fs-sm);
 }
 
@@ -5382,7 +5381,6 @@ textarea.form-input {
 /* The small button of the Settings panel, as in .library-setting-actions. */
 .settings-backup .secondary-btn,
 .settings-backup .primary-btn {
-  height: 26px;
   padding: 0 10px;
   font-size: var(--fs-sm);
 }
@@ -5497,7 +5495,7 @@ textarea.form-input {
 }
 
 .projects-launch-toggle button {
-  height: 24px;
+  height: var(--control-md);
   padding: 0 10px;
   border: none;
   border-radius: var(--radius-s);
@@ -5562,8 +5560,8 @@ textarea.form-input {
 
 .projects-error-dismiss {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: var(--control-xs);
+  height: var(--control-xs);
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -5684,7 +5682,7 @@ textarea.form-input {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
+  min-height: var(--row-1);
   padding: 0 8px;
   border-radius: var(--row-radius);
   color: var(--ink);
@@ -5753,8 +5751,8 @@ textarea.form-input {
 .projects-row-menu {
   flex: none;
   display: none;
-  width: 22px;
-  height: 22px;
+  width: var(--control-xs);
+  height: var(--control-xs);
   padding: 0;
   margin-right: -4px;
   border: none;
@@ -5790,13 +5788,15 @@ textarea.form-input {
 .projects-inline-input {
   flex: 1;
   min-width: 0;
-  height: 24px;
+  height: var(--control-md);
   padding: 0 6px;
   border: 1px solid var(--accent);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
   background: var(--surface-raised);
   color: var(--ink);
   font: inherit;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* Delete asks inside the row, which grows to fit the question. */
@@ -5890,7 +5890,7 @@ textarea.form-input {
   gap: 6px;
   flex: 1;
   min-width: 0;
-  min-height: 28px;
+  min-height: var(--row-1);
   padding: 0 8px;
   border: none;
   border-radius: var(--radius-m);
@@ -5970,8 +5970,7 @@ textarea.form-input {
 
 .paper-list-project .secondary-btn {
   flex: none;
-  height: 26px;
-  padding: 0 10px;
+    padding: 0 10px;
   font-size: var(--fs-sm);
 }
 
@@ -6003,7 +6002,7 @@ textarea.form-input {
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
+  height: var(--row-1);
   margin-top: 6px;
   padding: 0 6px;
   border-radius: var(--radius-m);
@@ -6288,10 +6287,10 @@ textarea.paper-field-input {
 }
 
 .paper-mini-btn {
-  height: 20px;
+  height: var(--control-sm);
   padding: 0 6px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
   background: var(--surface-sunken);
   color: var(--ink-muted);
   font: inherit;
@@ -6335,8 +6334,8 @@ textarea.paper-field-input {
   flex: none;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: var(--control-xs);
+  height: var(--control-xs);
   padding: 0;
   border: 0;
   border-radius: var(--radius-s);
@@ -6672,11 +6671,6 @@ textarea.paper-field-input {
   user-select: none;
 }
 
-.projects-inline-input {
-  -webkit-user-select: text;
-  user-select: text;
-}
-
 body.is-dragging,
 body.is-dragging .projects-col,
 body.is-dragging .projects-col-scroll {
@@ -6812,7 +6806,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-error .secondary-btn {
-  height: 24px;
+  height: var(--control-md);
   padding: 0 8px;
   font-size: var(--fs-sm);
 }
@@ -7028,7 +7022,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   align-items: center;
   justify-content: center;
   min-width: 26px;
-  height: 24px;
+  height: var(--control-md);
   padding: 0;
   border: 0;
   background: transparent;
@@ -7080,7 +7074,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   position: absolute;
   top: 8px;
   left: 8px;
-  height: 24px;
+  height: var(--control-md);
   padding: 0 9px;
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
@@ -7358,7 +7352,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .merge-confirm-actions .secondary-btn {
-  height: 24px;
+  height: var(--control-md);
   padding: 0 10px;
   font-size: var(--fs-sm);
 }
@@ -7426,8 +7420,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--control-md);
+  height: var(--control-md);
   padding: 0;
   border: 0;
   border-radius: var(--radius-s);
@@ -8036,7 +8030,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   align-items: center;
   justify-content: center;
   width: 28px;
-  min-height: 28px;
+  min-height: var(--row-1);
   padding: 0;
   border: none;
   border-radius: var(--radius-m);
@@ -8099,8 +8093,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: var(--control-xs);
+  height: var(--control-xs);
   padding: 0;
   border: none;
   border-radius: var(--radius-s);
@@ -9274,7 +9268,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 22px;
+  height: var(--control-xs);
   padding: 0 8px;
   border: 1px solid var(--line);
   border-radius: var(--radius-l);
@@ -9430,15 +9424,15 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .mk-card-actions .icon-btn {
-  height: 22px;
-  min-width: 22px;
-  padding: 0 3px;
+  height: var(--control-xs);
+  min-width: var(--control-xs);
+  padding: 0 var(--space-4);
   color: var(--ink-muted);
 }
 
 .mk-card-actions .icon-btn svg {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
 }
 
 .mk-kind-chip {
@@ -10156,10 +10150,10 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .prepare-input {
   box-sizing: border-box;
   width: 100%;
-  height: 24px;
+  height: var(--control-md);
   padding: 0 6px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
   background-color: var(--surface-sunken);
   color: var(--ink);
   font: inherit;
@@ -10240,7 +10234,7 @@ select.prepare-input {
   align-items: center;
   justify-content: center;
   width: 20px;
-  height: 24px;
+  height: var(--control-md);
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-s);

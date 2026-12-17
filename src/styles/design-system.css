@@ -34,8 +34,10 @@
   --space-8: 8px;
   --space-12: 12px;
   --space-20: 20px;
-  /* Controls: sm the segments inside a segmented track (whose 2px padding
-     brings it to md), md every button and field, lg the document toolbar. */
+  /* Controls: xs a close or dismiss icon button (a 12px glyph), sm the
+     segments inside a segmented track (whose 2px padding brings it to md),
+     md every button and field, lg the document toolbar and search fields. */
+  --control-xs: 20px;
   --control-sm: 20px;
   --control-md: 24px;
   --control-lg: 28px;
@@ -309,6 +311,22 @@
 /* A saved signature is a taller row: the art fills it inside 4px. */
 .sign-menu-item.sign-menu-saved {
   padding-block: var(--space-4);
+}
+
+/* Close, dismiss and row-action buttons: --control-xs, a 12px glyph. */
+:is(
+    .thumb-ops .icon-btn,
+    .reader-pane-close,
+    .projects-row-menu,
+    .mk-card-actions .icon-btn,
+    .paper-suggested-dismiss,
+    .projects-error-dismiss,
+    .library-search-clear,
+    .library-folder-remove
+  )
+  svg {
+  width: 12px;
+  height: 12px;
 }
 
 /* ---------- segmented controls: one look for every view switch ----------

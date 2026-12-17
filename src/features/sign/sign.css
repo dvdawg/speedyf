@@ -104,8 +104,8 @@
 
 .sign-menu-remove {
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: var(--control-md);
+  height: var(--control-md);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -165,7 +165,7 @@
 }
 
 .sign-modes button {
-  height: 24px;
+  height: var(--control-md);
   padding: 0 12px;
   border: none;
   border-radius: var(--radius-s);
