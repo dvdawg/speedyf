@@ -91,6 +91,8 @@ export const COMMAND_RIGHTS: Readonly<Record<string, Right>> = {
   'page.duplicate': 'assemble',
   'page.delete': 'assemble',
   'page.addBlank': 'assemble',
+  'page.insertFromFile': 'assemble',
+  'page.extract': 'assemble',
   'page.addImage': 'annotate',
   'forms.reset': 'fillForms',
   'forms.prepare': 'edit',

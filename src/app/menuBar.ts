@@ -190,6 +190,8 @@ const DOCUMENT_MENUS: readonly MenuNode[] = [
     cmd('page.rotateLeft'),
     cmd('page.duplicate'),
     cmd('page.addBlank'),
+    cmd('page.insertFromFile'),
+    cmd('page.extract'),
     cmd('page.delete'),
     sep,
     cmd('page.toggleEditMode'),
