@@ -220,6 +220,18 @@ pub async fn present_start(
     audience: Option<usize>,
 ) -> Result<(), String> {
     let app = window.app_handle().clone();
+    // The window's frame, read before the lock: each read is a round trip
+    // to the main thread, whose Destroyed handler (`on_destroyed`) takes
+    // the same lock - holding it across them could deadlock.
+    let frame = match (
+        window.outer_position(),
+        window.inner_size(),
+        window.scale_factor(),
+    ) {
+        (Ok(pos), Ok(size), Ok(scale)) => Some((pos.to_logical(scale), size.to_logical(scale))),
+        _ => None,
+    };
+    let was_fullscreen = window.is_fullscreen().unwrap_or(false);
     let mut session = state.0.lock().unwrap();
     // One presentation at a time: another window's ends here.
     if let Some(other) = session.as_ref().filter(|s| s.owner != window.label()) {
@@ -234,18 +246,10 @@ pub async fn present_start(
         *session = None;
     }
     if session.is_none() {
-        let frame = match (
-            window.outer_position(),
-            window.inner_size(),
-            window.scale_factor(),
-        ) {
-            (Ok(pos), Ok(size), Ok(scale)) => Some((pos.to_logical(scale), size.to_logical(scale))),
-            _ => None,
-        };
         *session = Some(Session {
             owner: window.label().into(),
             frame,
-            was_fullscreen: window.is_fullscreen().unwrap_or(false),
+            was_fullscreen,
         });
     }
     drop(session);
