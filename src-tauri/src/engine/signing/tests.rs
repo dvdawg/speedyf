@@ -961,6 +961,7 @@ mod saving {
     fn page(src: u32, annots: Vec<PlanAnnot>) -> PlanPage {
         PlanPage {
             src_index: Some(src),
+            source: None,
             width_pt: 612.0,
             height_pt: 792.0,
             rotation: 0,

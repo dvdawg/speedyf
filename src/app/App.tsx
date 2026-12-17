@@ -55,6 +55,11 @@ import ProjectsScreen from '../features/projects/ProjectsScreen';
 import { libraryStore } from '../features/citations/libraryStore';
 import { dropOverlayText, dropPointToCss, projectsDropTarget } from '../features/projects/dnd';
 import { addDroppedPdfs, isPdf } from '../features/projects/fileDrop';
+import {
+  dropOnThumbs,
+  hoverThumbFileDrop,
+  thumbFileDropAt,
+} from '../features/outline/thumbFileDrop';
 import { activeTab, tabsStore } from '../stores/tabsStore';
 import {
   acceptOfferedTab,
@@ -211,7 +216,8 @@ export default function App() {
       });
 
     // Native file drag-drop. A PDF let go over the Projects screen is copied
-    // into the library — and filed, when let go on a project row; anywhere
+    // into the library — and filed, when let go on a project row; over the
+    // page thumbnails in edit mode its pages are inserted there; anywhere
     // else it opens in a tab (or focuses the one it is in). The position is
     // relative to the webview; dropPointToCss makes it the CSS pixels the
     // DOM hit-test wants.
@@ -221,20 +227,28 @@ export default function App() {
         const payload = event.payload;
         if (payload.type === 'leave') {
           setDropOverlay(null);
+          hoverThumbFileDrop(null);
           return;
         }
         const at = dropPointToCss(payload.position, window.devicePixelRatio, IS_MAC);
         const target = projectsDropTarget(at.x, at.y);
+        const insertAt = target ? null : thumbFileDropAt(at.x, at.y);
         if (payload.type !== 'drop') {
-          setDropOverlay(dropOverlayText(target));
+          hoverThumbFileDrop(insertAt);
+          setDropOverlay(
+            insertAt === null ? dropOverlayText(target) : 'Drop PDF to insert its pages'
+          );
           return;
         }
         setDropOverlay(null);
+        hoverThumbFileDrop(null);
+        const pdf = payload.paths.find(isPdf);
         if (target) {
           void addDroppedPdfs(payload.paths, target);
-        } else {
-          const pdf = payload.paths.find(isPdf);
-          if (pdf) void openInNewTabOrFocus(pdf);
+        } else if (insertAt !== null && pdf) {
+          dropOnThumbs(insertAt, pdf);
+        } else if (pdf) {
+          void openInNewTabOrFocus(pdf);
         }
       })
       .then((unlisten) => {

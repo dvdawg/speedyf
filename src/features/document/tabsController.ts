@@ -9,7 +9,7 @@
 import { flushNotes } from '../extensions/editorHost';
 import { invoke } from '@tauri-apps/api/core';
 import { getAllWindows } from '@tauri-apps/api/window';
-import { type DocumentSnapshot } from './documentStore';
+import { setSourceReleaser, type DocumentSnapshot } from './documentStore';
 import { type ViewportState, VIEW_PADDING } from '../../stores/viewportStore';
 import { windowTransferPending, setWindowTransferPending } from '../windows/windowController';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
@@ -50,6 +50,15 @@ import { captureView, forgetTab, noteTabSwitch, setNavTabActivator } from '../vi
 import { popClosedTab, pushClosedTab, type ClosedTab } from './closedTabs';
 
 const MAX_TABS = 30;
+
+// A PDF pages were inserted from is closed once nothing in its tab refers to
+// it: no page, no undo or redo step (see documentStore.ts).
+setSourceReleaser((docId) => void engine.close(docId).catch(() => undefined));
+
+/** The other PDFs a tab's inserted pages come from. */
+function sourceDocIds(tab: TabRecord): number[] {
+  return Object.values(tab.documentStore.state.sources).map((source) => source.docId);
+}
 
 function setActiveDocument(docId: number | null) {
   void engine.setActiveDocument(docId);
@@ -307,6 +316,7 @@ export async function closeTab(id: string): Promise<boolean> {
     // is about to be closed underneath it.
     abandonPrintFor(tab.documentStore.state.docId);
     void engine.close(tab.documentStore.state.docId);
+    for (const docId of sourceDocIds(tab)) void engine.close(docId).catch(() => undefined);
   }
   tab.citationStore.dispose();
   removeTab(id);
@@ -590,6 +600,12 @@ async function adoptSnapshot(snapshot: TabSnapshot): Promise<void> {
   } catch (error) {
     tab.citationStore.dispose();
     throw error;
+  }
+  // The PDFs its inserted pages come from move with it, so that closing the
+  // window it left does not close them.
+  const sources = sourceDocIds(tab);
+  if (sources.length > 0) {
+    await invoke('claim_documents', { docIds: sources }).catch(() => undefined);
   }
   addTab(tab);
   activateTab(tab.id);

@@ -62,6 +62,7 @@ fn plan_for(form: &FormDto, page_sizes: &[(f32, f32)]) -> (EditPlan, Expected) {
             .enumerate()
             .map(|(i, (w, h))| crate::engine::types::PlanPage {
                 src_index: Some(i as u32),
+                source: None,
                 width_pt: *w,
                 height_pt: *h,
                 rotation: 0,

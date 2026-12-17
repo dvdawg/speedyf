@@ -11,6 +11,15 @@ import { selectedText, settleSelectionNow } from '../../stores/selectionStore';
 import { allows } from '../protect/permissions';
 import { toolState } from '../annotations/toolStore';
 import { newAnnotId, addBlankPageAfter } from '../editor/editorActions';
+import {
+  canDeletePages,
+  deletePages,
+  duplicatePages,
+  extractPages,
+  insertPagesFromFile,
+  pageTargets,
+  rotatePages,
+} from '../editor/pageActions';
 import { runExtensionAction, selectionActions } from '../extensions/extensionStore';
 import { jumpToPage } from './navHistory';
 import type { PdfQuad, PdfRect } from '../../types/model';
@@ -148,42 +157,57 @@ export function pageMenuEntries(
 }
 
 /** The menu for a right-click on the thumbnail of page `index`. The page
- * operations are the ones edit mode puts on each thumbnail. */
+ * operations are the ones edit mode puts on each thumbnail, and act on the
+ * selected pages when `index` is one of several selected. */
 export function thumbnailMenuEntries(tab: TabRecord, index: number): MenuEntry[] {
   const store = tab.documentStore;
   const state = store.state;
   const page = state.pages[index];
   if (!page) return [];
   const assemble = state.loaded && allows(state.protection, 'assemble');
+  const targets = pageTargets(tab, index);
+  const several = targets.length > 1;
+  // After the last of the pages acted on, so the inserted pages follow them.
+  const after = Math.max(index, ...targets.map((id) => store.pageIndexById(id))) + 1;
   return [
     { text: `Go to Page ${index + 1}`, run: () => jumpToPage(tab, index) },
     SEPARATOR,
     {
-      text: 'Rotate Page Right',
+      text: several ? 'Rotate Pages Right' : 'Rotate Page Right',
       enabled: assemble,
-      run: () => store.apply({ type: 'rotate', pageId: page.id, delta: 90 }),
+      run: () => rotatePages(tab, targets, 90),
     },
     {
-      text: 'Rotate Page Left',
+      text: several ? 'Rotate Pages Left' : 'Rotate Page Left',
       enabled: assemble,
-      run: () => store.apply({ type: 'rotate', pageId: page.id, delta: 270 }),
+      run: () => rotatePages(tab, targets, 270),
     },
     {
-      text: 'Duplicate Page',
+      text: several ? 'Duplicate Pages' : 'Duplicate Page',
       enabled: assemble,
-      run: () => store.apply({ type: 'duplicate', pageId: page.id }),
+      run: () => duplicatePages(tab, targets),
     },
     {
       text: 'Insert Blank Page After',
       enabled: assemble,
-      run: () => addBlankPageAfter(store, index),
+      run: () => addBlankPageAfter(store, after - 1),
+    },
+    {
+      text: 'Insert Pages from File...',
+      enabled: assemble,
+      run: () => void insertPagesFromFile(tab, after),
+    },
+    {
+      text: 'Extract Pages...',
+      enabled: assemble,
+      run: () => void extractPages(tab),
     },
     SEPARATOR,
     {
-      text: 'Delete Page',
+      text: 'Delete Pages',
       // The last page cannot go: a document with no pages is not a document.
-      enabled: assemble && state.pages.length > 1,
-      run: () => store.apply({ type: 'delete', pageId: page.id }),
+      enabled: assemble && canDeletePages(tab, targets),
+      run: () => deletePages(tab, targets),
     },
   ];
 }

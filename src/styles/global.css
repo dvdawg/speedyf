@@ -1487,6 +1487,24 @@ html.is-dragging-tab * {
   outline-offset: 1px;
 }
 
+/* Selected pages: the shared row selection as a halo round the page and its
+ * number, which the page operations then act on together. */
+.thumb-slot.is-selected {
+  border-radius: var(--row-radius);
+  background: var(--row-selected);
+  box-shadow: 0 0 0 5px var(--row-selected);
+}
+
+.thumb-slot.is-selected .thumb-num {
+  color: var(--accent);
+}
+
+/* The list takes focus for its keys (Select All, Delete); the selection,
+ * not a ring round the whole sidebar, shows what they act on. */
+.sidebar-scroll:focus {
+  outline: none;
+}
+
 .thumb-btn img {
   display: block;
   width: 100%;
@@ -3720,7 +3738,8 @@ html.is-dragging-tab * {
   user-select: text;
 }
 
-.modal input[type='password'] {
+.modal input[type='password'],
+.modal input.modal-text-field {
   width: 100%;
   height: var(--control-md);
   border: 1px solid var(--line);

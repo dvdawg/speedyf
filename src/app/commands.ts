@@ -28,6 +28,15 @@ import {
 } from '../features/document/tabsController';
 import { closedTabCount } from '../features/document/closedTabs';
 import { addBlankPageAfter, addImageFromDialog } from '../features/editor/editorActions';
+import {
+  canDeletePages,
+  deletePages,
+  duplicatePages,
+  extractPages,
+  insertPagesFromFile,
+  pageTargets,
+  rotatePages,
+} from '../features/editor/pageActions';
 import { copyAnnotationsMarkdown, hasAnnotations } from '../features/annotations/copyAnnotations';
 import { readerPanes } from '../features/extensions/extensionStore';
 import { shownPane, toggleReaderPane } from '../features/extensions/surfaces';
@@ -261,6 +270,8 @@ async function lookUpActivePaper(): Promise<void> {
   }
 }
 
+/** Page commands act on the pages selected in the sidebar when there are
+ * several, else on the current page (see pageActions.ts). */
 function rotate(id: string, title: string, delta: 90 | 270): Command {
   return {
     id,
@@ -269,8 +280,7 @@ function rotate(id: string, title: string, delta: 90 | 270): Command {
     keywords: ['turn', 'orient'],
     enabled: (ctx) => loaded(ctx) && currentPage(ctx) !== null,
     run: (ctx) => {
-      const page = currentPage(ctx);
-      if (page) ctx.tab?.documentStore.apply({ type: 'rotate', pageId: page.id, delta });
+      if (ctx.tab) rotatePages(ctx.tab, pageTargets(ctx.tab), delta);
     },
   };
 }
@@ -501,21 +511,43 @@ const ALL_COMMANDS: readonly Command[] = [
     keywords: ['copy'],
     enabled: (ctx) => loaded(ctx) && currentPage(ctx) !== null,
     run: (ctx) => {
-      const page = currentPage(ctx);
-      if (page) ctx.tab?.documentStore.apply({ type: 'duplicate', pageId: page.id });
+      if (ctx.tab) duplicatePages(ctx.tab, pageTargets(ctx.tab));
     },
   },
   {
     id: 'page.delete',
-    title: 'Delete Page',
+    title: 'Delete Pages',
     group: 'Page',
-    keywords: ['remove'],
+    keywords: ['remove', 'page'],
     // The last page cannot go: a document with no pages is not a document.
-    enabled: (ctx) => loaded(ctx) && (state(ctx)?.pages.length ?? 0) > 1,
-    disabledReason: 'the document has only one page',
+    enabled: (ctx) => loaded(ctx) && !!ctx.tab && canDeletePages(ctx.tab, pageTargets(ctx.tab)),
+    disabledReason: 'a document needs at least one page',
     run: (ctx) => {
-      const page = currentPage(ctx);
-      if (page) ctx.tab?.documentStore.apply({ type: 'delete', pageId: page.id });
+      if (ctx.tab) deletePages(ctx.tab, pageTargets(ctx.tab));
+    },
+  },
+  {
+    id: 'page.insertFromFile',
+    title: 'Insert Pages from File...',
+    group: 'Page',
+    keywords: ['insert', 'combine', 'merge', 'append', 'add', 'pdf', 'pages'],
+    enabled: loaded,
+    run: (ctx) => {
+      const tab = ctx.tab;
+      if (!tab) return;
+      // After the last selected page, else after the current one.
+      const targets = pageTargets(tab).map((id) => tab.documentStore.pageIndexById(id));
+      void insertPagesFromFile(tab, Math.max(-1, ...targets) + 1);
+    },
+  },
+  {
+    id: 'page.extract',
+    title: 'Extract Pages...',
+    group: 'Page',
+    keywords: ['extract', 'split', 'save', 'pages', 'export', 'range'],
+    enabled: loaded,
+    run: (ctx) => {
+      if (ctx.tab) void extractPages(ctx.tab);
     },
   },
   {

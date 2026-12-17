@@ -377,6 +377,7 @@ fn one_page_plan() -> EditPlan {
     EditPlan {
         pages: vec![PlanPage {
             src_index: Some(0),
+            source: None,
             width_pt: 400.0,
             height_pt: 700.0,
             rotation: 0,
