@@ -447,6 +447,53 @@ export default function SettingsPanel() {
         </div>
 
         <div class="home-setting">
+          <div class="home-setting-text">
+            <span class="home-setting-title">Trusted link sites</span>
+            <span class="home-setting-desc">
+              Sites you chose "Don't ask again" for: their links open without asking. Remove one to
+              be asked again.
+            </span>
+          </div>
+          <div class="library-setting-value" role="group" aria-label="Trusted link sites">
+            <Show
+              when={settings.trustedLinkHosts.length > 0}
+              fallback={<span class="library-setting-path">None</span>}
+            >
+              <For each={settings.trustedLinkHosts}>
+                {(host) => (
+                  <div class="library-setting-actions">
+                    <span class="library-setting-path" title={host}>
+                      {host}
+                    </span>
+                    <button
+                      type="button"
+                      class="secondary-btn"
+                      aria-label={`Remove ${host}`}
+                      onClick={() =>
+                        updateSettings({
+                          trustedLinkHosts: settings.trustedLinkHosts.filter((h) => h !== host),
+                        })
+                      }
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
+              </For>
+              <div class="library-setting-actions">
+                <button
+                  type="button"
+                  class="secondary-btn"
+                  onClick={() => updateSettings({ trustedLinkHosts: [] })}
+                >
+                  Forget all
+                </button>
+              </div>
+            </Show>
+          </div>
+        </div>
+
+        <div class="home-setting">
           <label class="home-setting-text" for="setting-data-move">
             <span class="home-setting-title">Library data folder</span>
             <span class="home-setting-desc">
