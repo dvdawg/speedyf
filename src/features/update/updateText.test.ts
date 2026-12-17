@@ -282,7 +282,7 @@ describe('the segmented bar', () => {
 
   it('labels the finished stages as one, the current one, and what fits after', () => {
     const labels = segmentLabels(segments(compiling(250), t0), 'rust');
-    expect(labels.map((l) => l.text)).toEqual(['Ready', 'Compiling Rust', 'Bundle']);
+    expect(labels.map((l) => l.text)).toEqual(['Done', 'Compiling Rust', 'Bundle']);
     expect(labels.map((l) => l.current)).toEqual([false, true, false]);
     // Bundle is narrower than its word: it ends at the bar's end.
     expect(labels[2]!.alignEnd).toBe(true);

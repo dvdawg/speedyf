@@ -247,7 +247,7 @@ const CURRENT_LABEL: Record<UpdateStage, string> = {
   copy: 'Finishing',
 };
 /** Under the finished segments, taken together. */
-const DONE_LABEL = 'Ready';
+const DONE_LABEL = 'Done';
 
 /** The bar's width in the popover, and an average label character, to
  * tell which labels fit (at --fs-xs). */
