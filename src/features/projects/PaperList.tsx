@@ -502,7 +502,7 @@ export default function PaperList(props: { onMoveFocus: (dir: -1 | 1) => void })
     if (store.state.loadingRows) return '';
     if (hasQuery()) return 'No items match';
     if (libraryStore.state.library.roots.length === 0) {
-      return 'No library folders yet. Add one on the Home screen, in the Library panel';
+      return 'No library folders yet. Add one on the Home screen, in the Search panel';
     }
     switch (store.state.scope.kind) {
       case 'project':

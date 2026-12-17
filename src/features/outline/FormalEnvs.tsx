@@ -22,7 +22,7 @@ export default function FormalEnvs() {
   onMount(() => tab.structureStore.ensureFormal());
 
   return (
-    <div class="sidebar-scroll outline-panel" aria-label="Formal environments">
+    <div class="sidebar-scroll outline-panel" aria-label="Theorems & definitions">
       <Show
         when={structure.formalLoaded}
         fallback={<div class="panel-note">Reading environments...</div>}

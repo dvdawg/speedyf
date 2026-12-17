@@ -224,7 +224,7 @@ waiting for the whole document. Scanned PDFs without an embedded text layer
 are viewable but not searchable because OCR is not implemented.
 
 Hover a linked citation, section, figure, or table for a destination crop.
-Choose **Add folder...** in Home's **Library** panel to index a local folder of
+Choose **Add folder...** in Home's **Search** panel to index a local folder of
 PDFs; recognized DOI/arXiv links can then show the matching paper's first page.
 The library is local-only, and a folder is removed from the same list.
 

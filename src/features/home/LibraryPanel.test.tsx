@@ -52,7 +52,7 @@ describe('LibraryPanel scope picker', () => {
     await libraryStore.refreshLibraryStatus();
     render(() => <LibraryPanel />);
     const picker = (await screen.findByLabelText('Search in')) as HTMLSelectElement;
-    fireEvent.input(screen.getByPlaceholderText('Search every paper...'), {
+    fireEvent.input(screen.getByPlaceholderText('Search every item...'), {
       target: { value: 'entropy' },
     });
     fireEvent.change(picker, { target: { value: 'p2' } });

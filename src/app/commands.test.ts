@@ -417,7 +417,7 @@ describe('library commands', () => {
 
   it('shows the Paper panel for any open tab', () => {
     // The panel is labelled Library in the sidebar; the palette says the same.
-    expect(commandById('library.showPaperPanel')!.title).toBe('Show Library Panel');
+    expect(commandById('library.showPaperPanel')!.title).toBe('Library');
     expect(commandById('library.showPaperPanel')!.enabled(empty)).toBe(false);
     expect(runCommand('library.showPaperPanel', { tab: fakeTab({ loaded: false }).tab })).toBe(
       true

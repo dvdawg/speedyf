@@ -443,7 +443,7 @@ const ALL_COMMANDS: readonly Command[] = [
   tool('tools.ink', 'Ink Tool', 'ink', ['pen', 'draw', 'freehand']),
   tool('tools.rect', 'Rectangle Tool', 'rect', ['box', 'square', 'shape']),
   tool('tools.textbox', 'Text Box Tool', 'textbox', ['type', 'label']),
-  tool('tools.note', 'Note Tool', 'note', ['comment', 'sticky']),
+  tool('tools.note', 'Sticky Note Tool', 'note', ['comment', 'sticky', 'note']),
   tool('tools.bubble', 'Shade Bubbles', 'bubble', [
     'checkbox',
     'radio',
@@ -574,13 +574,18 @@ const ALL_COMMANDS: readonly Command[] = [
   },
 
   // ---- Panels --------------------------------------------------------
-  panel('panel.pages', 'Page Thumbnails', 'pages', ['thumbnails', 'sidebar']),
+  panel('panel.pages', 'Pages', 'pages', ['thumbnails', 'sidebar']),
   panel('panel.outline', 'Table of Contents', 'outline', ['toc', 'outline', 'sections']),
-  panel('panel.formal', 'Theorems & Definitions', 'formal', ['lemma', 'proof', 'environments']),
+  panel('panel.formal', 'Theorems & Definitions', 'formal', [
+    'lemma',
+    'proof',
+    'environments',
+    'formal',
+  ]),
   panel('panel.figures', 'Figures & Tables', 'figures', ['captions', 'plots']),
   // Markdown export lives on this panel's own button, so the command that
   // reaches it is the panel itself rather than a duplicate of its logic.
-  panel('panel.notes', 'Notes & Annotations', 'notes', ['export', 'markdown', 'comments']),
+  panel('panel.notes', 'Annotations', 'notes', ['notes', 'export', 'markdown', 'comments']),
 
   // ---- Library -------------------------------------------------------
   {
@@ -621,7 +626,7 @@ const ALL_COMMANDS: readonly Command[] = [
   },
   {
     id: 'library.showPaperPanel',
-    title: 'Show Library Panel',
+    title: 'Library',
     group: 'Library',
     shortcut: 'mod+shift+l',
     keywords: ['library', 'projects', 'cite key', 'bibtex', 'sidebar', 'metadata'],
@@ -639,7 +644,7 @@ const ALL_COMMANDS: readonly Command[] = [
     // no identifier.
     enabled: (ctx) =>
       settings.onlineLookup && loaded(ctx) && (!activePaperKnown() || lookupable(activePaper())),
-    disabledReason: 'needs an open paper with a DOI or arXiv id, and online lookup on in Settings',
+    disabledReason: 'needs an open item with a DOI or arXiv id, and online lookup on in Settings',
     run: () => void lookUpActivePaper(),
   },
   {

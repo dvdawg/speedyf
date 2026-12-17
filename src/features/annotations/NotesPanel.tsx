@@ -23,10 +23,10 @@ const PREVIEW_CHARS = 220;
 
 const KIND_LABEL: Record<string, string> = {
   highlight: 'Highlight',
-  ink: 'Drawing',
-  rect: 'Box',
-  note: 'Note',
-  textbox: 'Text',
+  ink: 'Ink',
+  rect: 'Rectangle',
+  note: 'Sticky note',
+  textbox: 'Text box',
   image: 'Image',
 };
 
@@ -111,12 +111,12 @@ export default function NotesPanel() {
   };
 
   return (
-    <div class="sidebar-scroll notes-panel" aria-label="Notes and annotations">
+    <div class="sidebar-scroll notes-panel" aria-label="Annotations">
       <Show
         when={rows().length > 0}
         fallback={
           <div class="panel-note">
-            Nothing marked up yet. Highlights, notes and drawings you add show up here.
+            Nothing marked up yet. Highlights, sticky notes and ink you add show up here.
           </div>
         }
       >
