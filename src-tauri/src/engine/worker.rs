@@ -896,7 +896,12 @@ fn pump_reader_ocr(state: &mut WorkerState, shared: &EngineShared) {
     {
         return;
     }
-    if !state.docs.values().any(|d| d.reader_ocr.next().is_some()) {
+    // Hover-card documents (`library_session_docs`) are never read.
+    let wanted = state
+        .docs
+        .iter()
+        .any(|(id, d)| !state.library_session_docs.contains(id) && d.reader_ocr.next().is_some());
+    if !wanted {
         return;
     }
     state.reader_queued = true;
