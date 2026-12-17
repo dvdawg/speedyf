@@ -160,7 +160,7 @@ export default function StatusBar() {
           {(status) => (
             <span
               class="sb-dim"
-              title="Fetching paper metadata from the lookup services you turned on"
+              title="Fetching item metadata from the lookup services you turned on"
             >
               looking up metadata online
               {status().total > 0 ? ` ${status().done}/${status().total}` : ''}...
