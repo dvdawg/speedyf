@@ -45,6 +45,10 @@ export interface PointerDragOptions<T> {
   onHover: (target: T | null) => void;
   /** The release over a target. */
   onDrop: (target: T) => void;
+  /** Descendants that keep their own pointer: a press on one never starts
+   * a drag. Defaults to every control; a source that is itself mostly a
+   * button (a page thumbnail) names only the controls beside it. */
+  ignore?: string;
 }
 
 /** Swallow the click the browser fires after the release that ended a drag:
@@ -64,7 +68,7 @@ function swallowNextClick(): void {
  * becomes one, runs on window listeners until the release. */
 export function beginPointerDrag<T>(down: PointerEvent, options: PointerDragOptions<T>): void {
   if (down.button !== 0) return;
-  if ((down.target as Element | null)?.closest(INTERACTIVE)) return;
+  if ((down.target as Element | null)?.closest(options.ignore ?? INTERACTIVE)) return;
   const source = down.currentTarget as HTMLElement | null;
   takePress(down, source);
   const pointerId = down.pointerId;

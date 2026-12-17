@@ -37,6 +37,8 @@ import { TabContext } from '../../app/TabContext';
 import { jumpToPage } from '../viewer/navHistory';
 import { popupMenu } from '../../lib/nativeMenu';
 import { thumbnailMenuEntries } from '../viewer/pageMenu';
+import { beginPointerDrag } from '../projects/pointerDrag';
+import { isNoopMove, thumbDropIndex } from './thumbDrop';
 
 const THUMB_W = 148;
 const SLOT_PAD = 30; // label + spacing
@@ -49,7 +51,8 @@ export default function PageThumbnails() {
   let scroller!: HTMLDivElement;
   const [scrollTop, setScrollTop] = createSignal(0);
   const [viewH, setViewH] = createSignal(600);
-  const [dragIndex, setDragIndex] = createSignal<number | null>(null);
+  /** Where a reorder drag would insert the page: before that index, or
+   * after the last page at the page count. */
   const [dropIndex, setDropIndex] = createSignal<number | null>(null);
   const [panPage, setPanPage] = createSignal<number | null>(null);
   const [zoomPage, setZoomPage] = createSignal<number | null>(null);
@@ -349,11 +352,36 @@ export default function PageThumbnails() {
   };
 
   const reorderTo = (from: number, to: number) => {
-    if (from === to || from + 1 === to) return;
+    if (isNoopMove(from, to)) return;
     const page = doc.pages[from];
     if (!page) return;
     const target = to > from ? to - 1 : to;
     documentStore.apply({ type: 'reorder', pageId: page.id, toIndex: target });
+  };
+
+  /** The insertion index under a point, or null outside the list. */
+  const dropIndexAt = (x: number, y: number): number | null => {
+    const rect = scroller.getBoundingClientRect();
+    if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null;
+    return thumbDropIndex(layout(), y - rect.top + scroller.scrollTop);
+  };
+
+  /** A reorder drag, in edit mode. Pointer events, not HTML5 drag and drop,
+   * which the webview hands to the native file drop (see pointerDrag.ts). */
+  const startReorder = (e: PointerEvent, from: number) => {
+    if (!vp.state.editMode) return;
+    beginPointerDrag<number>(e, {
+      label: `Page ${from + 1}`,
+      // The thumbnail itself is a button; only the controls beside it, and
+      // the context menu's own press, keep their pointer.
+      ignore: '.thumb-ops',
+      targetAt: (x, y) => {
+        const to = dropIndexAt(x, y);
+        return to === null || isNoopMove(from, to) ? null : to;
+      },
+      onHover: setDropIndex,
+      onDrop: (to) => reorderTo(from, to),
+    });
   };
 
   return (
@@ -383,32 +411,11 @@ export default function PageThumbnails() {
                     class="thumb-slot"
                     classList={{
                       'is-current': vp.state.currentPage === i,
-                      'is-drop-target': dropIndex() === i,
+                      'is-drop-before': dropIndex() === i,
+                      'is-drop-after': i === doc.pages.length - 1 && dropIndex() === i + 1,
                     }}
                     style={{ top: `${layout().tops[i]}px`, height: `${layout().heights[i]}px` }}
-                    draggable={vp.state.editMode}
-                    onDragStart={(e) => {
-                      setDragIndex(i);
-                      e.dataTransfer!.effectAllowed = 'move';
-                      e.dataTransfer!.setData('text/plain', String(i));
-                    }}
-                    onDragOver={(e) => {
-                      if (dragIndex() === null) return;
-                      e.preventDefault();
-                      setDropIndex(i);
-                    }}
-                    onDragLeave={() => setDropIndex((d) => (d === i ? null : d))}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      const from = dragIndex();
-                      setDragIndex(null);
-                      setDropIndex(null);
-                      if (from !== null) reorderTo(from, i);
-                    }}
-                    onDragEnd={() => {
-                      setDragIndex(null);
-                      setDropIndex(null);
-                    }}
+                    onPointerDown={(e) => startReorder(e, i)}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       void popupMenu(thumbnailMenuEntries(tab, i));

@@ -1484,10 +1484,25 @@ html.is-dragging-tab * {
   flex-direction: column;
 }
 
-.thumb-slot.is-drop-target {
-  outline: 2px dashed var(--accent);
-  outline-offset: 3px;
-  border-radius: var(--radius-s);
+/* A page reorder drag: where the page would go, as a line in the gap. */
+.thumb-slot.is-drop-before::before,
+.thumb-slot.is-drop-after::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.thumb-slot.is-drop-before::before {
+  top: -6px;
+}
+
+.thumb-slot.is-drop-after::after {
+  bottom: -6px;
 }
 
 .thumb-btn {
