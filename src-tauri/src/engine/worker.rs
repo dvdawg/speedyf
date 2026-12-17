@@ -844,11 +844,12 @@ fn page_ocr(
     }
     let cached = d
         .ocr_cache
-        .as_ref()?
-        .as_ref()?
-        .get(src)
+        .as_ref()
+        .and_then(Option::as_ref)
+        .and_then(|cache| cache.get(src))
         .map(|lines| lines.map(<[OcrLine]>::to_vec));
-    match cached {
+    let before = d.reader_ocr.status();
+    let lines = match cached {
         Some(lines) => {
             d.reader_ocr.note_read(src, lines);
             d.reader_ocr
@@ -856,11 +857,16 @@ fn page_ocr(
                 .map(|lines| lines.as_ref().clone())
         }
         None => {
+            // Noted even while recognizing is off: turning it on reads it.
             d.reader_ocr.note_unread(src);
-            pump_reader_ocr(state, shared);
             None
         }
+    };
+    if d.reader_ocr.status() != before {
+        emit_ocr_progress(state, shared, doc, None);
     }
+    pump_reader_ocr(state, shared);
+    lines
 }
 
 /// The OCR cache for the file at `path`: the library's, keyed by the
@@ -934,6 +940,12 @@ fn do_reader_ocr_next(state: &mut WorkerState, shared: &EngineShared) {
     let Some(doc) = pick else {
         return;
     };
+    // The cache as it is on disk now: the library may have read pages of
+    // this file since it was loaded (or recognizing was off, and there was
+    // none). Once per page read, at idle.
+    if let Some(d) = state.docs.get_mut(&doc) {
+        d.ocr_cache = Some(open_document_ocr_cache(shared, Path::new(&d.path), true));
+    }
     let Some((path, page, fingerprint)) = state.docs.get(&doc).and_then(|d| {
         let page = d.reader_ocr.next()?;
         let fingerprint = d
@@ -946,6 +958,16 @@ fn do_reader_ocr_next(state: &mut WorkerState, shared: &EngineShared) {
     }) else {
         return;
     };
+    // Read meanwhile (by the library, while recognizing was off): use it.
+    let cached = state.docs.get(&doc).and_then(|d| {
+        let cache = d.ocr_cache.as_ref()?.as_ref()?;
+        cache.get(page).map(|lines| lines.map(<[OcrLine]>::to_vec))
+    });
+    if let Some(lines) = cached {
+        reader_took_reading(state, shared, &OcrDone { path, page, lines });
+        pump_reader_ocr(state, shared);
+        return;
+    }
     if state.ocr_in_flight.contains(&path) {
         // The library has a page of this file at the OCR thread; its
         // reading pumps again.
@@ -4445,6 +4467,33 @@ mod tests {
         assert!((w - 150.0 * 12.0 / 19.0).abs() < 0.01, "{w}");
         assert!((y - (1.0 - 0.2 - 0.05) * 400.0).abs() < 0.01, "{y}");
         assert!((h - 0.05 * 400.0).abs() < 0.01, "{h}");
+
+        // Page 2 waits, unread. The library reads it meanwhile; turned on,
+        // the reader takes that reading rather than reading it again.
+        let status = state.doc(doc).unwrap().reader_ocr.status();
+        assert_eq!((status.done, status.total, status.pages), (1, 2, vec![0]));
+        assert!(shared.queue.is_empty(), "nothing is read while it is off");
+        let mut cache = OcrCache::load(dir.path(), &pdf, fingerprint.as_deref());
+        cache.insert(
+            1,
+            Some(vec![OcrLine {
+                text: "Polynomial hierarchy".into(),
+                confidence: 0.9,
+                bbox: [0.1, 0.5, 0.5, 0.05],
+                words: Vec::new(),
+            }]),
+        );
+        cache.save(dir.path(), &pdf);
+        shared.reader_ocr.store(true, Ordering::SeqCst);
+        handle_work(&mut state, &shared, idle(), Work::ReaderOcrNext);
+        assert!(state.reader_in_flight.is_none() && state.ocr_in_flight.is_empty());
+        let status = state.doc(doc).unwrap().reader_ocr.status();
+        assert_eq!(
+            (status.done, status.total, status.pages),
+            (2, 2, vec![0, 1])
+        );
+        let found = shared.search.lock().query(doc, "polynomial", false, 10);
+        assert_eq!(found.len(), 1);
     }
 
     #[test]
