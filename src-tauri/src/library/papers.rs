@@ -280,7 +280,9 @@ fn windows_root(path: &str) -> Option<String> {
     {
         return Some(format!("{}:\\", bytes[0] as char));
     }
-    let rest = path.strip_prefix(r"\\").or_else(|| path.strip_prefix("//"))?;
+    let rest = path
+        .strip_prefix(r"\\")
+        .or_else(|| path.strip_prefix("//"))?;
     let mut parts = rest.split(['\\', '/']).filter(|part| !part.is_empty());
     let server = parts.next()?;
     let share = parts.next()?;
@@ -292,10 +294,8 @@ fn windows_root(path: &str) -> Option<String> {
 #[cfg(unix)]
 fn is_mount_point(dir: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
-    let (Ok(own), Some(Ok(parent))) = (
-        std::fs::metadata(dir),
-        dir.parent().map(std::fs::metadata),
-    ) else {
+    let (Ok(own), Some(Ok(parent))) = (std::fs::metadata(dir), dir.parent().map(std::fs::metadata))
+    else {
         return false;
     };
     own.is_dir() && own.dev() != parent.dev()
@@ -6511,7 +6511,13 @@ mod tests {
 
     #[test]
     fn drives_that_are_away_on_every_platform_are_not_deletions() {
-        let dirs = ["/Volumes/Here", "C:\\", "\\\\nas\\papers\\", "/media/me", "/mnt/stale"];
+        let dirs = [
+            "/Volumes/Here",
+            "C:\\",
+            "\\\\nas\\papers\\",
+            "/media/me",
+            "/mnt/stale",
+        ];
         let mounts = ["/media/me/USB", "/mnt/disk"];
         let is_dir = |p: &Path| dirs.iter().chain(&mounts).any(|d| Path::new(d) == p);
         let is_mount = |p: &Path| mounts.iter().any(|d| Path::new(d) == p);

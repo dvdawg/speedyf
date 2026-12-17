@@ -1675,7 +1675,10 @@ mod tests {
             &url("https://api.semanticscholar.org/graph/v1/paper/y"),
             &start
         ));
-        assert!(!same_origin_redirect(&url("https://evil.example/steal"), &start));
+        assert!(!same_origin_redirect(
+            &url("https://evil.example/steal"),
+            &start
+        ));
         assert!(!same_origin_redirect(
             &url("http://api.semanticscholar.org/graph/v1/paper/y"),
             &start

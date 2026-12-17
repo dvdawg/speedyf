@@ -910,8 +910,7 @@ impl LibraryState {
         };
         match serde_json::to_vec_pretty(&data) {
             Ok(bytes) => {
-                if let Err(error) = write_atomically(&self.app_data_dir.join(INDEX_FILE), &bytes)
-                {
+                if let Err(error) = write_atomically(&self.app_data_dir.join(INDEX_FILE), &bytes) {
                     log::warn!("cannot persist citation library index: {error}");
                 }
             }

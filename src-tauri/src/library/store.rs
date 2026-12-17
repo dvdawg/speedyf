@@ -362,7 +362,10 @@ impl PaperStore {
             Ok(()) => format!("this session's library was saved to {}", aside.display()),
             Err(error) => format!("this session's library could not be saved aside: {error}"),
         };
-        log::warn!("{} changed on disk since it was loaded; {kept}", path.display());
+        log::warn!(
+            "{} changed on disk since it was loaded; {kept}",
+            path.display()
+        );
         let reason = format!(
             "library.json was changed by another copy of SpeedyF (a synced folder?) and was not written over; {kept}. Restart SpeedyF to load the other copy's changes"
         );
@@ -826,7 +829,10 @@ mod tests {
         store_with_one_paper(app_data.path()).save().unwrap();
         fs::write(app_data.path().join(POINTER_FILE), b"{\"dir\": \"/Us").unwrap();
         let mut store = PaperStore::load(app_data.path().to_path_buf());
-        assert!(store.papers.is_empty(), "the stale app-data copy is not adopted");
+        assert!(
+            store.papers.is_empty(),
+            "the stale app-data copy is not adopted"
+        );
         assert!(!store.writable());
         assert!(store.create_project("P").is_err());
         // Choosing the folder again writes a fresh pointer and lifts it.
@@ -834,7 +840,10 @@ mod tests {
         assert!(store.writable());
         let reloaded = PaperStore::load(app_data.path().to_path_buf());
         assert!(reloaded.writable());
-        assert_eq!(reloaded.data_dir(), elsewhere.path().canonicalize().unwrap());
+        assert_eq!(
+            reloaded.data_dir(),
+            elsewhere.path().canonicalize().unwrap()
+        );
         // The app-data copy came along and was loaded, not emptied by a save.
         assert_eq!(reloaded.papers.len(), 1);
     }
@@ -1039,7 +1048,9 @@ mod tests {
 
         let mut store = PaperStore::load(app_data.path().to_path_buf());
         assert!(!store.writable());
-        store.restore_backup(&name).expect("restore lifts the block");
+        store
+            .restore_backup(&name)
+            .expect("restore lifts the block");
         assert!(store.writable());
         store.save().unwrap();
         let reloaded = PaperStore::load(app_data.path().to_path_buf());

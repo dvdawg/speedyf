@@ -221,7 +221,11 @@ pub struct BundleContents {
 const MAX_BUNDLE_INFLATED: u64 = 8 * 1024 * 1024 * 1024;
 
 /// Copy `reader` into `writer`, failing once more than `budget` bytes come.
-fn copy_bounded(reader: &mut impl io::Read, writer: &mut impl io::Write, budget: u64) -> AppResult<u64> {
+fn copy_bounded(
+    reader: &mut impl io::Read,
+    writer: &mut impl io::Write,
+    budget: u64,
+) -> AppResult<u64> {
     use std::io::Read;
     let count = io::copy(&mut reader.take(budget.saturating_add(1)), writer)
         .map_err(|error| AppError::Io(format!("bundle: {error}")))?;
