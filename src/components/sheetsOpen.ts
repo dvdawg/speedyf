@@ -9,12 +9,12 @@ import { redactState } from '../features/protect/redact/redactStore';
 import { sanitizeState } from '../features/protect/sanitize/sanitizeStore';
 import { protectTab } from '../features/protect/protectStore';
 import { certState } from '../features/sign/certificate/certStore';
-import { updateState } from '../features/update/updateStore';
+import { updateSheetOpen } from '../features/update/updateStore';
 
 export function anySheetOpen(): boolean {
   return (
     modal.kind !== null ||
-    updateState.panelOpen ||
+    updateSheetOpen() ||
     printState.open ||
     signState.dialog !== null ||
     redactState.panelOpen ||

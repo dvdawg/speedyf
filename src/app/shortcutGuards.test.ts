@@ -79,9 +79,12 @@ it('fires no shortcut behind a sheet with its own store', () => {
   expect(cycleTab).not.toHaveBeenCalled();
   expect(event.defaultPrevented).toBe(false);
   closeProtect();
+});
+
+it("keeps shortcuts working under the update's popover, which is not modal", () => {
   openUpdatePanel();
   press(']', { mod: true, shift: true });
-  expect(cycleTab).not.toHaveBeenCalled();
+  expect(cycleTab).toHaveBeenCalledWith(1);
 });
 
 it('does not take a letter chord with Option added for the plain one', () => {
