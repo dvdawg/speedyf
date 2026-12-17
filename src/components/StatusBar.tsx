@@ -19,8 +19,7 @@ import {
   worstStatus,
 } from '../features/signatures/signatureStore';
 import { toggleSignaturesPanel } from '../features/signatures/signatureCommands';
-import { openUpdatePanel, updateState } from '../features/update/updateStore';
-import { statusBarLabel } from '../features/update/updateText';
+import UpdateItem from '../features/update/UpdateItem';
 
 export default function StatusBar() {
   const doc = () => activeTab()?.documentStore.state;
@@ -167,21 +166,6 @@ export default function StatusBar() {
             </span>
           )}
         </Show>
-        {/* Install Update, while it runs and until its result is dealt with.
-            Never opens anything by itself: a click shows the panel. */}
-        <Show when={statusBarLabel(updateState.status)}>
-          {(label) => (
-            <button
-              type="button"
-              class="sb-sleepy sb-update"
-              classList={{ 'sb-warn': updateState.status?.phase.kind === 'failed' }}
-              title="Show the update"
-              onClick={() => openUpdatePanel()}
-            >
-              {label()}
-            </button>
-          )}
-        </Show>
         {/* An extension's requests, made by the core on its behalf. Shown for
             as long as one is in flight, like the lookup indicator. */}
         <Show when={extensionsOnline().length > 0}>
@@ -209,6 +193,9 @@ export default function StatusBar() {
         </Show>
       </div>
       <div class="sb-right">
+        {/* Install Update, while it runs and until its result is dealt with.
+            Never opens anything by itself: a click shows the popover. */}
+        <UpdateItem />
         <Show when={signedStatus()}>
           {(status) => (
             <button

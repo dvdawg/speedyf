@@ -88,12 +88,19 @@ export async function initUpdates(): Promise<() => void> {
   return () => stops.forEach((stop) => stop());
 }
 
-/** The menu command: show the panel, and start an update unless one is
- * running or built already. */
+/** The menu command: show the popover, and start an update unless one is
+ * running or built already, or the automatic check found one (then the
+ * popover lists it and its Install starts it). */
 export function installUpdate(): void {
   setUpdateState('panelOpen', true);
   const kind = updateState.status?.phase.kind;
-  if (kind === 'running' || kind === 'ready') return;
+  if (kind === 'running' || kind === 'ready' || kind === 'available') return;
+  startUpdate();
+}
+
+/** Starts an update, whatever the check found. */
+export function startUpdate(): void {
+  setUpdateState('panelOpen', true);
   setUpdateState('log', []);
   updateApi
     .start()
@@ -104,8 +111,22 @@ export function installUpdate(): void {
     });
 }
 
+/** Shows the update: the popover over the status bar item, or for a failed
+ * job the sheet with its error and log. */
 export function openUpdatePanel(): void {
   setUpdateState('panelOpen', true);
+}
+
+/** The status bar item's click: the popover opens and closes on it. */
+export function toggleUpdatePanel(): void {
+  if (updateState.panelOpen) closeUpdatePanel();
+  else openUpdatePanel();
+}
+
+/** Whether the failure sheet is up. Only a failure is modal: the popover
+ * leaves the window working, the keyboard included. */
+export function updateSheetOpen(): boolean {
+  return updateState.panelOpen && updateState.status?.phase.kind === 'failed';
 }
 
 /** Hide, Later, Close, OK. A finished job (up to date, failed, cancelled)

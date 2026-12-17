@@ -18,6 +18,19 @@ export type UpdatePhase =
   | { kind: 'failed'; step: UpdateStep | null; message: string }
   | { kind: 'cancelled' };
 
+/** The stages an update's time is counted in: the steps, with the build
+ * split into the interface (Vite), the Rust compile and the bundle. */
+export type UpdateStage = 'check' | 'pull' | 'packages' | 'interface' | 'rust' | 'bundle' | 'copy';
+
+/** Seconds per stage. */
+export type StageSecs = Partial<Record<UpdateStage, number>>;
+
+export interface UpdateCommit {
+  /** Short hash. */
+  hash: string;
+  subject: string;
+}
+
 export interface UpdateStatus {
   supported: boolean;
   unsupportedReason: string | null;
@@ -25,8 +38,21 @@ export interface UpdateStatus {
   /** Commits GitHub had that the checkout didn't, once checked. */
   newCommits: number | null;
   pulled: boolean;
-  /** When the step under way began, in ms since the epoch. */
-  stepStartedAt: number | null;
+  /** What those commits are, newest first, at most 50. */
+  commits: UpdateCommit[];
+  /** The stage under way while a job runs. */
+  stage: UpdateStage | null;
+  /** When that stage began, in ms since the epoch. */
+  stageStartedAt: number | null;
+  /** What this job's finished stages took. */
+  stageSecs: StageSecs;
+  /** Crates the Rust compile has built so far, and the one it is on. */
+  crates: number;
+  currentCrate: string | null;
+  /** What the last finished update took per stage, and the crates it
+   * compiled: this one's estimate. Empty until one has finished. */
+  lastStageSecs: StageSecs;
+  lastCrates: number | null;
   /** How long the last finished build took on this machine, in seconds. */
   lastBuildSecs: number | null;
 }
