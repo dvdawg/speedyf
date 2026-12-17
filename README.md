@@ -19,7 +19,9 @@ manual QA before a public release.
   than opening a second copy
 - Continuous virtualized scrolling with progressive page rendering
 - Fit page, fit width, anchored zoom, whole-view rotation, and large-page tiles
-- Virtualized thumbnails and direct page navigation
+- Single-page or two-page spread layout, with or without a lone cover page
+- Virtualized thumbnails and direct page navigation, by printed page label
+  ("xii") as well as by number
 - An outline for PDFs that ship none (or only a title bookmark), generated
   at idle from the document's own headings: a tagged PDF's heading
   structure, else a printed table of contents mapped onto its pages, else
@@ -139,6 +141,25 @@ Open a PDF with the toolbar, the system dialog, or by dropping it onto the
 window. Enable **Edit mode** to reveal per-thumbnail page controls and image
 insertion. Page rotation in the sidebar changes saved page rotation; **Rotate
 view** in the main toolbar is temporary display state.
+
+**View -> Page Layout** (or the palette) switches between **Single Page**,
+**Two Pages** and **Two Pages with Cover**, where page 1 stands alone on the
+right and the pairs follow, as in a bound book. Spreads scroll continuously;
+pages of different sizes meet at one spine and share each row's vertical
+centre. Fit Page and Fit Width fit the whole spread, Page Up/Down step a
+spread at a time, and the page number follows the spread's left page. The
+layout is remembered per document beside its reading position; a document
+opened for the first time uses the **Page layout** setting (Single Page
+unless changed). Presenting and printing are unaffected.
+
+When a PDF carries printed page labels, the page box shows the label with the
+position in the file beside it, "xii (12 of 300)", and thumbnails are
+captioned with labels. The page box and the command palette accept either: a
+typed label goes to the page printed with it (roman numerals in any case),
+and a number no label carries is a page of the file. A label wins over a
+plain number, as Acrobat does with logical page numbers on, so in a book
+whose body starts at 1 after front matter, 12 goes to the page printed 12;
+type `#12` for the 12th page of the file.
 
 Annotation tools use PDF page coordinates, so marks stay aligned through zoom,
 scroll, and 90 degrees/180 degrees/270 degrees rotations. Click away from a text box to hide its outline
