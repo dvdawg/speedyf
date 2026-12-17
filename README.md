@@ -220,9 +220,21 @@ left to right, selecting each; Escape clears, and a second Escape returns
 to the graph. The query is shared with the list view.
 
 Search starts returning results from the pages already indexed instead of
-waiting for the whole document. On macOS, scanned PDFs in the library folders
-are recognized on device in the background and become searchable; other
-scanned PDFs are viewable but not searchable.
+waiting for the whole document.
+
+**Scanned PDFs (macOS).** A page with no usable text, only a picture of
+it, is recognized on device with Apple Vision: the pages on screen first,
+then the rest, in the background and never ahead of rendering; the status
+bar says "Recognizing text... 4 of 30 pages" until it is done. The
+recognized words then act like any text: select, copy, double-click a
+word, quote, and Find, with hits highlighted where the scan shows them.
+Readings are cached by the file's content, and the library's own OCR of
+the same file is the same cache, so nothing is read twice. **File > Save
+with Recognized Text...** writes the recognized words into a copy (or the
+file itself) as invisible text, so other apps can search and select them
+too; a signed PDF only ever gets this as a copy. Turn it off with
+**Recognize text in scanned PDFs** in Settings; nothing goes online either
+way. On Windows and Linux scanned pages stay viewable but have no text.
 
 Hover a linked citation, section, figure, or table for a destination crop.
 Choose **Add folder...** in Home's **Search** panel to index a local folder of
@@ -350,10 +362,11 @@ SpeedyF is a focused editor, not a full PDF authoring or forensic tool:
   text. External-paper previews resolve only against the configured local
   library; nothing is downloaded for them. Online metadata lookup is a
   separate, opt-in setting and is off by default.
-- OCR runs only on macOS (Apple Vision, on device), in the background for
-  scanned PDFs in the library folders, and only feeds search: such a page
-  becomes findable, but its recognized text cannot be selected or copied.
-  A PDF outside the library, or any PDF on Windows or Linux, gets no OCR.
+- OCR runs only on macOS (Apple Vision, on device, English by default).
+  Recognized text may contain errors, and sideways or vertical text on a
+  scan is placed by its line's box only. Saved recognized text is set in a
+  standard Latin font, so other scripts do not survive Save with Recognized
+  Text. Windows and Linux get no OCR.
 - Signature validation checks integrity, the signer's certificate and any
   embedded timestamp entirely offline: there is no OCSP or CRL revocation
   check, and chain trust is evaluated only on macOS.
