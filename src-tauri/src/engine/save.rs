@@ -1140,9 +1140,7 @@ pub fn build_output_from(
         })?;
         let document = pdfium
             .load_pdf_from_file(&other.path, other.password.as_deref())
-            .map_err(|e| {
-                AppError::Malformed(format!("cannot reopen {}: {e:?}", other.path))
-            })?;
+            .map_err(|e| AppError::Malformed(format!("cannot reopen {}: {e:?}", other.path)))?;
         others.insert(id, document);
     }
 

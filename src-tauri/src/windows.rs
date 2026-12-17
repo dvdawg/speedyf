@@ -803,15 +803,12 @@ impl Registry {
 
     fn claim(&mut self, label: &str, docs: &[DocId]) {
         for doc in docs {
-            let owned = self
-                .documents
-                .values_mut()
-                .fold(false, |owned, set| set.remove(doc) || owned);
+            let mut owned = false;
+            for set in self.documents.values_mut() {
+                owned |= set.remove(doc);
+            }
             if owned {
-                self.documents
-                    .entry(label.into())
-                    .or_default()
-                    .insert(*doc);
+                self.documents.entry(label.into()).or_default().insert(*doc);
             }
         }
     }
