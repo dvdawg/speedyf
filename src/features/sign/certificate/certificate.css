@@ -197,7 +197,7 @@
 
 .modal .cert-error {
   margin: 0 0 10px;
-  color: var(--danger);
+  color: var(--danger-ink);
   font-size: var(--fs-sm);
 }
 

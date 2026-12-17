@@ -297,7 +297,7 @@ svg {
      never per frame; only its paint slides a few px and fades. Never on a
      resize drag: the animation runs when the drawer mounts, nowhere else. */
   .reader-pane {
-    animation: drawer-in 170ms ease-out;
+    animation: drawer-in 150ms ease-out;
   }
 }
 
@@ -529,13 +529,13 @@ svg {
 /* Into and out of SleepyF in a short fade rather than a flash. */
 @media (prefers-reduced-motion: no-preference) {
   :is(.page-img, .page-tile, .page-blank, .thumb-btn img, .figure-thumb, .tab-preview-page) {
-    transition: filter 300ms ease-out;
+    transition: filter 150ms ease-out;
   }
 
   body {
     transition:
-      background-color 300ms ease-out,
-      color 300ms ease-out;
+      background-color 150ms ease-out,
+      color 150ms ease-out;
   }
 }
 
@@ -1724,7 +1724,7 @@ html.is-dragging-tab * {
   padding: 7px 9px;
   border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
   border-radius: var(--radius-m);
-  color: var(--warn);
+  color: var(--warn-ink);
   background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
   box-shadow: var(--shadow-popover);
   font-size: var(--fs-sm);
@@ -2055,7 +2055,7 @@ html.is-dragging-tab * {
   position: absolute;
   right: 9px;
   bottom: 7px;
-  color: #5c6570;
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   line-height: 1;
   pointer-events: none;
@@ -2115,7 +2115,7 @@ html.is-dragging-tab * {
 }
 
 .citation-preview-error {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2273,7 +2273,9 @@ html.is-dragging-tab * {
   height: 100%;
   border: 0;
   outline: 1px solid var(--accent);
-  background: rgba(255, 255, 255, 0.92);
+  /* The paper it is typed on, a touch see-through: white, or the inverted
+     page's dark. */
+  background: color-mix(in srgb, var(--page) 92%, transparent);
   color: inherit;
   font: inherit;
   text-decoration: inherit;
@@ -2289,7 +2291,7 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-page);
 }
 
 .annot-note svg {
@@ -2384,7 +2386,7 @@ html.is-dragging-tab * {
   border-radius: 50%;
   border: 1px solid var(--line);
   background: var(--surface-raised);
-  color: var(--danger);
+  color: var(--danger-ink);
   cursor: default;
   box-shadow: var(--shadow-popover);
 }
@@ -2827,7 +2829,7 @@ html.is-dragging-tab * {
 
 .library-folder-note {
   flex: none;
-  color: var(--warn);
+  color: var(--warn-ink);
   font-size: var(--fs-xs);
 }
 
@@ -2863,7 +2865,7 @@ html.is-dragging-tab * {
 
 .library-error {
   margin: 8px 0 0;
-  color: var(--danger);
+  color: var(--danger-ink);
   font-size: var(--fs-sm);
 }
 
@@ -3125,7 +3127,7 @@ html.is-dragging-tab * {
 
 .print-problem {
   margin: -4px 0 0;
-  color: var(--warn);
+  color: var(--warn-ink);
   font-size: var(--fs-sm);
 }
 
@@ -3254,7 +3256,7 @@ html.is-dragging-tab * {
 }
 
 .search-warning {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 .progress-track {
@@ -3426,7 +3428,7 @@ html.is-dragging-tab * {
 }
 
 .form-nav-row.is-owed .form-nav-value {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .form-nav-foot {
@@ -3457,12 +3459,12 @@ html.is-dragging-tab * {
 
 /* A value that breaks its field's format or range: kept, and said so. */
 .form-nav-row.has-problem .form-nav-value {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .form-nav-problem {
   margin: 0 10px 4px;
-  color: var(--danger);
+  color: var(--danger-ink);
   font-size: var(--fs-xs);
 }
 
@@ -3528,7 +3530,7 @@ html.is-dragging-tab * {
 }
 
 .sb-warn {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 .sb-dirty {
@@ -3837,12 +3839,12 @@ html.is-dragging-tab * {
 
 .sig-status[data-tone='warn'],
 .sb-signed[data-tone='warn'] {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 .sig-status[data-tone='bad'],
 .sb-signed[data-tone='bad'] {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .sig-signer {
@@ -3875,7 +3877,7 @@ html.is-dragging-tab * {
 }
 
 .sig-warn {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 /* ---------- narrow windows ---------- */
@@ -4200,7 +4202,7 @@ html.is-dragging-tab * {
 }
 
 .ext-action.is-danger {
-  color: var(--danger);
+  color: var(--danger-ink);
   border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
 }
 
@@ -4283,7 +4285,7 @@ html.is-dragging-tab * {
 }
 
 .ext-log-line.is-error {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .ext-key {
@@ -4996,7 +4998,7 @@ textarea.form-input {
 }
 
 .paper-panel-warn {
-  color: var(--warn);
+  color: var(--warn-ink);
   line-height: 1.35;
 }
 
@@ -5210,7 +5212,7 @@ textarea.form-input {
 }
 
 .library-setting-error {
-  color: var(--danger);
+  color: var(--danger-ink);
   font-size: var(--fs-sm);
   text-align: right;
 }
@@ -5711,7 +5713,7 @@ textarea.form-input {
 
 .projects-confirm-yes {
   border-color: var(--danger);
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .projects-menu {
@@ -5750,7 +5752,7 @@ textarea.form-input {
 }
 
 .projects-menu-item.is-danger {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .projects-new-row {
@@ -6136,7 +6138,7 @@ textarea.paper-field-input {
 .paper-inline-error {
   flex: 1 1 100%;
   margin: 0;
-  color: var(--danger);
+  color: var(--danger-ink);
   font-size: var(--fs-sm);
 }
 
@@ -7098,7 +7100,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-card-missing {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 /* Motion answers the user: a fade where something changed, nothing more,
@@ -7137,7 +7139,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
   .graph-card-abstract,
   .graph-legend {
-    animation: graph-fade-in 160ms ease-out;
+    animation: graph-fade-in 150ms ease-out;
   }
 }
 
@@ -7560,7 +7562,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 2px 8px;
   border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
   border-radius: var(--radius-l);
-  color: var(--warn);
+  color: var(--warn-ink);
   font-size: var(--fs-xs);
   overflow-wrap: anywhere;
 }
@@ -7710,7 +7712,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .math-popover-error {
   margin-top: 4px;
-  color: var(--danger);
+  color: var(--danger-ink);
   white-space: pre-wrap;
 }
 
@@ -7835,7 +7837,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   position: absolute;
   left: 9px;
   bottom: 7px;
-  color: #5c6570;
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   line-height: 1;
   pointer-events: none;
@@ -8034,7 +8036,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   gap: 6px;
   min-width: 0;
   overflow: hidden;
-  color: var(--warn);
+  color: var(--warn-ink);
   font-size: var(--fs-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -8967,8 +8969,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border: none;
   border-radius: var(--radius-l);
   background: var(--mk-ink);
-  color: #ffffff;
-  font-family: Helvetica, Arial, sans-serif;
+  color: var(--on-accent);
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -10017,7 +10018,7 @@ select.prepare-input {
 }
 
 .prepare-field-row:has(.has-problem) .prepare-hint {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .prepare-checks {
@@ -10087,7 +10088,7 @@ select.prepare-input {
 }
 
 .prepare-danger {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .prepare-tab-list {

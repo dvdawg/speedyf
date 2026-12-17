@@ -110,7 +110,7 @@
 
 .protect-warn {
   margin: 8px 0;
-  color: var(--warn);
+  color: var(--warn-ink);
   font-size: var(--fs-sm);
 }
 

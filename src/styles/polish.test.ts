@@ -9,6 +9,10 @@ const css = readFileSync(join(process.cwd(), 'src', 'styles', 'global.css'), 'ut
   /\/\*[\s\S]*?\*\//g,
   ''
 );
+const system = readFileSync(
+  join(process.cwd(), 'src', 'styles', 'design-system.css'),
+  'utf8'
+).replace(/\/\*[\s\S]*?\*\//g, '');
 
 /** The bodies of every block opened by `head`, braces matched. */
 function blocks(source: string, head: string): string[] {
@@ -31,10 +35,10 @@ function blocks(source: string, head: string): string[] {
 
 const MOTION_OK = '@media (prefers-reduced-motion: no-preference)';
 
-/** The stylesheet with every no-preference block cut out. */
-function outsideMotionBlocks(): string {
-  let rest = css;
-  for (const body of blocks(css, MOTION_OK)) rest = rest.replace(body, '');
+/** A stylesheet with every no-preference block cut out. */
+function outsideMotionBlocks(source = css): string {
+  let rest = source;
+  for (const body of blocks(source, MOTION_OK)) rest = rest.replace(body, '');
   return rest;
 }
 
@@ -56,6 +60,18 @@ describe('polish: motion', () => {
     const guarded = blocks(css, MOTION_OK).join('\n');
     expect(guarded).toMatch(/animation:\s*pop-in/);
     expect(guarded).toMatch(/animation:\s*drawer-in 1[5-8]0ms/);
+  });
+
+  it('keeps every transition and animation of the design system behind the guard', () => {
+    const rest = outsideMotionBlocks(system);
+    expect(rest).not.toMatch(/(?:^|[;{\s])(transition|animation)\s*:/);
+    expect(rest.match(/var\(--ease-quick\)/g)).toBeNull();
+    // and short: colour and opacity within 150ms, never position
+    const guarded = blocks(system, MOTION_OK).join('\n');
+    for (const [, value] of guarded.matchAll(/transition:([^;]*);/g)) {
+      expect(value).not.toMatch(/transform|translate|width|height/);
+      for (const [ms] of value!.matchAll(/\d+(?=ms)/g)) expect(Number(ms)).toBeLessThanOrEqual(150);
+    }
   });
 
   it('moves popovers by a hair at most', () => {
@@ -209,11 +225,6 @@ describe('polish: scrollbars', () => {
 });
 
 describe('polish: extension cards', () => {
-  const system = readFileSync(
-    join(process.cwd(), 'src', 'styles', 'design-system.css'),
-    'utf8'
-  ).replace(/\/\*[\s\S]*?\*\//g, '');
-
   it('paints each card in the accent colour, with text in its ink', () => {
     const [card] = blocks(css, '.ext-row {');
     expect(card).toMatch(/background:\s*var\(--accent\);/);

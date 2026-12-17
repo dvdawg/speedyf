@@ -25,7 +25,7 @@
 }
 
 .protect-strength[data-strength='weak'] {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 .protect-perms {
@@ -61,12 +61,12 @@
 }
 
 .modal .protect-warn {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 .modal .protect-error {
   margin: 0 0 10px;
-  color: var(--danger);
+  color: var(--danger-ink);
   font-size: var(--fs-sm);
 }
 

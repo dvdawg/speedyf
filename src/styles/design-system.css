@@ -532,8 +532,13 @@ input[type='radio']:not(.page *) {
 input[type='checkbox']:not(.page *):checked {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-4.9' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
-:root:is([data-theme='dark'], [data-sleepy='on']) input[type='checkbox']:not(.page *):checked {
+:root[data-theme='dark'] input[type='checkbox']:not(.page *):checked {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-4.9' fill='none' stroke='%2310131a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+/* The tick is drawn in each theme's --on-accent: an image cannot read the
+   token, so SleepyF's own value is spelled out here. */
+:root[data-sleepy='on'] input[type='checkbox']:not(.page *):checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-4.9' fill='none' stroke='%2315131a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 input[type='radio']:not(.page *):checked {
   background-image: radial-gradient(circle, var(--on-accent) 0 3px, transparent 3.5px);
@@ -992,7 +997,6 @@ input[type='radio']:not(.page *):checked {
   color: var(--ink);
   font: inherit;
   line-height: inherit;
-  transition: background-color 120ms;
 }
 .presenter-notes-mine textarea:hover,
 .presenter-notes-mine textarea:focus {
@@ -1016,6 +1020,21 @@ input[type='radio']:not(.page *):checked {
 @media (prefers-reduced-motion: no-preference) {
   .presenter-notes-mine.is-empty:has(> textarea:focus)::before {
     animation: note-caret-blink 1.05s step-end infinite;
+  }
+  /* The presenter's quiet changes: colour only, never position. */
+  .presenter-notes-mine textarea,
+  .presenter-track i,
+  .presenter-count {
+    transition: background-color 120ms;
+  }
+  .presenter-length {
+    transition:
+      background-color 120ms,
+      color 120ms;
+  }
+  .presenter-strip-cell .slide-image,
+  .present-grid-cell .slide-image {
+    transition: box-shadow 120ms;
   }
 }
 
@@ -1049,10 +1068,6 @@ input[type='radio']:not(.page *):checked {
 .presenter-strip-fit,
 .present-grid-fit {
   position: absolute;
-}
-.presenter-strip-cell .slide-image,
-.present-grid-cell .slide-image {
-  transition: box-shadow 120ms;
 }
 .presenter-strip-cell:hover .slide-image,
 .present-grid-cell:hover .slide-image {
@@ -1094,7 +1109,6 @@ input[type='radio']:not(.page *):checked {
 .presenter-track i {
   flex: 1;
   background: var(--line);
-  transition: background-color 120ms;
 }
 .presenter-track i.is-done {
   background: var(--ink-faint);
@@ -1140,7 +1154,6 @@ input[type='radio']:not(.page *):checked {
   color: var(--ink);
   font-family: inherit;
   text-align: left;
-  transition: background-color 120ms;
   font-size: 2.3em;
   font-weight: 500;
   line-height: 1.15;
@@ -1185,9 +1198,6 @@ input[type='radio']:not(.page *):checked {
   font: inherit;
   font-size: 0.45em;
   font-weight: 400;
-  transition:
-    background-color 120ms,
-    color 120ms;
 }
 .presenter-length.is-unset {
   font-family: var(--font-sans);
@@ -1278,20 +1288,33 @@ input[type='radio']:not(.page *):checked {
   align-items: center;
   gap: var(--space-4);
   padding: var(--space-4) var(--space-6);
-  border: 1px solid #33383f;
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: rgba(23, 25, 28, 0.92);
-  color: #e8eaed;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: var(--ink);
   font-size: var(--fs-md);
   white-space: nowrap;
-  transition: opacity 150ms;
+}
+/* Over the slides the HUD is always dark: the dark theme's tokens, set
+   here so it reads the same whatever the app's theme. */
+.present-hud {
+  --surface: #17191c;
+  --line: #33383f;
+  --ink: #e8eaed;
+  --ink-muted: #9aa3ad;
+  --row-hover: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .present-hud {
+    transition: opacity 150ms;
+  }
 }
 .present-hud .icon-btn {
-  color: #9aa3ad;
+  color: var(--ink-muted);
 }
 .present-hud .icon-btn:hover:not(:disabled) {
-  background: rgba(232, 234, 237, 0.08);
-  color: #e8eaed;
+  background: var(--row-hover);
+  color: var(--ink);
 }
 .present-hud-count,
 .present-hud-time {
@@ -1300,10 +1323,7 @@ input[type='radio']:not(.page *):checked {
 }
 .present-hud-time {
   font-family: var(--font-mono);
-  color: #9aa3ad;
-}
-.present-hud-sep {
-  background: #33383f;
+  color: var(--ink-muted);
 }
 .present-hud.is-hidden {
   opacity: 0;
@@ -1381,5 +1401,5 @@ input[type='radio']:not(.page *):checked {
   border-top: 1px solid var(--line);
 }
 .present-hud .present-hud-count {
-  color: #e8eaed;
+  color: var(--ink);
 }

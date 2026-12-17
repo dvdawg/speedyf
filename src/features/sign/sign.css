@@ -119,7 +119,7 @@
 .sign-menu-remove:hover,
 .sign-menu-remove:focus-visible {
   background: var(--row-hover);
-  color: var(--danger);
+  color: var(--danger-ink);
   outline: none;
 }
 
@@ -320,7 +320,7 @@
 
 .modal .sign-error {
   margin: 0 0 10px;
-  color: var(--danger);
+  color: var(--danger-ink);
   font-size: var(--fs-sm);
 }
 
