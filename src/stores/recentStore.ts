@@ -3,6 +3,7 @@ import { createStore, reconcile } from 'solid-js/store';
 import { engine } from '../lib/transport/engine';
 import { desktop } from '../lib/transport/desktop';
 import type { FitMode } from '../types/model';
+import { isPageLayoutMode, type PageLayoutMode } from '../lib/coordinates/layout';
 import { restoredZoom } from '../features/document/resumeView';
 
 /** Where reading stopped, stored zoom-independently: a page plus how far down
@@ -20,6 +21,8 @@ export interface ReadingPosition {
   /** The zoom factor; for a fit mode, the last one it worked out to. */
   zoom?: number;
   fitMode?: FitMode;
+  /** Single pages or spreads, as this file was last read. */
+  pageLayout?: PageLayoutMode;
 }
 
 export interface RecentEntry {
@@ -53,12 +56,17 @@ export function sanitizePosition(value: unknown): ReadingPosition | null {
   const position: ReadingPosition = { page: value.page, fraction: value.fraction };
   const zoom = restoredZoom(value);
   if (zoom) Object.assign(position, zoom);
+  if (isPageLayoutMode(value.pageLayout)) position.pageLayout = value.pageLayout;
   return position;
 }
 
 function samePosition(a: ReadingPosition, b: ReadingPosition): boolean {
   return (
-    a.page === b.page && a.fraction === b.fraction && a.zoom === b.zoom && a.fitMode === b.fitMode
+    a.page === b.page &&
+    a.fraction === b.fraction &&
+    a.zoom === b.zoom &&
+    a.fitMode === b.fitMode &&
+    a.pageLayout === b.pageLayout
   );
 }
 

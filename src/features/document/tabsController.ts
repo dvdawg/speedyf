@@ -231,7 +231,12 @@ async function openPathNow(
       // document. A reopened closed tab brings its own view.
       const reopen = opts?.reopen;
       if (reopen) record.viewport.setState('viewRotation', reopen.viewRotation);
-      resumeView(record.viewport, reopen ?? recentStore.positionFor(path), meta.pageCount);
+      resumeView(
+        record.viewport,
+        reopen ?? recentStore.positionFor(path),
+        meta.pageCount,
+        settings.pageLayout
+      );
       void engine.startIndexing(meta.docId);
       record.ready = Promise.all([
         hydrateSizes(record, meta.pageCount),
@@ -340,6 +345,7 @@ function rememberClosed(tab: TabRecord): void {
     zoom: vp.zoom,
     fitMode: vp.fitMode,
     viewRotation: vp.viewRotation,
+    pageLayout: vp.pageLayout,
   });
 }
 
@@ -476,7 +482,8 @@ export interface TabSnapshot {
     | 'editMode'
     | 'searchOpen'
     | 'formPanelOpen'
-  >;
+  > &
+    Partial<Pick<ViewportState, 'pageLayout'>>;
   fraction: number;
   search: { query: string; caseSensitive: boolean };
 }
@@ -528,6 +535,7 @@ async function handOffTab(id: string, target: HandOffTarget): Promise<void> {
         zoom: vp.zoom,
         fitMode: vp.fitMode,
         viewRotation: vp.viewRotation,
+        pageLayout: vp.pageLayout,
         currentPage: vp.currentPage,
         editMode: vp.editMode,
         searchOpen: vp.searchOpen,

@@ -6,6 +6,7 @@
  * elsewhere, so it never lands on this stack. */
 import { createSignal } from 'solid-js';
 import type { FitMode, Rotation } from '../../types/model';
+import type { PageLayoutMode } from '../../lib/coordinates/layout';
 
 export const CLOSED_TABS_LIMIT = 20;
 
@@ -19,6 +20,7 @@ export interface ClosedTab {
   zoom: number;
   fitMode: FitMode;
   viewRotation: Rotation;
+  pageLayout?: PageLayoutMode;
 }
 
 const stack: ClosedTab[] = [];

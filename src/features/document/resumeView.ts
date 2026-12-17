@@ -7,6 +7,7 @@
  * the way Acrobat's "restore last view settings" and Preview do it. */
 import { clampZoom, type ViewportStore } from '../../stores/viewportStore';
 import type { FitMode } from '../../types/model';
+import { isPageLayoutMode, type PageLayoutMode } from '../../lib/coordinates/layout';
 
 export interface ResumePoint {
   page: number;
@@ -14,6 +15,7 @@ export interface ResumePoint {
   fraction: number;
   zoom?: number;
   fitMode?: FitMode;
+  pageLayout?: PageLayoutMode;
 }
 
 /** The zoom a saved view asks for, made safe: clamped into the range the
@@ -50,11 +52,15 @@ export function restoredZoom(
 export function resumeView(
   vp: Pick<ViewportStore, 'setState' | 'requestRestorePosition' | 'requestScrollToPage'>,
   resume: ResumePoint | null,
-  pageCount: number
+  pageCount: number,
+  /** The page layout a file with none of its own remembered opens in (the
+   * Settings default). */
+  defaultLayout: PageLayoutMode = 'single'
 ): void {
   const zoom = resume ? restoredZoom(resume) : null;
   const page = resume && resume.page >= 0 && resume.page < pageCount ? resume.page : null;
-  vp.setState({ currentPage: page ?? 0, scrollTop: 0, ...(zoom ?? {}) });
+  const pageLayout = isPageLayoutMode(resume?.pageLayout) ? resume.pageLayout : defaultLayout;
+  vp.setState({ currentPage: page ?? 0, scrollTop: 0, pageLayout, ...(zoom ?? {}) });
   if (resume && page !== null) vp.requestRestorePosition(page, resume.fraction);
   else vp.requestScrollToPage(0);
 }
