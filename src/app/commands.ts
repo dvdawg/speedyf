@@ -27,7 +27,10 @@ import {
   reopenClosedTab,
 } from '../features/document/tabsController';
 import { closedTabCount } from '../features/document/closedTabs';
-import { addBlankPageAfter } from '../features/editor/editorActions';
+import { addBlankPageAfter, addImageFromDialog } from '../features/editor/editorActions';
+import { copyAnnotationsMarkdown, hasAnnotations } from '../features/annotations/copyAnnotations';
+import { readerPanes } from '../features/extensions/extensionStore';
+import { shownPane, toggleReaderPane } from '../features/extensions/surfaces';
 import { setActiveTool, toolState, type Tool } from '../features/annotations/toolStore';
 import { beginPrint } from '../features/print/printStore';
 import { openProtect } from '../features/protect/protectStore';
@@ -341,6 +344,17 @@ const ALL_COMMANDS: readonly Command[] = [
     },
   },
   {
+    id: 'file.copyAnnotationsMarkdown',
+    title: 'Copy Annotations as Markdown',
+    group: 'File',
+    keywords: ['export', 'markdown', 'md', 'notes', 'highlights', 'clipboard'],
+    enabled: (ctx) => hasAnnotations(ctx.tab),
+    disabledReason: 'the document has no annotations',
+    run: (ctx) => {
+      if (ctx.tab) void copyAnnotationsMarkdown(ctx.tab);
+    },
+  },
+  {
     id: 'file.print',
     title: 'Print...',
     group: 'File',
@@ -495,6 +509,26 @@ const ALL_COMMANDS: readonly Command[] = [
       if (ctx.tab) addBlankPageAfter(ctx.tab.documentStore, ctx.tab.viewport.state.currentPage);
     },
   },
+  {
+    id: 'page.toggleEditMode',
+    title: 'Toggle Edit Mode',
+    group: 'Page',
+    keywords: ['edit', 'reorder', 'arrange', 'organize', 'pages', 'image'],
+    enabled: loaded,
+    checked: (ctx) => loaded(ctx) && ctx.tab?.viewport.state.editMode === true,
+    run: (ctx) => ctx.tab?.viewport.setState('editMode', !ctx.tab.viewport.state.editMode),
+  },
+  {
+    id: 'page.addImage',
+    title: 'Add Image to Page...',
+    group: 'Page',
+    keywords: ['picture', 'photo', 'png', 'jpeg', 'insert', 'stamp'],
+    enabled: (ctx) => loaded(ctx) && ctx.tab?.viewport.state.editMode === true,
+    disabledReason: 'turn on Edit Mode first',
+    run: (ctx) => {
+      if (ctx.tab) void addImageFromDialog(ctx.tab.documentStore, ctx.tab.viewport);
+    },
+  },
 
   // ---- View ----------------------------------------------------------
   {
@@ -541,6 +575,19 @@ const ALL_COMMANDS: readonly Command[] = [
     run: (ctx) => ctx.tab?.zoom.setZoomAnchored(1),
   },
   {
+    id: 'view.rotateView',
+    title: 'Rotate View',
+    group: 'View',
+    keywords: ['turn', 'orient', 'landscape', '90'],
+    enabled: loaded,
+    // The view only: the file's pages are rotated from the Document menu.
+    run: (ctx) => {
+      if (!ctx.tab) return;
+      ctx.tab.viewport.rotateView();
+      ctx.tab.zoom.refreshFit();
+    },
+  },
+  {
     id: 'view.toggleSidebar',
     title: 'Toggle Sidebar',
     group: 'View',
@@ -548,6 +595,19 @@ const ALL_COMMANDS: readonly Command[] = [
     enabled: (ctx) => ctx.tab !== null,
     checked: (ctx) => ctx.tab !== null && ui.sidebarOpen,
     run: () => setUi('sidebarOpen', !ui.sidebarOpen),
+  },
+  {
+    id: 'view.toggleReaderPane',
+    // Named for the drawer an extension offers here: Notepad, as shipped.
+    get title() {
+      return `Toggle ${readerPanes()[0]?.title ?? 'Notepad'} Drawer`;
+    },
+    group: 'View',
+    keywords: ['notepad', 'notes', 'drawer', 'pane', 'extension'],
+    enabled: (ctx) => loaded(ctx) && readerPanes().length > 0,
+    disabledReason: 'needs an item in a project, with the Notepad extension on',
+    checked: (ctx) => loaded(ctx) && shownPane() !== null,
+    run: () => void toggleReaderPane(),
   },
   {
     id: 'view.present',
@@ -592,6 +652,22 @@ const ALL_COMMANDS: readonly Command[] = [
   // Markdown export lives on this panel's own button, so the command that
   // reaches it is the panel itself rather than a duplicate of its logic.
   panel('panel.notes', 'Annotations', 'notes', ['notes', 'export', 'markdown', 'comments']),
+  {
+    id: 'panel.formFields',
+    title: 'Form Fields',
+    group: 'Panels',
+    keywords: ['form', 'fields', 'fill', 'list'],
+    enabled: loaded,
+    checked: (ctx) => loaded(ctx) && ctx.tab?.viewport.state.formPanelOpen === true,
+    run: (ctx) => {
+      const vp = ctx.tab?.viewport;
+      if (!vp) return;
+      const open = !vp.state.formPanelOpen;
+      vp.setState('formPanelOpen', open);
+      // One side panel at a time, as the Digital Signatures command does.
+      if (open) vp.setState('signaturesPanelOpen', false);
+    },
+  },
 
   // ---- Library -------------------------------------------------------
   {

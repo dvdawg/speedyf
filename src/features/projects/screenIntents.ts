@@ -119,6 +119,28 @@ export function takeNewProjectRequest(): void {
   setNewProject(false);
 }
 
+/** Rename or delete a project, asked of the left column: it opens the row's
+ * rename field or its delete confirmation, exactly as the row menu does. */
+export interface ProjectEditRequest {
+  kind: 'rename' | 'delete';
+  projectId: string;
+}
+
+const [projectEdit, setProjectEdit] = createSignal<ProjectEditRequest | null>(null);
+
+export function requestProjectEdit(request: ProjectEditRequest): void {
+  setProjectEdit(request);
+}
+
+/** The pending request; reading it with `take` consumes it. */
+export function projectEditRequested(): ProjectEditRequest | null {
+  return projectEdit();
+}
+
+export function takeProjectEditRequest(): void {
+  setProjectEdit(null);
+}
+
 /** Asks the detail column to search by title for this item, once it shows
  * it, so the matches appear where they can be picked. */
 export function requestTitleLookup(paperId: string): void {

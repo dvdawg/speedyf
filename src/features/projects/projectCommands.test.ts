@@ -322,6 +322,20 @@ describe('projects', () => {
     intents.takeNewProjectRequest();
   });
 
+  it('asks the left column to rename or delete the project in scope', () => {
+    const rename = command('library.renameProject');
+    const remove = command('library.deleteProject');
+    h.store.state.scope = { kind: 'all' };
+    expect(rename.enabled(screenCtx)).toBe(false);
+    h.store.state.scope = { kind: 'project', id: 'p2' };
+    expect(rename.enabled(screenCtx)).toBe(true);
+    rename.run(screenCtx);
+    expect(intents.projectEditRequested()).toEqual({ kind: 'rename', projectId: 'p2' });
+    remove.run(screenCtx);
+    expect(intents.projectEditRequested()).toEqual({ kind: 'delete', projectId: 'p2' });
+    intents.takeProjectEditRequest();
+  });
+
   it('gates lookups on the online lookup setting', () => {
     const all = command('library.lookUpAll');
     const one = command('library.lookUpProject');

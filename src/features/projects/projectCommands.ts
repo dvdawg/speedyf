@@ -32,6 +32,7 @@ import {
   graphControls,
   requestMerge,
   requestNewProject,
+  requestProjectEdit,
   requestTitleLookup,
 } from './screenIntents';
 import { suggestionDismissed } from './suggestionDismissals';
@@ -367,6 +368,30 @@ export const PROJECT_COMMANDS: readonly Command[] = [
     run: () => {
       showProjectsScreen();
       requestNewProject();
+    },
+  },
+  {
+    id: 'library.renameProject',
+    title: 'Rename Project...',
+    group: 'Library',
+    keywords: ['project', 'name', 'collection'],
+    enabled: (ctx) => currentProject(ctx) !== null,
+    disabledReason: NEEDS_PROJECT,
+    run: (ctx) => {
+      const project = currentProject(ctx);
+      if (project) requestProjectEdit({ kind: 'rename', projectId: project.id });
+    },
+  },
+  {
+    id: 'library.deleteProject',
+    title: 'Delete Project...',
+    group: 'Library',
+    keywords: ['project', 'remove', 'collection'],
+    enabled: (ctx) => currentProject(ctx) !== null,
+    disabledReason: NEEDS_PROJECT,
+    run: (ctx) => {
+      const project = currentProject(ctx);
+      if (project) requestProjectEdit({ kind: 'delete', projectId: project.id });
     },
   },
   {

@@ -267,6 +267,35 @@ describe('page commands', () => {
     expect(runCommand('page.delete', { tab })).toBe(true);
     expect(apply).toHaveBeenCalledWith({ type: 'delete', pageId: 'p0' });
   });
+
+  it('toggles edit mode, and adds an image only while it is on', () => {
+    const { tab } = fakeTab({});
+    expect(commandById('page.addImage')!.enabled({ tab })).toBe(false);
+    expect(describeDisabled(commandById('page.addImage')!, { tab })).toBe(
+      'turn on Edit Mode first'
+    );
+    runCommand('page.toggleEditMode', { tab });
+    expect(tab.viewport.setState).toHaveBeenCalledWith('editMode', true);
+  });
+
+  it('rotates the view, not the pages', () => {
+    const { tab, apply } = fakeTab({});
+    const rotateView = vi.fn();
+    const refreshFit = vi.fn();
+    Object.assign(tab.viewport, { rotateView });
+    Object.assign(tab.zoom, { refreshFit });
+    expect(runCommand('view.rotateView', { tab })).toBe(true);
+    expect(rotateView).toHaveBeenCalledOnce();
+    expect(refreshFit).toHaveBeenCalledOnce();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('opens the form fields panel and shuts the signatures one', () => {
+    const { tab } = fakeTab({});
+    runCommand('panel.formFields', { tab });
+    expect(tab.viewport.setState).toHaveBeenCalledWith('formPanelOpen', true);
+    expect(tab.viewport.setState).toHaveBeenCalledWith('signaturesPanelOpen', false);
+  });
 });
 
 describe('selection commands', () => {
