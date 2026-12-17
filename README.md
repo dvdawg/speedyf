@@ -70,6 +70,14 @@ manual QA before a public release.
 - Annotations already in a file are read back and stay editable across saves,
   and a notes panel lists them all with Markdown export
 - Page drag-reorder, delete, duplicate, rotate, and add blank page
+- Page assembly: select thumbnails (click, Shift-click for a range,
+  Cmd/Ctrl-click to add or remove one, Cmd/Ctrl+A in the sidebar for all)
+  and rotate, duplicate, delete or drag them together; **Insert Pages from
+  File...** (Document menu, palette, thumbnail menu, or a PDF dropped onto
+  the thumbnails in edit mode, at the drop line) adds another PDF's pages,
+  password-protected ones included, as an undoable edit saved with the rest;
+  **Extract Pages...** saves the selection, or a typed range such as
+  `4-9, 12`, with its edits and annotations to a new PDF and offers to open it
 - Add PNG/JPEG images and text with saved appearances for other PDF viewers
 - AcroForm text-field editing with saved values and appearances
 - Save As followed by automatic reopen of the materialized document
