@@ -50,7 +50,7 @@
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
-  z-index: 40;
+  z-index: var(--z-popover);
   width: 236px;
   padding: 4px;
   display: flex;
@@ -110,7 +110,7 @@
 
 .protect-warn {
   margin: 8px 0;
-  color: var(--warn);
+  color: var(--warn-ink);
   font-size: var(--fs-sm);
 }
 

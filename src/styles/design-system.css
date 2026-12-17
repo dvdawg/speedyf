@@ -34,8 +34,10 @@
   --space-8: 8px;
   --space-12: 12px;
   --space-20: 20px;
-  /* Controls: sm the segments inside a segmented track (whose 2px padding
-     brings it to md), md every button and field, lg the document toolbar. */
+  /* Controls: xs a close or dismiss icon button (a 12px glyph), sm the
+     segments inside a segmented track (whose 2px padding brings it to md),
+     md every button and field, lg the document toolbar and search fields. */
+  --control-xs: 20px;
   --control-sm: 20px;
   --control-md: 24px;
   --control-lg: 28px;
@@ -128,13 +130,25 @@
   .paper-panel-section-title,
   .prepare-kind,
   .mk-section-label,
-  .cert-section h3
+  .cert-section h3,
+  .form-page-head,
+  .library-folders-head > span,
+  .paper-candidates-head > span
 ) {
   color: var(--ink-muted);
   font-size: var(--fs-xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+}
+
+/* Subheads: a list's count or a short heading over its rows, with any
+   action beside it. One voice: 12px, medium, in ink. */
+:is(.notes-head, .missing-list-head, .redact-results-head) > span,
+.sig-changes-head {
+  color: var(--ink);
+  font-size: var(--fs-sm);
+  font-weight: 500;
 }
 
 /* ---------- tab strip: the active tab joins the toolbar ---------- */
@@ -154,6 +168,7 @@
   background: transparent;
   color: var(--ink-muted);
   font-size: var(--fs-sm);
+  padding-right: var(--space-6);
 }
 .tab-pill:hover {
   background: var(--row-hover);
@@ -168,6 +183,12 @@
 .tab-pill-dirty {
   color: var(--ink-muted);
 }
+/* The strip scrolls sideways, which clips anything drawn outside a tab:
+   its focus ring goes inside. */
+.tab-pill:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
 /* One centre line for the row. The tabs stand on the toolbar, so their
    middle is 19px down (34 - 30 / 2), below the strip's own; the strip's
    buttons and the traffic lights (tauri.conf.json) sit on it too. */
@@ -176,9 +197,6 @@
   margin-bottom: calc((30px - var(--control-md)) / 2);
 }
 /* The close x: smaller than the name and quiet until the tab is in play. */
-.tab-pill {
-  padding-right: var(--space-6);
-}
 .tab-pill-close,
 .tab-pill.is-active .tab-pill-close {
   height: 18px;
@@ -223,11 +241,101 @@
 
 /* ---------- buttons ---------- */
 .primary-btn:hover:not(:disabled) {
-  filter: none;
   background: var(--accent-hover);
 }
 .destructive-btn {
   color: var(--danger-ink);
+}
+
+/* ---------- menus and popovers: one recipe ----------
+   A raised surface, a hairline, the large radius and 4px of padding; rows
+   28px tall with the accent wash under the pointer and the keyboard alike,
+   and disabled rows in muted ink with their icon dimmed. Rows of two lines
+   (a title over its detail) keep the row height as a minimum. */
+:is(
+  .tb-menu,
+  .projects-menu,
+  .sign-menu,
+  .redact-menu,
+  .mk-menu,
+  .note-picker,
+  .note-head-menu-list,
+  .note-popover
+) {
+  min-width: 200px;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-l);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+}
+.graph-view-menu {
+  min-width: 200px;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-l);
+}
+:is(
+  .tb-menu-item,
+  .projects-menu-item,
+  .sign-menu-item,
+  .redact-menu-item,
+  .note-head-menu-row,
+  .mk-menu-row,
+  .note-picker-row
+) {
+  min-height: var(--row-1);
+  gap: var(--space-8);
+  padding: 0 var(--space-8);
+  border-radius: var(--radius-m);
+  font-size: var(--fs-md);
+}
+.note-head-menu-row {
+  line-height: var(--row-1);
+}
+.mk-menu-row.is-quick {
+  align-items: center;
+}
+.mk-menu-row:not(.is-quick),
+.note-picker-row {
+  justify-content: center;
+  padding-block: var(--space-4);
+}
+:is(.tb-menu-item, .projects-menu-item, .sign-menu-item, .redact-menu-item):is(
+  :hover:not(:disabled),
+  :focus-visible
+),
+:is(.note-head-menu-row, .mk-menu-row, .note-picker-row).is-current,
+.mk-menu-row:hover {
+  outline: none;
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+:is(.tb-menu-item, .projects-menu-item, .sign-menu-item, .redact-menu-item):disabled {
+  color: var(--ink-muted);
+}
+:is(.tb-menu-item, .projects-menu-item, .sign-menu-item, .redact-menu-item):disabled
+  :is(svg, .tb-menu-icon) {
+  opacity: 0.45;
+}
+/* A saved signature is a taller row: the art fills it inside 4px. */
+.sign-menu-item.sign-menu-saved {
+  padding-block: var(--space-4);
+}
+
+/* Close, dismiss and row-action buttons: --control-xs, a 12px glyph. */
+:is(
+    .thumb-ops .icon-btn,
+    .reader-pane-close,
+    .projects-row-menu,
+    .mk-card-actions .icon-btn,
+    .paper-suggested-dismiss,
+    .projects-error-dismiss,
+    .library-search-clear,
+    .library-folder-remove
+  )
+  svg {
+  width: 12px;
+  height: 12px;
 }
 
 /* ---------- segmented controls: one look for every view switch ----------
@@ -424,8 +532,13 @@ input[type='radio']:not(.page *) {
 input[type='checkbox']:not(.page *):checked {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-4.9' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
-:root:is([data-theme='dark'], [data-sleepy='on']) input[type='checkbox']:not(.page *):checked {
+:root[data-theme='dark'] input[type='checkbox']:not(.page *):checked {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-4.9' fill='none' stroke='%2310131a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+/* The tick is drawn in each theme's --on-accent: an image cannot read the
+   token, so SleepyF's own value is spelled out here. */
+:root[data-sleepy='on'] input[type='checkbox']:not(.page *):checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-4.9' fill='none' stroke='%2315131a' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 input[type='radio']:not(.page *):checked {
   background-image: radial-gradient(circle, var(--on-accent) 0 3px, transparent 3.5px);
@@ -648,6 +761,42 @@ input[type='radio']:not(.page *):checked {
   box-shadow: var(--shadow-dialog);
 }
 
+/* ---------- empty states: one pattern ----------
+   Centred, a short measure, no box: an optional bare icon in faint ink, a
+   13px title, and a muted line under it. A lone line takes the muted voice. */
+:is(.empty-card, .home-placeholder, .palette-empty, .paper-empty, .mk-empty, .note-editor-empty) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 36ch;
+  padding: 24px 16px;
+  color: var(--ink-muted);
+  font-size: var(--fs-sm);
+  font-style: normal;
+  line-height: 1.45;
+  text-align: center;
+}
+.home-placeholder-icon {
+  display: inline-flex;
+  margin-bottom: var(--space-8);
+  color: var(--ink-faint);
+}
+.home-placeholder-icon svg {
+  width: 16px;
+  height: 16px;
+}
+:is(.empty-card h1, .home-placeholder p.home-placeholder-title) {
+  margin: 0 0 var(--space-2);
+  color: var(--ink);
+  font-weight: 500;
+}
+.home-placeholder p.home-placeholder-title {
+  font-size: var(--fs-md);
+}
+.paper-empty .library-hint {
+  font-size: inherit;
+}
+
 /* ---------- presenting ----------
    The document window while it presents: the presenter's view in the app's
    theme, or the slides on black. The projector window is always black. */
@@ -841,7 +990,6 @@ input[type='radio']:not(.page *):checked {
   color: var(--ink);
   font: inherit;
   line-height: inherit;
-  transition: background-color 120ms;
 }
 .presenter-notes-mine textarea:hover,
 .presenter-notes-mine textarea:focus {
@@ -865,6 +1013,21 @@ input[type='radio']:not(.page *):checked {
 @media (prefers-reduced-motion: no-preference) {
   .presenter-notes-mine.is-empty:has(> textarea:focus)::before {
     animation: note-caret-blink 1.05s step-end infinite;
+  }
+  /* The presenter's quiet changes: colour only, never position. */
+  .presenter-notes-mine textarea,
+  .presenter-track i,
+  .presenter-count {
+    transition: background-color 120ms;
+  }
+  .presenter-length {
+    transition:
+      background-color 120ms,
+      color 120ms;
+  }
+  .presenter-strip-cell .slide-image,
+  .present-grid-cell .slide-image {
+    transition: box-shadow 120ms;
   }
 }
 
@@ -898,10 +1061,6 @@ input[type='radio']:not(.page *):checked {
 .presenter-strip-fit,
 .present-grid-fit {
   position: absolute;
-}
-.presenter-strip-cell .slide-image,
-.present-grid-cell .slide-image {
-  transition: box-shadow 120ms;
 }
 .presenter-strip-cell:hover .slide-image,
 .present-grid-cell:hover .slide-image {
@@ -943,7 +1102,6 @@ input[type='radio']:not(.page *):checked {
 .presenter-track i {
   flex: 1;
   background: var(--line);
-  transition: background-color 120ms;
 }
 .presenter-track i.is-done {
   background: var(--ink-faint);
@@ -989,7 +1147,6 @@ input[type='radio']:not(.page *):checked {
   color: var(--ink);
   font-family: inherit;
   text-align: left;
-  transition: background-color 120ms;
   font-size: 2.3em;
   font-weight: 500;
   line-height: 1.15;
@@ -1034,9 +1191,6 @@ input[type='radio']:not(.page *):checked {
   font: inherit;
   font-size: 0.45em;
   font-weight: 400;
-  transition:
-    background-color 120ms,
-    color 120ms;
 }
 .presenter-length.is-unset {
   font-family: var(--font-sans);
@@ -1127,20 +1281,33 @@ input[type='radio']:not(.page *):checked {
   align-items: center;
   gap: var(--space-4);
   padding: var(--space-4) var(--space-6);
-  border: 1px solid #33383f;
+  border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: rgba(23, 25, 28, 0.92);
-  color: #e8eaed;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: var(--ink);
   font-size: var(--fs-md);
   white-space: nowrap;
-  transition: opacity 150ms;
+}
+/* Over the slides the HUD is always dark: the dark theme's tokens, set
+   here so it reads the same whatever the app's theme. */
+.present-hud {
+  --surface: #17191c;
+  --line: #33383f;
+  --ink: #e8eaed;
+  --ink-muted: #9aa3ad;
+  --row-hover: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .present-hud {
+    transition: opacity 150ms;
+  }
 }
 .present-hud .icon-btn {
-  color: #9aa3ad;
+  color: var(--ink-muted);
 }
 .present-hud .icon-btn:hover:not(:disabled) {
-  background: rgba(232, 234, 237, 0.08);
-  color: #e8eaed;
+  background: var(--row-hover);
+  color: var(--ink);
 }
 .present-hud-count,
 .present-hud-time {
@@ -1149,10 +1316,7 @@ input[type='radio']:not(.page *):checked {
 }
 .present-hud-time {
   font-family: var(--font-mono);
-  color: #9aa3ad;
-}
-.present-hud-sep {
-  background: #33383f;
+  color: var(--ink-muted);
 }
 .present-hud.is-hidden {
   opacity: 0;
@@ -1230,5 +1394,5 @@ input[type='radio']:not(.page *):checked {
   border-top: 1px solid var(--line);
 }
 .present-hud .present-hud-count {
-  color: #e8eaed;
+  color: var(--ink);
 }
