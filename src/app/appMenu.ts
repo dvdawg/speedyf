@@ -23,7 +23,7 @@ import {
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { IS_MAC } from '../lib/platform';
 import { desktop } from '../lib/transport/desktop';
-import { modal } from '../stores/modalStore';
+import { anySheetOpen } from '../components/sheetsOpen';
 import { recentStore } from '../stores/recentStore';
 import { paletteOpen } from '../features/palette/paletteStore';
 import { quickOpenOpen } from '../features/palette/quickOpenStore';
@@ -47,7 +47,7 @@ function isTypingTarget(element: Element | null): boolean {
 /** Whether a menu choice should be ignored: a dialog, the palette or a tab
  * handoff owns the window, as it owns the keyboard (shortcuts.ts). */
 function blocked(): boolean {
-  return modal.kind !== null || paletteOpen() || quickOpenOpen() || windowTransferPending();
+  return anySheetOpen() || paletteOpen() || quickOpenOpen() || windowTransferPending();
 }
 
 function choose(node: CommandNode, ctx: CommandCtx): void {

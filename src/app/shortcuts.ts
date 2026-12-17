@@ -12,7 +12,7 @@ import { windowTransferPending } from '../features/windows/windowController';
 import { jumpToTab } from '../features/document/tabsController';
 import { activeTab } from '../stores/tabsStore';
 import { setActiveTool, toolState } from '../features/annotations/toolStore';
-import { modal } from '../stores/modalStore';
+import { anySheetOpen } from '../components/sheetsOpen';
 import { openPalette, paletteOpen } from '../features/palette/paletteStore';
 import { quickOpenOpen } from '../features/palette/quickOpenStore';
 import { runCommand, type CommandCtx } from './commands';
@@ -272,6 +272,11 @@ function matches(binding: Binding, event: KeyboardEvent, mod: boolean): boolean 
   } else {
     const key = binding.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (key !== binding.key) return false;
+    // A binding without Option is not its Option form: Ctrl+Alt+S is not
+    // Save, Option+C is not a markup key. Punctuation is the exception, since
+    // many layouts can only type it with Option (macOS) or AltGr (Ctrl+Alt
+    // elsewhere): Cmd+[ on a German Mac is Cmd+Option+5.
+    if (event.altKey && !/^[^a-z0-9]$/i.test(binding.key)) return false;
   }
   if ((binding.mod ?? false) !== mod) return false;
   if (binding.shift !== undefined && binding.shift !== event.shiftKey) return false;
@@ -309,7 +314,7 @@ export function installShortcuts(): () => void {
       e.preventDefault();
       return;
     }
-    if (modal.kind !== null) return; // modals own the keyboard
+    if (anySheetOpen()) return; // sheets own the keyboard
     // The palette (and quick open) owns the keyboard too, or its arrow keys would also scroll
     // the document underneath it. It handles its own Escape.
     if (paletteOpen() || quickOpenOpen()) return;
