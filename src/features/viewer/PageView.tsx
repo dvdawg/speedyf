@@ -38,6 +38,7 @@ import { preparing } from '../prepare/prepareStore';
 import { reveal } from '../../stores/revealStore';
 import type { Rotation } from '../../types/model';
 import { TabContext } from '../../app/TabContext';
+import { rasterSource } from '../document/pageOps';
 
 // Keep single PDFium jobs bounded. Normal letter pages remain whole-page at
 // typical Retina zoom, while large/complex sheets switch to ~1Mpx tiles.
@@ -57,6 +58,10 @@ export default function PageView(props: Props) {
   const doc = tab.documentStore.state;
   const page = () => doc.pages[props.index];
   const srcIndex = () => page()?.srcIndex ?? null;
+  /** Where the raster comes from: a page inserted from another PDF has no
+   * `srcIndex` (none of the layers below apply to it) but is drawn from its
+   * own document. */
+  const raster = createMemo(() => rasterSource(page(), doc));
 
   const cssW = () => props.layout.widths[props.index] ?? 0;
   const cssH = () => props.layout.heights[props.index] ?? 0;
@@ -75,14 +80,14 @@ export default function PageView(props: Props) {
     scaleMilli: number,
     tile?: { x: number; y: number; w: number; h: number }
   ) => {
-    const src = srcIndex();
-    if (src === null) return null;
+    const from = raster();
+    if (from === null) return null;
     return renderUrl({
-      docId: doc.docId,
-      srcIndex: src,
+      docId: from.docId,
+      srcIndex: from.srcIndex,
       rotation: props.geom.rotation as Rotation,
       scaleMilli,
-      generation: doc.generation,
+      generation: from.generation,
       kind,
       ...(tile ? { tile } : {}),
       invert: pagesInverted(),
@@ -96,7 +101,7 @@ export default function PageView(props: Props) {
 
   /** whole-page raster URL (non-tiled mode) */
   const fullUrl = createMemo(() => {
-    if (tiled() || srcIndex() === null) return null;
+    if (tiled() || raster() === null) return null;
     return urlFor('page', props.scaleMilli);
   });
 
@@ -258,10 +263,7 @@ export default function PageView(props: Props) {
       aria-label={`Page ${props.index + 1}`}
       data-page-index={props.index}
     >
-      <Show
-        when={srcIndex() !== null}
-        fallback={<div class="page-blank" aria-label="Blank page" />}
-      >
+      <Show when={raster() !== null} fallback={<div class="page-blank" aria-label="Blank page" />}>
         <Show when={!displayed() && !tilesSettled()}>
           <div class="page-loading" aria-hidden="true">
             <Show when={previewUrl()}>
