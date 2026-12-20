@@ -108,6 +108,14 @@ export interface EngineMetrics {
 
 export interface EngineApi {
   open(path: string, password?: string): Promise<DocMeta>;
+  /** Opens a document's file again after something else rewrote it. The old
+   * one stays open for the caller to close. `place` is where the reader is:
+   * page in the file, and how far down it; it comes back as where that text
+   * is now, or null when it is gone. */
+  reopenDocument(
+    docId: number,
+    place: [number, number] | null
+  ): Promise<{ meta: DocMeta; place: [number, number] | null }>;
   close(docId: number): Promise<void>;
   /** Marks which doc is foreground for citation-hover bookkeeping; opening a
    * background tab does not implicitly change this. */
@@ -347,6 +355,8 @@ export interface EngineApi {
   librarySetBibtexOptions(options: BibtexOptions): Promise<BibtexOptions>;
   /** Fires after any write to papers or projects, in every window. */
   onLibraryChanged(cb: () => void): Promise<() => void>;
+  /** Fires when something else rewrote the file of an open document. */
+  onDocumentChanged(cb: (docId: number) => void): Promise<() => void>;
   /** Fires when an online metadata lookup starts (`true`) and when the last
    * one in flight finishes (`false`). The status bar shows an indicator for
    * as long as it is true, so the user can always tell the app is talking
@@ -356,6 +366,7 @@ export interface EngineApi {
 
 export const engine: EngineApi = {
   open: (path, password) => invoke('open_document', { path, password: password ?? null }),
+  reopenDocument: (docId, place) => invoke('reopen_document', { docId, place }),
   close: (docId) => invoke('close_document', { docId }),
   setActiveDocument: (docId) => invoke('set_active_document', { docId }),
   fileMetadata: (path) => invoke('file_metadata', { path }),
@@ -495,6 +506,8 @@ export const engine: EngineApi = {
   libraryBibtexOptions: () => invoke('library_bibtex_options'),
   librarySetBibtexOptions: (options) => invoke('library_set_bibtex_options', { options }),
   onLibraryChanged: async (cb) => listen('library:changed', () => cb()),
+  onDocumentChanged: async (cb) =>
+    listen<{ docId: number }>('document:changed', (e) => cb(e.payload.docId)),
   onLookupActivity: async (cb) =>
     listen<LookupActivity>('library:lookup', (e) =>
       cb({ active: e.payload.active, done: e.payload.done ?? 0, total: e.payload.total ?? 0 })

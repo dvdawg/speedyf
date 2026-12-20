@@ -1,4 +1,5 @@
 import { createEffect, onCleanup, onMount, Show } from 'solid-js';
+import { startLiveReload } from '../features/document/liveReload';
 import { createSignal, For } from 'solid-js';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -165,6 +166,8 @@ export default function App() {
         else unlistenProgress = unlisten;
       });
 
+    const stopLiveReload = startLiveReload();
+
     // Files the OS asked us to open (double-click, "Open With", Dock drop):
     // drain anything that arrived before we were ready to listen (cold
     // launch-to-open), then keep listening for the rest of this session.
@@ -286,6 +289,7 @@ export default function App() {
       stopMenu?.();
       stopUpdates?.();
       unlistenProgress?.();
+      stopLiveReload();
       unlistenOpen?.();
       unlistenDrop?.();
       unlistenClose?.();

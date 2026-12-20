@@ -8,7 +8,7 @@ import { engine, isEngineError } from '../../lib/transport/engine';
 import type { TabRecord } from '../../stores/tabsStore';
 import { askConfirm, askPassword, askUnsaved, showError } from '../../stores/modalStore';
 import { recentStore } from '../../stores/recentStore';
-import type { Annotation, MarkKind } from '../../types/model';
+import type { Annotation, DocMeta, MarkKind } from '../../types/model';
 import { clearSignatures } from '../signatures/signatureStore';
 import { withFormDisplay } from '../forms/formBehaviour';
 
@@ -186,7 +186,7 @@ export async function saveDocument(
  * draft, usually). The edits belong to pages that are no longer on disk, so
  * they cannot be saved: either the new version is opened without them, or
  * everything stays as it is. */
-async function offerReload(tab: TabRecord): Promise<void> {
+export async function offerReload(tab: TabRecord): Promise<void> {
   const { docId, path, name } = tab.documentStore.state;
   if (!path) return;
   const reload = await askConfirm(
@@ -247,18 +247,24 @@ export async function reloadTabFromDisk(
   dest: string,
   password?: string
 ): Promise<void> {
+  await adoptDocument(tab, await engine.open(dest, password));
+}
+
+/** Puts a freshly opened document in `tab` in place of the one it has, which
+ * is closed. The view is the caller's to restore; the swap itself is done
+ * when this returns, and the promise settles once the rest is read. */
+export function adoptDocument(tab: TabRecord, meta: DocMeta): Promise<void> {
   const previousDocId = tab.documentStore.state.docId;
-  const meta = await engine.open(dest, password);
   clearSignatures(meta.docId);
   tab.documentStore.initFromMeta(meta);
   if (previousDocId >= 0) void engine.close(previousDocId);
   tab.searchStore.resetForDocument(meta.docId, meta.pageCount);
   tab.citationStore.syncDocument(meta.docId);
   tab.structureStore.syncDocument(meta.docId);
-  recentStore.recordOpen({ path: dest, name: meta.name });
+  if (meta.path) recentStore.recordOpen({ path: meta.path, name: meta.name });
   tab.ready = Promise.all([
     hydrateSizes(tab, meta.pageCount),
     hydrateAnnotations(tab, meta.docId),
   ]).then(() => undefined);
-  await tab.ready;
+  return tab.ready;
 }

@@ -318,6 +318,22 @@ export default function SettingsPanel() {
         </Show>
 
         <div class="home-setting">
+          <label class="home-setting-text" for="setting-live-reload">
+            <span class="home-setting-title">Reload changed documents</span>
+            <span class="home-setting-desc">
+              When another program rewrites an open PDF, such as LaTeX, show the new version at the
+              same place. SpeedyF asks first if you have unsaved changes or comments.
+            </span>
+          </label>
+          <input
+            id="setting-live-reload"
+            type="checkbox"
+            checked={settings.liveReload}
+            onInput={(e) => updateSettings({ liveReload: e.currentTarget.checked })}
+          />
+        </div>
+
+        <div class="home-setting">
           <label class="home-setting-text" for="setting-low-memory">
             <span class="home-setting-title">Low memory</span>
             <span class="home-setting-desc">
