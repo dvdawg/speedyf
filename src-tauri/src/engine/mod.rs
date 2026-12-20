@@ -15,6 +15,9 @@ mod blanks_eval;
 pub mod bubbles;
 pub mod carry;
 pub mod citation;
+pub mod compare;
+#[cfg(test)]
+mod compare_eval;
 #[cfg(test)]
 mod display_eval;
 pub mod doctext;
@@ -140,6 +143,14 @@ pub enum Work {
         doc: DocId,
         src: u32,
         respond: Respond<PageTextDto>,
+    },
+    /// The whole document as words (`doctext`), read a page at a time.
+    DocText {
+        doc: DocId,
+        respond: Respond<Arc<doctext::DocText>>,
+    },
+    DocTextNext {
+        doc: DocId,
     },
     PageLinks {
         doc: DocId,
@@ -455,6 +466,8 @@ pub struct EngineShared {
     pub preview_cache: Mutex<ByteLru<RenderKey>>,
     pub search: Mutex<SearchStore>,
     pub text_layouts: Mutex<TextLayoutCache>,
+    /// Whole documents as words, for comparing versions.
+    pub doc_texts: Arc<Mutex<doctext::DocTexts>>,
     pub link_cache: Mutex<links::LinkCache>,
     /// `CacheBudgets::held_file`, for documents opened from now on.
     pub hold_limit: AtomicU64,
@@ -514,6 +527,26 @@ impl EngineShared {
     /// superseded or its work has been explicitly cancelled since submission.
     pub fn is_render_stale(&self, meta: &JobMeta) -> bool {
         self.gens.is_stale(meta) || self.cancels.is_stale_at(meta.doc, meta.epoch)
+    }
+
+    /// Wait for a document's text; true when its reading is to be started.
+    fn want_doc_text(&self, doc: DocId, respond: Respond<Arc<doctext::DocText>>) -> bool {
+        let ready = {
+            let mut texts = self.doc_texts.lock();
+            match texts.get(doc) {
+                Some(text) => text,
+                None => return texts.wait(doc, respond),
+            }
+        };
+        respond(Ok(ready));
+        false
+    }
+
+    fn close_doc_text(&self, doc: DocId) {
+        let waiting = self.doc_texts.lock().remove(doc);
+        for respond in waiting {
+            respond(Err(AppError::DocumentNotFound));
+        }
     }
 
     /// Tell every window that papers or projects changed. Called after the
@@ -838,6 +871,7 @@ impl EngineHandle {
             preview_cache: Mutex::new(ByteLru::new(budgets.previews)),
             search: Mutex::new(SearchStore::new(budgets.search)),
             text_layouts: Mutex::new(TextLayoutCache::new(budgets.text_layouts)),
+            doc_texts: Default::default(),
             link_cache: Mutex::new(links::LinkCache::new(budgets.links)),
             hold_limit: AtomicU64::new(budgets.held_file),
             library,

@@ -5,9 +5,12 @@
 
 use super::preview::Interval;
 use super::reading_order::{parts_in_order, Part};
-use super::types::TextRun;
+use super::types::{DocId, TextRun};
+use super::Respond;
+use parking_lot::Mutex;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
+use std::sync::Arc;
 use unicode_normalization::UnicodeNormalization;
 
 /// `[x0, y0, x1, y1]` in points from the page's top-left corner.
@@ -58,6 +61,71 @@ pub struct DocText {
     pub sizes: Vec<[f32; 2]>,
 }
 
+/// Documents' texts, kept for the next question about them.
+#[derive(Default)]
+pub struct DocTexts {
+    /// Least recently wanted first.
+    ready: Vec<(DocId, Arc<DocText>)>,
+    /// Who waits for those being read.
+    waiting: HashMap<DocId, Vec<Respond<Arc<DocText>>>>,
+}
+
+/// Documents kept, and the words of all of them together. One document is
+/// kept whatever its length: it was just asked for.
+const KEEP_DOCS: usize = 6;
+const KEEP_WORDS: usize = 600_000;
+
+impl DocTexts {
+    pub fn get(&mut self, doc: DocId) -> Option<Arc<DocText>> {
+        let at = self.ready.iter().position(|(id, _)| *id == doc)?;
+        let entry = self.ready.remove(at);
+        let text = Arc::clone(&entry.1);
+        self.ready.push(entry);
+        Some(text)
+    }
+
+    /// True for the first to wait, who starts the reading.
+    pub fn wait(&mut self, doc: DocId, respond: Respond<Arc<DocText>>) -> bool {
+        let waiting = self.waiting.entry(doc).or_default();
+        waiting.push(respond);
+        waiting.len() == 1
+    }
+
+    /// Forget a closed document; those waiting for it come back.
+    #[must_use]
+    pub fn remove(&mut self, doc: DocId) -> Vec<Respond<Arc<DocText>>> {
+        self.ready.retain(|(id, _)| *id != doc);
+        self.waiting.remove(&doc).unwrap_or_default()
+    }
+
+    fn keep(&mut self, doc: DocId, text: Arc<DocText>) {
+        self.ready.push((doc, text));
+        while self.ready.len() > 1
+            && (self.ready.len() > KEEP_DOCS
+                || self.ready.iter().map(|(_, t)| t.words.len()).sum::<usize>() > KEEP_WORDS)
+        {
+            self.ready.remove(0);
+        }
+    }
+}
+
+/// Put `doc` together from its pages and answer those waiting for it. With
+/// none, it was closed meanwhile, and is not kept.
+pub fn finish(texts: &Mutex<DocTexts>, doc: DocId, pages: &[PageText]) {
+    let text = Arc::new(DocText::build(pages));
+    let waiting = {
+        let mut texts = texts.lock();
+        let waiting = texts.waiting.remove(&doc).unwrap_or_default();
+        if !waiting.is_empty() {
+            texts.keep(doc, Arc::clone(&text));
+        }
+        waiting
+    };
+    for respond in waiting {
+        respond(Ok(Arc::clone(&text)));
+    }
+}
+
 /// One page as extracted, before its place in the document is known.
 #[derive(Clone, Debug)]
 pub struct PageText {
@@ -76,6 +144,61 @@ impl PageText {
             runs,
             columns,
         }
+    }
+}
+
+impl PageText {
+    /// The column `at` lies in, when the page has several.
+    fn column_of(&self, at: Box4) -> Option<usize> {
+        if self.columns.len() < 2 {
+            return None;
+        }
+        self.columns
+            .iter()
+            .position(|c| at[0] >= c.start - 6.0 && at[2] <= c.end + 12.0)
+    }
+
+    /// `lines` with each column's together. A line level with one of the next
+    /// column (a table's head beside a heading, at the top of the page) can
+    /// be read as one across both, and so before either.
+    fn in_columns(&self, mut lines: Vec<(Line, Vec<Word>)>) -> Vec<(Line, Vec<Word>)> {
+        let mut columns: Vec<Option<usize>> =
+            lines.iter().map(|(l, _)| self.column_of(l.at)).collect();
+        for i in (0..lines.len()).rev() {
+            let Some(column) = columns[i] else {
+                continue;
+            };
+            // What is read between it and the rest of its column.
+            let between = columns[i + 1..]
+                .iter()
+                .take_while(|c| c.is_some_and(|c| c != column))
+                .count();
+            let rest = i + 1 + between;
+            if between > 0
+                && columns.get(rest) == Some(&Some(column))
+                && lines[rest].0.at[1] > lines[i].0.at[1]
+            {
+                lines[i..rest].rotate_left(1);
+                columns[i..rest].rotate_left(1);
+            }
+        }
+        lines
+    }
+
+    /// Give `line` its column, and say whether it is a display.
+    fn settle(&self, line: &mut Line, words: &[Word]) {
+        let left = match self.column_of(line.at) {
+            Some(c) => {
+                line.column = [self.columns[c].start, self.columns[c].end];
+                line.column[0]
+            }
+            None => self.columns.first().map_or(0.0, |c| c.start),
+        };
+        line.display = line.at[0] > left + 15.0
+            && words.iter().any(|w| w.math)
+            && !words
+                .iter()
+                .any(|w| !w.math && w.alphabetic() && w.text.chars().count() >= 4);
     }
 }
 
@@ -141,6 +264,18 @@ fn run_words(run: &TextRun, page_h: f32) -> Vec<Word> {
         let Some(&first) = g.plain.first() else {
             continue;
         };
+        // What PDFium puts for the hyphen of a word broken at a line's end.
+        if first == '\u{2}' {
+            let at = [g.x0, top, g.x1, bottom];
+            out.push(Word {
+                text: "-".into(),
+                at,
+                line: 0,
+                math: false,
+            });
+            open = false;
+            continue;
+        }
         if first.is_whitespace() || first.is_control() {
             open = false;
             continue;
@@ -177,6 +312,23 @@ fn is_page_number(key: &str) -> bool {
         || (key.len() <= 6 && key.chars().all(|c| "ivxlcdm".contains(c)))
 }
 
+/// A page number too close to the text to be told from it by its distance:
+/// the lowest thing on the page, alone on its line.
+fn lone_page_number(page: &PageText) -> Option<usize> {
+    let (index, (run, _)) = page
+        .runs
+        .iter()
+        .enumerate()
+        .min_by(|a, b| a.1 .0.y.total_cmp(&b.1 .0.y))?;
+    let alone = page
+        .runs
+        .iter()
+        .enumerate()
+        .all(|(i, (other, _))| i == index || other.y > run.y + run.h);
+    let number = run.text.trim().chars().all(|c| c.is_ascii_digit());
+    (alone && number && page.runs.len() > 1 && run.y < 0.15 * page.size[1]).then_some(index)
+}
+
 impl DocText {
     /// The document from its pages, in order.
     pub fn build(pages: &[PageText]) -> Self {
@@ -198,15 +350,16 @@ impl DocText {
 
         let mut out = DocText::default();
         for page in pages {
+            let number = lone_page_number(page);
             let at = page.page as usize;
             if out.sizes.len() <= at {
                 out.sizes.resize(at + 1, page.size);
             }
             out.sizes[at] = page.size;
-            let mut line: Option<usize> = None;
-            for (run, part) in &page.runs {
+            let mut lines: Vec<(Line, Vec<Word>)> = Vec::new();
+            for (index, (run, part)) in page.runs.iter().enumerate() {
                 let dropped = match part {
-                    Part::Body => false,
+                    Part::Body => number == Some(index),
                     Part::Edge => running(run),
                     Part::Side => {
                         let key = compact(&run.text);
@@ -220,60 +373,45 @@ impl DocText {
                 let Some(at) = words.iter().map(|w| w.at).reduce(union) else {
                     continue;
                 };
-                // Beside what came before it, not over or under it.
-                let same = line.filter(|&l| {
-                    let before = out.lines[l].at;
-                    let overlap = before[3].min(at[3]) - before[1].max(at[1]);
-                    let low = (before[3] - before[1]).min(at[3] - at[1]);
-                    overlap > 0.4 * low && at[0] > before[2] - 1.0
+                // Beside what came before it, not over or under it, nor in
+                // the next column.
+                let column = page.column_of(at);
+                let same = lines.last_mut().filter(|(before, _)| {
+                    let overlap = before.at[3].min(at[3]) - before.at[1].max(at[1]);
+                    let low = (before.at[3] - before.at[1]).min(at[3] - at[1]);
+                    let across = column.zip(page.column_of(before.at));
+                    overlap > 0.4 * low
+                        && at[0] > before.at[2] - 1.0
+                        && across.is_none_or(|(a, b)| a == b)
                 });
-                let index = same.unwrap_or_else(|| {
-                    out.lines.push(Line {
-                        page: page.page,
-                        at,
-                        words: out.words.len()..out.words.len(),
-                        column: [0.0, page.size[0]],
-                        display: false,
-                    });
-                    out.lines.len() - 1
-                });
-                line = Some(index);
-                out.lines[index].at = union(out.lines[index].at, at);
+                match same {
+                    Some((line, inside)) => {
+                        line.at = union(line.at, at);
+                        inside.extend(words);
+                    }
+                    None => lines.push((
+                        Line {
+                            page: page.page,
+                            at,
+                            words: 0..0,
+                            column: [0.0, page.size[0]],
+                            display: false,
+                        },
+                        words,
+                    )),
+                }
+            }
+            for (mut line, words) in page.in_columns(lines) {
+                page.settle(&mut line, &words);
+                let index = out.lines.len();
+                let from = out.words.len();
                 out.words
                     .extend(words.into_iter().map(|w| Word { line: index, ..w }));
-                out.lines[index].words.end = out.words.len();
+                line.words = from..out.words.len();
+                out.lines.push(line);
             }
-            out.settle_lines(page);
         }
         out
-    }
-
-    /// Give the lines of `page` their columns, and say which are displays.
-    fn settle_lines(&mut self, page: &PageText) {
-        let words = &self.words;
-        let mine = self
-            .lines
-            .iter_mut()
-            .rev()
-            .take_while(|line| line.page == page.page);
-        for line in mine {
-            let column = page.columns.iter().find(|c| {
-                page.columns.len() > 1 && line.at[0] >= c.start - 6.0 && line.at[2] <= c.end + 12.0
-            });
-            let left = match column {
-                Some(c) => {
-                    line.column = [c.start, c.end];
-                    c.start
-                }
-                None => page.columns.first().map_or(0.0, |c| c.start),
-            };
-            let inside = &words[line.words.clone()];
-            line.display = line.at[0] > left + 15.0
-                && inside.iter().any(|w| w.math)
-                && !inside
-                    .iter()
-                    .any(|w| !w.math && w.alphabetic() && w.text.chars().count() >= 4);
-        }
     }
 
     pub fn page_of(&self, word: usize) -> u32 {
@@ -284,7 +422,18 @@ impl DocText {
     pub fn text(&self, words: Range<usize>) -> String {
         let mut out = String::new();
         let mut before: Option<&Word> = None;
-        for word in &self.words[words] {
+        for (k, word) in self.words[words.clone()].iter().enumerate() {
+            // A word broken at the end of its line is written whole.
+            let next = words.start + k + 1;
+            let breaks = next < words.end
+                && word.text.chars().all(is_hyphen)
+                && self.words[next].line != word.line
+                && self.words[next].text.starts_with(char::is_lowercase)
+                && before.is_some_and(|b| b.line == word.line && b.alphabetic());
+            if breaks {
+                before = None;
+                continue;
+            }
             if let Some(b) = before {
                 if b.line != word.line || word.at[0] - b.at[2] > 0.12 * (word.at[3] - word.at[1]) {
                     out.push(' ');
@@ -365,6 +514,8 @@ pub(crate) mod tests {
             ["An", "office", "(", "k", "=", "1,940.5", ")", ",", "p", "<", "0.1", "."]
         );
         assert_eq!(doc.text(0..2), "An office");
+        let doc = DocText::build(&[page(0, &["the ma\u{2}", "jority of"])]);
+        assert_eq!(doc.text(0..doc.words.len()), "the majority of");
         assert_eq!(compact("Ma-\njority of\u{fb01}ce"), "majorityoffice");
     }
 
