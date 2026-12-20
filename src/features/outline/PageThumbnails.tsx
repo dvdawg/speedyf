@@ -36,6 +36,8 @@ import type { Rotation } from '../../types/model';
 import { TabContext } from '../../app/TabContext';
 import { jumpToPage } from '../viewer/navHistory';
 import { popupMenu } from '../../lib/nativeMenu';
+import ThumbMarks, { ThumbCount } from '../compare/ThumbMarks';
+import { comparing } from '../compare/compareStore';
 import { thumbnailMenuEntries } from '../viewer/pageMenu';
 
 const THUMB_W = 148;
@@ -457,8 +459,14 @@ export default function PageThumbnails() {
                         </div>
                       )}
                     </Show>
+                    <Show when={comparing(tab)}>
+                      <ThumbMarks tab={tab} page={i} width={THUMB_W} />
+                    </Show>
                     <div class="thumb-meta">
                       <span class="thumb-num">{i + 1}</span>
+                      <Show when={comparing(tab) && !vp.state.editMode}>
+                        <ThumbCount tab={tab} page={i} />
+                      </Show>
                       <Show when={vp.state.editMode}>
                         <span class="thumb-ops">
                           <IconButton
