@@ -2632,7 +2632,7 @@ pub fn page_equation_blocks(
     page_h: f32,
 ) -> Vec<EquationBlockDto> {
     // y-up to top-left
-    let floats: Vec<[f32; 4]> = crate::engine::floats::float_regions(runs, page_w, page_h)
+    let floats: Vec<[f32; 4]> = crate::engine::floats::float_regions(runs, &[], page_w, page_h)
         .into_iter()
         .map(|[x, y, w, h]| [x, page_h - y - h, w, h])
         .collect();

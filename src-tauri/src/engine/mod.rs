@@ -9,6 +9,9 @@
 
 pub mod anchors;
 pub mod annots;
+pub mod artwork;
+#[cfg(test)]
+mod artwork_eval;
 pub mod blanks;
 #[cfg(test)]
 mod blanks_eval;

@@ -1511,6 +1511,7 @@ fn caption_region(page: &Page, head: &Head) -> Rect {
     // whole caption, bounded by prose and by other floats' captions.
     if let Some(rect) = crate::engine::floats::float_for_caption(
         &runs_of(page),
+        &page.drawn,
         page.width,
         page.height,
         line.x0,

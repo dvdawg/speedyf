@@ -606,6 +606,7 @@ fn locate_named(
                 })?;
             crate::engine::floats::float_for_caption(
                 runs,
+                &page.drawn,
                 page.width,
                 page.height,
                 block.x,
@@ -823,8 +824,9 @@ pub fn link_preview(
         dest_y: y,
         runs,
     };
+    let drawn = page.map_or(&[][..], |page| &page.drawn);
     let by_anchor = y.and_then(|y| {
-        crate::engine::floats::float_for_anchor(runs, page_w_pt, page_h_pt, x, y)
+        crate::engine::floats::float_for_anchor(runs, drawn, page_w_pt, page_h_pt, x, y)
             .map(Target::plain)
             .or_else(|| page.and_then(|page| found_at(page, x, y)))
     });

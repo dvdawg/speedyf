@@ -3,6 +3,7 @@
 //! the hover code that touches PDFium.
 
 use super::page::{Glyph, PageInput};
+use crate::engine::artwork;
 use crate::engine::glyphs::{is_math_font_name, strip_subset_prefix};
 use crate::engine::text::DispMapper;
 use pdfium_render::prelude::{PdfiumLibraryBindings, FPDF_PAGE, FPDF_TEXTPAGE};
@@ -54,6 +55,7 @@ pub fn extract(
             height: disp_h,
             glyphs: Vec::new(),
             fonts: Vec::new(),
+            drawn: artwork::drawings(b, page, disp_w, disp_h),
         };
     }
     let count = b.FPDFText_CountChars(tp).max(0);
@@ -102,6 +104,7 @@ pub fn extract(
         height: disp_h,
         glyphs,
         fonts: names,
+        drawn: artwork::drawings(b, page, disp_w, disp_h),
     }
 }
 

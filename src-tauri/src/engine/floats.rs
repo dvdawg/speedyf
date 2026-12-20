@@ -14,6 +14,7 @@
 //!
 //! PDFium-free, like `preview` and `figures`.
 
+use super::artwork::{self, Bounds, Drawing};
 use super::figures::parse_caption;
 use super::preview::{column_bounds, page_columns, segments, Interval};
 use super::types::TextRun;
@@ -199,23 +200,75 @@ pub fn caption_blocks(runs: &[TextRun]) -> Vec<CaptionBlock> {
     out
 }
 
+/// "(a) Original (b) Cropped": under a figure's panels.
+fn names_panel(text: &str) -> bool {
+    let mut chars = text.trim_start().chars();
+    chars.next() == Some('(')
+        && chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.next() == Some(')')
+}
+
 struct Page<'a> {
     runs: &'a [TextRun],
     rows: Vec<TextRun>,
     blocks: Vec<CaptionBlock>,
+    /// The picture of each, where the page has one drawn.
+    art: Vec<Option<Bounds>>,
     page_w: f32,
     page_h: f32,
 }
 
 impl Page<'_> {
-    fn new(runs: &[TextRun], page_w: f32, page_h: f32) -> Page<'_> {
-        Page {
+    fn new<'a>(runs: &'a [TextRun], drawn: &[Drawing], page_w: f32, page_h: f32) -> Page<'a> {
+        let mut page = Page {
             runs,
             rows: segments(runs),
             blocks: caption_blocks(runs),
+            art: Vec::new(),
             page_w: page_w.max(1.0),
             page_h: page_h.max(1.0),
+        };
+        page.art = artwork::of_captions(drawn, &page.blocks, runs, &page.prose());
+        page
+    }
+
+    /// The page's lines of running text.
+    fn prose(&self) -> Vec<Bounds> {
+        let columns = page_columns(self.runs, self.page_w);
+        self.rows
+            .iter()
+            .filter(|row| {
+                let middle = row.x + row.w / 2.0;
+                let column = columns
+                    .iter()
+                    .copied()
+                    .find(|c| c.start <= middle && middle <= c.end)
+                    .unwrap_or(Interval {
+                        start: 0.0,
+                        end: self.page_w,
+                    });
+                self.is_prose(row, column, PROSE_RATIO, 5)
+                    && !self.blocks.iter().any(|b| b.overlaps(row))
+                    && !names_panel(&self.row_text(row))
+            })
+            .map(|r| [r.x, r.y, r.x + r.w, r.y + r.h])
+            .collect()
+    }
+
+    /// A figure as it is drawn, and its caption.
+    fn drawn(&self, block: &CaptionBlock) -> Option<[f32; 4]> {
+        if block.table_like {
+            return None;
         }
+        let k = self.blocks.iter().position(|b| b == block)?;
+        let caption = [block.x0, block.bottom, block.x1, block.top];
+        let [x0, y0, x1, y1] = artwork::union(self.art[k]?, caption);
+        let (x0, y0) = ((x0 - PADDING_PT).max(0.0), (y0 - PADDING_PT).max(0.0));
+        let (x1, y1) = (
+            (x1 + PADDING_PT).min(self.page_w),
+            (y1 + PADDING_PT).min(self.page_h),
+        );
+        Some([x0, y0, x1 - x0, y1 - y0])
     }
 
     /// The column a caption's float sits in: the caption's own, or all of
@@ -395,6 +448,9 @@ impl Page<'_> {
     /// The float of `block`, artwork side chosen from the room either side
     /// of its caption, unless `top` already says where the float begins.
     fn float(&self, block: &CaptionBlock, top: Option<f32>) -> [f32; 4] {
+        if let Some(drawn) = self.drawn(block) {
+            return drawn;
+        }
         let area = self.area(block);
         let ceiling = self.ceiling(block, area);
         let floor = self.floor(block, area);
@@ -463,12 +519,13 @@ impl Page<'_> {
 /// artwork with nothing but artwork between it and the caption.
 pub fn float_for_anchor(
     runs: &[TextRun],
+    drawn: &[Drawing],
     page_w_pt: f32,
     page_h_pt: f32,
     dest_x: Option<f32>,
     anchor_y: f32,
 ) -> Option<[f32; 4]> {
-    let page = Page::new(runs, page_w_pt, page_h_pt);
+    let page = Page::new(runs, drawn, page_w_pt, page_h_pt);
     if page.blocks.is_empty() {
         return None;
     }
@@ -532,20 +589,43 @@ pub fn float_for_anchor(
 /// body) and its caption. What lies inside one is no part of the running
 /// text: an axis label set as `$\tau(s)$`, a table cell, an algorithm's
 /// line.
-pub fn float_regions(runs: &[TextRun], page_w_pt: f32, page_h_pt: f32) -> Vec<[f32; 4]> {
-    let page = Page::new(runs, page_w_pt, page_h_pt);
+pub fn float_regions(
+    runs: &[TextRun],
+    drawn: &[Drawing],
+    page_w_pt: f32,
+    page_h_pt: f32,
+) -> Vec<[f32; 4]> {
+    let page = Page::new(runs, drawn, page_w_pt, page_h_pt);
     page.blocks.iter().map(|b| page.float(b, None)).collect()
+}
+
+/// The figures drawn on a page: the caption of each, and its picture without
+/// it, `[x0, y0, x1, y1]` y-up.
+pub fn drawn_figures(
+    runs: &[TextRun],
+    drawn: &[Drawing],
+    page_w_pt: f32,
+    page_h_pt: f32,
+) -> Vec<(CaptionBlock, Bounds)> {
+    let page = Page::new(runs, drawn, page_w_pt, page_h_pt);
+    page.blocks
+        .into_iter()
+        .zip(page.art)
+        .filter(|(block, _)| !block.table_like)
+        .filter_map(|(block, art)| Some((block, art?)))
+        .collect()
 }
 
 /// The float of the caption whose first line starts at (`x`, `baseline`).
 pub fn float_for_caption(
     runs: &[TextRun],
+    drawn: &[Drawing],
     page_w_pt: f32,
     page_h_pt: f32,
     x: f32,
     baseline: f32,
 ) -> Option<[f32; 4]> {
-    let page = Page::new(runs, page_w_pt, page_h_pt);
+    let page = Page::new(runs, drawn, page_w_pt, page_h_pt);
     let block = page.blocks.iter().find(|b| {
         (b.x - x).abs() <= 3.0 && baseline >= b.top - b.line_h - 2.0 && baseline <= b.top + 1.0
     })?;
@@ -649,8 +729,8 @@ mod tests {
     #[test]
     fn a_float_top_anchor_previews_the_artwork_and_its_caption_only() {
         // hypcap's anchor sits at y 517, just under Figure 10's caption.
-        let rect =
-            float_for_anchor(&figure_page(), 612.0, 792.0, Some(58.5), 517.0).expect("a float");
+        let rect = float_for_anchor(&figure_page(), &[], 612.0, 792.0, Some(58.5), 517.0)
+            .expect("a float");
         assert!(
             contains(rect, 375.8, 507.2),
             "artwork and caption: {rect:?}"
@@ -665,16 +745,16 @@ mod tests {
     #[test]
     fn a_caption_anchor_previews_the_artwork_above_it() {
         // hyperref without hypcap: the anchor is a line over the caption.
-        let rect =
-            float_for_anchor(&figure_page(), 612.0, 792.0, Some(58.5), 398.0).expect("a float");
+        let rect = float_for_anchor(&figure_page(), &[], 612.0, 792.0, Some(58.5), 398.0)
+            .expect("a float");
         assert!(contains(rect, 375.8, 507.2), "{rect:?}");
         assert!(rect[1] + rect[3] < 523.9 + 0.5, "{rect:?}");
     }
 
     #[test]
     fn a_table_caption_previews_the_table_under_it() {
-        let rect =
-            float_for_anchor(&figure_page(), 612.0, 792.0, Some(58.7), 358.0).expect("a float");
+        let rect = float_for_anchor(&figure_page(), &[], 612.0, 792.0, Some(58.7), 358.0)
+            .expect("a float");
         assert!(contains(rect, 272.7, 354.8), "caption and body: {rect:?}");
         assert!(rect[1] > 200.9 + 8.0 - 0.5, "the prose under it: {rect:?}");
         assert!(rect[0] + rect[2] < 300.0, "its column only: {rect:?}");
@@ -684,14 +764,15 @@ mod tests {
     #[test]
     fn a_prose_destination_is_not_a_float() {
         assert_eq!(
-            float_for_anchor(&figure_page(), 612.0, 792.0, Some(58.0), 750.0),
+            float_for_anchor(&figure_page(), &[], 612.0, 792.0, Some(58.0), 750.0),
             None
         );
     }
 
     #[test]
     fn a_caption_found_from_its_line_previews_its_float() {
-        let rect = float_for_caption(&figure_page(), 612.0, 792.0, 58.6, 386.8).expect("float");
+        let rect =
+            float_for_caption(&figure_page(), &[], 612.0, 792.0, 58.6, 386.8).expect("float");
         assert!(contains(rect, 375.8, 507.2), "{rect:?}");
         assert!(rect[1] + rect[3] < 523.9 + 0.5, "{rect:?}");
     }
@@ -699,8 +780,8 @@ mod tests {
     #[test]
     fn an_anchor_on_the_captions_first_line_previews_its_float() {
         // revtex sets the anchor at the caption's baseline.
-        let rect =
-            float_for_anchor(&figure_page(), 612.0, 792.0, Some(58.5), 387.0).expect("a float");
+        let rect = float_for_anchor(&figure_page(), &[], 612.0, 792.0, Some(58.5), 387.0)
+            .expect("a float");
         assert!(contains(rect, 375.8, 507.2), "{rect:?}");
     }
 
@@ -717,7 +798,7 @@ mod tests {
             prose(&mut runs, 58.5, 553.0, 560.0 - 12.0 * line as f32);
         }
         assert_eq!(
-            float_for_anchor(&runs, 612.0, 792.0, Some(58.5), 710.0),
+            float_for_anchor(&runs, &[], 612.0, 792.0, Some(58.5), 710.0),
             None
         );
     }
@@ -736,9 +817,9 @@ mod tests {
         for line in 0..10 {
             prose(&mut runs, 72.0, 540.0, 560.0 - 12.0 * line as f32);
         }
-        let left = float_for_anchor(&runs, 612.0, 792.0, Some(80.0), 715.0).expect("float");
+        let left = float_for_anchor(&runs, &[], 612.0, 792.0, Some(80.0), 715.0).expect("float");
         assert!(left[0] + left[2] < 322.0, "{left:?}");
-        let right = float_for_anchor(&runs, 612.0, 792.0, Some(400.0), 715.0).expect("float");
+        let right = float_for_anchor(&runs, &[], 612.0, 792.0, Some(400.0), 715.0).expect("float");
         assert!(right[0] > 290.0, "{right:?}");
         assert!(contains(right, 600.0, 656.0), "{right:?}");
     }
@@ -788,7 +869,7 @@ mod tests {
         let blocks = caption_blocks(&runs);
         assert_eq!(blocks.len(), 1);
         assert!(blocks[0].bottom > 700.0, "{:?}", blocks[0]);
-        let regions = float_regions(&runs, 612.0, 792.0);
+        let regions = float_regions(&runs, &[], 612.0, 792.0);
         assert_eq!(regions.len(), 1);
         let [_, y, _, _] = regions[0];
         assert!(y > 569.0, "the display under the table: {:?}", regions[0]);
@@ -815,7 +896,7 @@ mod tests {
             prose(&mut runs, 49.0, 300.0, 620.0 - 12.0 * line as f32);
             prose(&mut runs, 312.0, 563.0, 760.0 - 12.0 * line as f32);
         }
-        let regions = float_regions(&runs, 612.0, 792.0);
+        let regions = float_regions(&runs, &[], 612.0, 792.0);
         assert_eq!(regions.len(), 1, "{regions:?}");
         assert!(contains(regions[0], 666.0, 738.0), "{:?}", regions[0]);
         assert!(

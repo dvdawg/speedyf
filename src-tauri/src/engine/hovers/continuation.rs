@@ -200,6 +200,7 @@ fn float_regions(page: &Page) -> Vec<Rect> {
         .filter_map(|block| {
             crate::engine::floats::float_for_caption(
                 &runs,
+                &page.drawn,
                 page.width,
                 page.height,
                 block.x,

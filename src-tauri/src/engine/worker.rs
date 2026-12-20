@@ -4226,8 +4226,9 @@ fn extract_with_tags(
 /// one text extraction per page, paid when the panel is opened.
 fn do_figures(state: &mut WorkerState, doc: DocId) -> AppResult<Vec<FigureDto>> {
     use crate::engine::figures::{
-        figure_crop_rect, find_captions, FigureCropInput, FIGURE_THUMB_SCALE_MILLI,
+        figure_crop_rect, find_captions, picture_of, FigureCropInput, FIGURE_THUMB_SCALE_MILLI,
     };
+    use crate::engine::{artwork, floats};
 
     let page_count = state.doc(doc)?.page_count;
     let mut out = Vec::new();
@@ -4247,13 +4248,24 @@ fn do_figures(state: &mut WorkerState, doc: DocId) -> AppResult<Vec<FigureDto>> 
             crate::engine::formal::GlyphMeta::new(&extracted.sizes, &extracted.math)
                 .with_spans(&spans),
         );
-        for caption in find_captions(&lines) {
-            let rect = figure_crop_rect(&FigureCropInput {
-                page_w_pt: page_w,
-                page_h_pt: page_h,
-                caption_y: caption.y,
-                caption_x: Some(caption.x),
-                runs: &extracted.runs,
+        let captions = find_captions(&lines);
+        if captions.is_empty() {
+            continue;
+        }
+        let drawn = state.page_handle(doc, page).map_or_else(
+            |_| Vec::new(),
+            |handle| artwork::drawings(state.bindings, handle, page_w, page_h),
+        );
+        let figures = floats::drawn_figures(&extracted.runs, &drawn, page_w, page_h);
+        for caption in captions {
+            let rect = picture_of(&figures, &caption, [page_w, page_h]).unwrap_or_else(|| {
+                figure_crop_rect(&FigureCropInput {
+                    page_w_pt: page_w,
+                    page_h_pt: page_h,
+                    caption_y: caption.y,
+                    caption_x: Some(caption.x),
+                    runs: &extracted.runs,
+                })
             });
             out.push(FigureDto {
                 label: caption.label,

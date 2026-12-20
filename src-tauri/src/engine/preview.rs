@@ -587,7 +587,7 @@ pub fn crop_rect(input: &CropInput<'_>) -> [f32; 4] {
     // whatever height it takes - the popover scales a tall one down.
     if input.dest_y.is_some() {
         if let Some(rect) =
-            super::floats::float_for_anchor(input.runs, page_w, page_h, input.dest_x, anchor_y)
+            super::floats::float_for_anchor(input.runs, &[], page_w, page_h, input.dest_x, anchor_y)
         {
             return rect;
         }

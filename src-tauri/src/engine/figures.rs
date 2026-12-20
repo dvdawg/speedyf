@@ -12,6 +12,8 @@
 //!
 //! PDFium-free, like `preview`, so the heuristics are ordinary unit tests.
 
+use super::artwork::Bounds;
+use super::floats::CaptionBlock;
 use super::formal::PageLine;
 use super::preview::{column_bounds, segments};
 use super::types::TextRun;
@@ -134,6 +136,35 @@ pub fn figure_crop_rect(input: &FigureCropInput<'_>) -> [f32; 4] {
         (right - left).max(1.0),
         (top - bottom).max(1.0),
     ]
+}
+
+/// The picture a caption stands by, `[x, y, w, h]` with a little room around
+/// it, from the figures drawn on the page (`floats::drawn_figures`). The
+/// caption is left out, as it is from `figure_crop_rect`.
+pub fn picture_of(
+    figures: &[(CaptionBlock, Bounds)],
+    caption: &Caption,
+    page: [f32; 2],
+) -> Option<[f32; 4]> {
+    let (block, [x0, y0, x1, y1]) = figures.iter().find(|(b, _)| {
+        (b.x - caption.x).abs() <= 3.0
+            && caption.y >= b.top - b.line_h - 2.0
+            && caption.y <= b.top + 1.0
+    })?;
+    // The room never takes in the caption's own edge.
+    let low = if *y0 >= block.top {
+        (y0 - PADDING_PT).max(block.top.min(*y0))
+    } else {
+        y0 - PADDING_PT
+    };
+    let high = if *y1 <= block.bottom {
+        (y1 + PADDING_PT).min(block.bottom.max(*y1))
+    } else {
+        y1 + PADDING_PT
+    };
+    let (x0, low) = ((x0 - PADDING_PT).max(0.0), low.max(0.0));
+    let (x1, high) = ((x1 + PADDING_PT).min(page[0]), high.min(page[1]));
+    Some([x0, low, (x1 - x0).max(1.0), (high - low).max(1.0)])
 }
 
 /// Words that open a caption, longest first so "figure" wins over "fig".

@@ -11,6 +11,7 @@
 //!
 //! PDFium-free: tests build pages out of synthetic glyphs.
 
+use crate::engine::artwork::Drawing;
 use unicode_normalization::UnicodeNormalization;
 
 /// A normalised character that stands for no PDFium character: a space put
@@ -50,6 +51,8 @@ pub struct PageInput {
     /// Font names by id: `fonts[id - 1]` is the name of `Glyph::font ==
     /// id`. May be empty (synthetic pages); ids then stand for themselves.
     pub fonts: Vec<String>,
+    /// The page's lines, shapes and images (`artwork`).
+    pub drawn: Vec<Drawing>,
 }
 
 /// Line-level facts the detectors share.
@@ -145,6 +148,8 @@ pub struct Page {
     pub displays: Vec<[f32; 4]>,
     /// Font names by id, as `PageInput::fonts`.
     pub font_names: Vec<String>,
+    /// As `PageInput::drawn`.
+    pub drawn: Vec<Drawing>,
 }
 
 /// What one PDFium character becomes in the normalised text.
@@ -296,6 +301,7 @@ impl Page {
             height,
             glyphs,
             fonts,
+            drawn,
         } = input;
         let groups = group_lines(&glyphs);
 
@@ -323,6 +329,7 @@ impl Page {
             body_size,
             body_font,
             font_names: fonts,
+            drawn,
             ..Page::default()
         };
         for group in groups {
@@ -849,6 +856,7 @@ pub mod build {
                 height: self.height,
                 glyphs: self.glyphs,
                 fonts: Vec::new(),
+                drawn: Vec::new(),
             })
         }
     }

@@ -401,7 +401,7 @@ fn display_eval() {
             .as_deref()
             .is_some_and(|d| d.split(",").any(|p| p == format!("{name}#{page}")))
         {
-            for f in crate::engine::floats::float_regions(&runs, w, h) {
+            for f in crate::engine::floats::float_regions(&runs, &[], w, h) {
                 let f = [f[0], h - f[1] - f[3], f[2], f[3]];
                 println!(
                     "FLOAT {name}#{page} {:?} {}",
