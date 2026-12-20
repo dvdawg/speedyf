@@ -9025,7 +9025,9 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 /* ---------- Markup: reviewing a paper ----------
    The marks on the page, the review drawer and its cards. Each kind of
    comment wears one token: comments --accent, questions --warn, typos
-   --ink-muted. */
+   --ink-muted. A number is a small tag, its kind's ink on a pale wash of
+   it: the same on the page, in the drawer and on paper (print.css). The
+   paper's own words are in the serif, as titles of works are. */
 
 .mk-layer {
   position: absolute;
@@ -9036,9 +9038,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .mk-mark {
   --mk-ink: var(--accent);
   position: absolute;
-  border-radius: 1px;
-  background: color-mix(in srgb, var(--mk-ink) 20%, transparent);
-  box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--mk-ink) 55%, transparent);
+  background: color-mix(in srgb, var(--mk-ink) 18%, transparent);
   mix-blend-mode: multiply;
   pointer-events: none;
 }
@@ -9052,7 +9052,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .mk-card.is-comment,
 .mk-num-badge.is-comment,
 .mk-kind-chip.is-comment,
-.mk-filter-chip.is-comment,
 .mk-menu-kind.is-comment {
   --mk-ink: var(--accent);
 }
@@ -9062,7 +9061,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .mk-card.is-question,
 .mk-num-badge.is-question,
 .mk-kind-chip.is-question,
-.mk-filter-chip.is-question,
 .mk-menu-kind.is-question {
   --mk-ink: var(--warn);
 }
@@ -9072,7 +9070,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .mk-card.is-typo,
 .mk-num-badge.is-typo,
 .mk-kind-chip.is-typo,
-.mk-filter-chip.is-typo,
 .mk-menu-kind.is-typo {
   --mk-ink: var(--ink-muted);
 }
@@ -9086,21 +9083,17 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
     var(--danger) calc(55% + 0.75px),
     transparent calc(55% + 0.75px)
   );
-  box-shadow: none;
   mix-blend-mode: normal;
 }
 
 .mk-mark.mk-region {
-  border: 1.5px solid color-mix(in srgb, var(--mk-ink) 70%, transparent);
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--mk-ink) 6%, transparent);
-  box-shadow: none;
+  border: 1px solid color-mix(in srgb, var(--mk-ink) 60%, transparent);
+  background: color-mix(in srgb, var(--mk-ink) 5%, transparent);
 }
 
 /* The comment being written: its words marked, not yet in a colour. */
 .mk-mark.is-pending {
   background: var(--hit);
-  box-shadow: none;
 }
 
 .mk-mark.mk-region.is-pending {
@@ -9108,7 +9101,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border-color: var(--accent);
 }
 
-/* The comment's number in the page's right margin. */
+/* The comment's number, just after its phrase. */
 .mk-pin {
   --mk-ink: var(--accent);
   position: absolute;
@@ -9117,20 +9110,19 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   justify-content: center;
   padding: 0;
   border: none;
-  border-radius: var(--radius-l);
-  background: var(--mk-ink);
-  color: #ffffff;
-  font-family: Helvetica, Arial, sans-serif;
-  font-weight: 700;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--mk-ink) 18%, var(--page));
+  color: var(--mk-ink);
+  font-family: var(--font-sans);
+  font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   pointer-events: auto;
   cursor: default;
-  opacity: 0.9;
 }
 
 .mk-pin:hover {
-  opacity: 1;
+  background: color-mix(in srgb, var(--mk-ink) 32%, var(--page));
 }
 
 .mk-pin:focus-visible {
@@ -9240,7 +9232,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 6px 8px;
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--surface-raised);
+  background: var(--surface-sunken);
   color: var(--ink);
   font: inherit;
   line-height: 1.45;
@@ -9258,44 +9250,21 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .mk-filter {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 4px 0 8px;
+  margin: 2px 0 8px;
 }
 
-.mk-filter-chip {
-  --mk-ink: var(--ink-muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-l);
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
+.mk-filter button {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 4px;
+  overflow: hidden;
   font-size: var(--fs-xs);
-  cursor: default;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.mk-filter-chip:hover:not(:disabled) {
-  background: var(--row-hover);
-}
-
-.mk-filter-chip.is-active {
-  border-color: color-mix(in srgb, var(--mk-ink) 55%, transparent);
-  background: color-mix(in srgb, var(--mk-ink) 12%, transparent);
-}
-
-.mk-filter-chip:disabled {
+.mk-filter button:disabled {
   opacity: 0.45;
-  cursor: default;
-}
-
-.mk-filter-chip:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
 }
 
 .mk-filter-n {
@@ -9303,18 +9272,20 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   font-variant-numeric: tabular-nums;
 }
 
-/* Groups and cards */
+/* Groups, and a row per comment */
 
 .mk-group + .mk-group {
   margin-top: 6px;
 }
 
 .mk-group-title {
-  margin: 8px 0 2px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 -8px;
+  padding: 7px 8px 5px;
   overflow: hidden;
-  color: var(--ink-muted);
-  font-size: var(--fs-xs);
-  font-weight: 600;
+  background: var(--surface-raised);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -9327,16 +9298,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   border-radius: var(--row-radius);
 }
 
-.mk-card + .mk-card {
-  border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
-}
-
 .mk-card:hover:not(.is-editing) {
   background: var(--row-hover);
-}
-
-.mk-card.is-editing {
-  background: var(--surface-sunken);
 }
 
 .mk-card-head {
@@ -9349,21 +9312,17 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .mk-num-badge {
   --mk-ink: var(--accent);
   flex: none;
-  min-width: 20px;
+  min-width: 18px;
   height: 16px;
-  padding: 0 5px;
-  border-radius: var(--radius-l);
-  background: var(--mk-ink);
-  color: var(--on-accent);
+  padding: 0 4px;
+  border-radius: var(--radius-s);
+  background: color-mix(in srgb, var(--mk-ink) 13%, transparent);
+  color: var(--mk-ink);
   font-size: var(--fs-xs);
   font-weight: 600;
   line-height: 16px;
   text-align: center;
   font-variant-numeric: tabular-nums;
-}
-
-:root[data-theme='dark'] .mk-num-badge {
-  color: var(--surface);
 }
 
 .mk-card-where {
@@ -9448,18 +9407,22 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .mk-kind-select {
   height: 18px;
-  padding: 0 6px;
-  border: 1px solid color-mix(in srgb, var(--mk-ink) 45%, transparent);
-  border-radius: var(--radius-l);
-  background-color: color-mix(in srgb, var(--mk-ink) 9%, transparent);
+  padding: 0 4px;
+  border: none;
+  border-radius: var(--radius-s);
+  background-color: transparent;
   background-image: none;
   color: var(--mk-ink);
   font: inherit;
   font-size: var(--fs-xs);
-  font-weight: 600;
+  font-weight: 500;
   appearance: none;
   -webkit-appearance: none;
   cursor: default;
+}
+
+.mk-kind-select:hover {
+  background-color: var(--row-hover);
 }
 
 .mk-kind-select:focus-visible {
@@ -9468,45 +9431,39 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .mk-card-body {
-  padding: 3px 0 0 26px;
+  padding: 3px 0 0 24px;
   cursor: default;
 }
 
 .mk-card.is-editing .mk-card-quote,
 .mk-card.is-editing .mk-editor {
-  margin-left: 26px;
+  margin-left: 24px;
 }
 
 .mk-card-quote {
   display: -webkit-box;
-  margin: 2px 0 3px;
-  padding-left: 7px;
+  margin: 1px 0 3px;
   overflow: hidden;
-  border-left: 2px solid color-mix(in srgb, var(--mk-ink) 45%, transparent);
   color: var(--ink-muted);
-  font-size: var(--fs-sm);
-  font-style: italic;
+  font-family: var(--font-serif);
+  font-size: var(--fs-md);
   line-height: 1.4;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
 .mk-card-quote.is-region {
-  font-style: normal;
+  font-family: inherit;
+  font-size: var(--fs-sm);
 }
 
-/* A quote as it is printed: a crop of the page beside the same rule as a
-   text quote, its top shown and the rest faded when it is long. */
+/* A quote as it is printed: a crop of the page, its top shown and the rest faded when it is long. */
 .mk-crop-wrap {
   margin: 2px 0 3px;
-  padding-left: 7px;
-  border-left: 2px solid color-mix(in srgb, var(--mk-ink) 45%, transparent);
 }
 
 .mk-crop-wrap > .mk-card-quote {
   margin: 0;
-  padding-left: 0;
-  border-left: 0;
 }
 
 .mk-crop {
@@ -9537,17 +9494,11 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   display: block;
   margin: 2px 0;
   overflow-x: auto;
-  font-style: normal;
   text-align: center;
-}
-
-.mk-card-quote .mk-math {
-  font-style: normal;
 }
 
 /* A formula that could not be read, as the page's plain text. */
 .mk-card-quote .mk-math-plain {
-  font-family: 'Times New Roman', Times, serif;
   font-style: italic;
 }
 
@@ -9661,6 +9612,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   max-width: 45%;
   overflow: hidden;
   color: var(--ink-muted);
+  font-family: var(--font-serif);
   text-decoration: line-through;
   text-decoration-color: var(--danger);
   text-overflow: ellipsis;
@@ -9867,9 +9819,12 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .mk-card-actions,
-  .mk-pin {
+  .mk-card-actions {
     transition: opacity var(--ease-quick);
+  }
+
+  .mk-pin {
+    transition: background-color var(--ease-quick);
   }
 
   .mk-card.is-flashed {

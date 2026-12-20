@@ -102,6 +102,7 @@
 .paper-candidate-title,
 .library-result-title,
 .quick-open-text .palette-title,
+.mk-suggest-title,
 .paper-fields > :first-child :is(.paper-field-value:not(.is-empty), .paper-field-input) {
   font-family: var(--work-title-font);
   font-weight: var(--work-title-weight);
@@ -128,6 +129,7 @@
   .paper-panel-section-title,
   .prepare-kind,
   .mk-section-label,
+  .mk-group-title,
   .cert-section h3
 ) {
   color: var(--ink-muted);

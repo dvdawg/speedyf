@@ -193,10 +193,13 @@ function Drawer(props: { path: string }) {
           </Show>
 
           <Show when={comments().length > 0}>
-            <div class="mk-filter" role="group" aria-label="Show comments of kind">
+            <div
+              class="mk-filter prepare-segmented"
+              role="group"
+              aria-label="Show comments of kind"
+            >
               <button
                 type="button"
-                class="mk-filter-chip"
                 classList={{ 'is-active': kindFilter() === null }}
                 aria-pressed={kindFilter() === null}
                 onClick={() => setKindFilter(null)}
@@ -207,7 +210,6 @@ function Drawer(props: { path: string }) {
                 {(kind) => (
                   <button
                     type="button"
-                    class={`mk-filter-chip is-${kind}`}
                     classList={{ 'is-active': kindFilter() === kind }}
                     aria-pressed={kindFilter() === kind}
                     disabled={counts()[kind] === 0}

@@ -74,7 +74,7 @@ describe('corner radii', () => {
   /** Marks drawn on the page itself, at the page's scale: the reading
    * surface keeps its own geometry. */
   const PAGE_MARKS =
-    /\.(text-selection|search-hit|reveal-mark|citation-hotspot|citation-preview-mark|annot-highlight|annot-note|annot-handle|annot-keyboard-target|form-field|form-check-face|form-widget|hover-span-target|equation-outline|mk-mark|prepare-field|prepare-tab-badge)(?![\w-])/;
+    /\.(text-selection|search-hit|reveal-mark|citation-hotspot|citation-preview-mark|annot-highlight|annot-note|annot-handle|annot-keyboard-target|form-field|form-check-face|form-widget|hover-span-target|equation-outline|mk-mark|mk-pin|prepare-field|prepare-tab-badge)(?![\w-])/;
 
   it('defines three radii', () => {
     const root = rules().find((r) => r.file === 'styles/global.css' && isTokenBlock(r))!;

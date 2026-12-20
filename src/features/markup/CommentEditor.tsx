@@ -301,10 +301,10 @@ export default function CommentEditor(props: Props) {
         <Show when={props.mode === 'comment'}>
           <KindSelect value={kind()} onChange={setKind} />
         </Show>
-        <span class="mk-editor-hint">Enter saves, Shift+Enter new line, Esc cancels</span>
+        <span class="mk-editor-hint">Enter saves, Esc cancels</span>
         <button
           type="button"
-          class="mk-text-btn"
+          class="secondary-btn"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => props.onCancel()}
         >
@@ -312,7 +312,7 @@ export default function CommentEditor(props: Props) {
         </button>
         <button
           type="button"
-          class="mk-text-btn is-primary"
+          class="primary-btn"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => props.onSave(result())}
         >
