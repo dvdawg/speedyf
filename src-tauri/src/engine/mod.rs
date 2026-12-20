@@ -24,6 +24,7 @@ mod compare_eval;
 #[cfg(test)]
 mod display_eval;
 pub mod doctext;
+pub mod figure_changes;
 pub mod figures;
 pub mod floats;
 pub mod formal;
@@ -42,6 +43,7 @@ pub mod ocr_thread;
 pub mod open_watch;
 pub mod outline_gen;
 pub mod pdfium_init;
+pub mod picture;
 pub mod place;
 pub mod preview;
 pub mod protect;
@@ -161,6 +163,15 @@ pub enum Work {
         doc: DocId,
         src: u32,
         respond: Respond<PageLinksDto>,
+    },
+    /// What is drawn at a place on a page, for comparing (`picture`).
+    Picture {
+        doc: DocId,
+        src: u32,
+        /// From the page's top-left corner.
+        at: [f32; 4],
+        along: Option<f32>,
+        respond: Respond<Option<picture::Raster>>,
     },
     PageBubbles {
         doc: DocId,

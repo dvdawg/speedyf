@@ -61,6 +61,8 @@ pub struct DocText {
     pub lines: Vec<Line>,
     /// `[w, h]`, by page in the file.
     pub sizes: Vec<[f32; 2]>,
+    /// Its figures that are drawn (`figure_changes`).
+    pub figures: Vec<super::figure_changes::Figure>,
 }
 
 /// Documents' texts, kept for the next question about them.
@@ -137,6 +139,7 @@ pub struct PageText {
     pub columns: Vec<Interval>,
     /// Lines that run up or down the page.
     turned: Vec<Vec<Word>>,
+    figures: Vec<super::figure_changes::Figure>,
 }
 
 impl PageText {
@@ -150,7 +153,13 @@ impl PageText {
             runs,
             columns,
             turned,
+            figures: Vec::new(),
         }
+    }
+
+    pub fn with_figures(mut self, figures: Vec<super::figure_changes::Figure>) -> Self {
+        self.figures = figures;
+        self
     }
 }
 
@@ -833,6 +842,7 @@ impl DocText {
                 out.sizes.resize(at + 1, page.size);
             }
             out.sizes[at] = page.size;
+            out.figures.extend(page.figures.iter().cloned());
             let mut lines: Vec<(Line, Vec<Word>)> = Vec::new();
             let mut hats: Vec<Word> = Vec::new();
             for index in page.read_order() {
@@ -1015,6 +1025,7 @@ pub(crate) mod tests {
                 end: 540.0,
             }],
             turned: Vec::new(),
+            figures: Vec::new(),
         }
     }
 

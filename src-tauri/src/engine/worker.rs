@@ -508,6 +508,7 @@ fn fail_work(work: Work, err: impl Fn() -> AppError) {
         Work::TextLayout { respond, .. } => respond(Err(err())),
         Work::DocText { respond, .. } => respond(Err(err())),
         Work::PageLinks { respond, .. } => respond(Err(err())),
+        Work::Picture { respond, .. } => respond(Err(err())),
         Work::PageBubbles { respond, .. } => respond(Err(err())),
         Work::PageBlanks { respond, .. } => respond(Err(err())),
         Work::PageGlyphs { respond, .. } => respond(Err(err())),
@@ -631,6 +632,13 @@ fn handle_work(state: &mut WorkerState, shared: &EngineShared, meta: JobMeta, wo
         }
         Work::TextLayout { doc, src, respond } => respond(do_text_layout(state, shared, doc, src)),
         Work::PageLinks { doc, src, respond } => respond(do_page_links(state, shared, doc, src)),
+        Work::Picture {
+            doc,
+            src,
+            at,
+            along,
+            respond,
+        } => respond(do_picture(state, doc, src, at, along)),
         Work::PageBubbles { doc, src, respond } => {
             respond(do_page_bubbles(state, shared, doc, src))
         }
@@ -1660,6 +1668,26 @@ fn do_page_links(
     })
 }
 
+/// What is drawn at `at`, from the top-left corner of page `src`.
+fn do_picture(
+    state: &mut WorkerState,
+    doc: DocId,
+    src: u32,
+    at: [f32; 4],
+    along: Option<f32>,
+) -> AppResult<Option<super::picture::Raster>> {
+    let size = state.display_size(doc, src)?;
+    let page = state.page_handle(doc, src)?;
+    let at = super::figure_changes::flipped(at, size[1]);
+    Ok(super::picture::raster(
+        state.bindings,
+        page,
+        size,
+        at,
+        along,
+    ))
+}
+
 fn do_preview_rect(
     state: &mut WorkerState,
     shared: &EngineShared,
@@ -1935,6 +1963,7 @@ fn do_doc_text_next(state: &mut WorkerState, shared: &EngineShared, doc: DocId) 
         // Not kept as the page's selectable text: a whole document of it
         // would push out what is on screen.
         let cached = shared.text_layouts.lock().get(doc, src);
+        let scanned = recognized.is_some();
         let runs = match (recognized, cached) {
             (Some(lines), _) => ocr_layer::page(&lines, size[0], size[1]).runs,
             (None, Some(layout)) => layout.runs.as_ref().clone(),
@@ -1944,7 +1973,15 @@ fn do_doc_text_next(state: &mut WorkerState, shared: &EngineShared, doc: DocId) 
                 |page| text::extract_page(state.bindings, page, size[0], size[1]).runs,
             ),
         };
-        let page = PageText::new(src, size, runs);
+        // The figures, as they are drawn; a scanned page's are not read.
+        let figures = match (scanned, state.page_handle(doc, src)) {
+            (false, Ok(page)) => {
+                let drawn = super::artwork::drawings(state.bindings, page, size[0], size[1]);
+                super::figure_changes::of_page(src, size, &runs, &drawn)
+            }
+            _ => Vec::new(),
+        };
+        let page = PageText::new(src, size, runs).with_figures(figures);
         let pages = state.doc_pages.entry(doc).or_default();
         pages.push(page);
         if src + 1 < total {
