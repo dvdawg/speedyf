@@ -437,6 +437,106 @@ fn compare_synthetic() {
     assert_eq!((found, extra, noise), (wanted, 0, 0));
 }
 
+/// Edits nobody chose: in each case three sentences of a paper, far apart,
+/// have a word replaced, are taken out, or get a sentence put before them.
+/// Every one has to be told, and nothing else.
+#[test]
+#[ignore]
+fn compare_random() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let mut seed = 20_261_219_u64;
+    let mut next = move |n: usize| {
+        // xorshift
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n as u64) as usize
+    };
+    let mut jobs = Vec::new();
+    for (name, tex) in [
+        ("one-a", source(Layout::One)),
+        ("two-a", source(Layout::Two)),
+        ("one-b", second_source(Layout::One)),
+        ("two-b", second_source(Layout::Two)),
+    ] {
+        // Plain sentences only: an edit inside a command is another source.
+        let sentences: Vec<&str> = tex
+            .lines()
+            .flat_map(|line| line.split_inclusive(". "))
+            .filter(|s| s.len() > 50 && !s.contains(['\\', '$', '~', '{', '}']))
+            .collect();
+        assert!(sentences.len() >= 9, "{name}");
+        for k in 0..6 {
+            let mut edited = tex.clone();
+            let mut marks = Vec::new();
+            let third = sentences.len() / 3;
+            for part in 0..3 {
+                let sentence = sentences[part * third + next(third)];
+                let words: Vec<&str> = sentence.split(' ').collect();
+                let mark = format!("zeb{k}ra{part}");
+                let to = match next(3) {
+                    0 => {
+                        let at = 1 + next(words.len() - 3);
+                        let mut words = words.clone();
+                        words[at] = &mark;
+                        marks.push(mark.clone());
+                        words.join(" ")
+                    }
+                    1 => {
+                        marks.push(words[1..4].join(" "));
+                        String::new()
+                    }
+                    _ => {
+                        marks.push(mark.clone());
+                        format!("Here is {mark} for good measure. {sentence}")
+                    }
+                };
+                edited = edited.replacen(sentence, &to, 1);
+            }
+            jobs.push((format!("{name}-r{k}"), tex.clone(), edited, marks));
+        }
+    }
+    let mut pdfs = Vec::new();
+    for batch in jobs.chunks(4) {
+        std::thread::scope(|scope| {
+            let running: Vec<_> = batch
+                .iter()
+                .map(|(name, tex, edited, _)| {
+                    let dir = dir.path();
+                    scope.spawn(move || {
+                        let old = compile(dir, &format!("{name}-old"), tex);
+                        (old, compile(dir, name, edited))
+                    })
+                })
+                .collect();
+            pdfs.extend(running.into_iter().map(|t| t.join().expect("compiled")));
+        });
+    }
+    let _guard = pdfium_init::test_guard();
+    let pdfium = Pdfium::new(pdfium_init::init_bindings(&[]).expect("pdfium"));
+    let b = pdfium.bindings();
+    let (mut wanted, mut found, mut extra) = (0, 0, 0);
+    for ((name, _, _, marks), (old, new)) in jobs.iter().zip(&pdfs) {
+        let out = compare(&read(b, old), &read(b, new));
+        let tells =
+            |c: &DocChange, mark: &String| c.new_text.contains(mark) || c.old_text.contains(mark);
+        let told = |mark: &&String| out.changes.iter().any(|c| tells(c, mark));
+        let here = marks.iter().filter(told).count();
+        let over = (out.changes.iter())
+            .filter(|c| !marks.iter().any(|mark| tells(c, mark)))
+            .count();
+        wanted += marks.len();
+        found += here;
+        extra += over;
+        if here < marks.len() || over > 0 {
+            println!("FAIL {name} {marks:?}");
+            print(&out);
+        }
+    }
+    println!("{found} of {wanted} random edits found, {extra} reported beside them");
+    assert_eq!((found, extra), (wanted, 0));
+}
+
 #[test]
 #[ignore]
 fn compare_files() {

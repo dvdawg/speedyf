@@ -9,6 +9,7 @@
 
 use super::doctext::{union, Box4, DocText, Word};
 use serde::Serialize;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::Hash;
 use std::ops::Range;
@@ -96,8 +97,13 @@ struct Row {
     tokens: Range<usize>,
 }
 
+/// The text as it is compared: the body, then what floats beside it, so a
+/// sentence with a table or a footnote between its halves is one sentence
+/// still.
 struct Text<'a> {
-    doc: &'a DocText,
+    doc: Cow<'a, DocText>,
+    /// Where each line was read, before the floats were put last.
+    read_at: Vec<usize>,
     tokens: Vec<Token>,
     rows: Vec<Row>,
     /// The row of each token.
@@ -124,6 +130,47 @@ fn is_hyphen(word: &Word) -> bool {
 
 impl<'a> Text<'a> {
     fn new(doc: &'a DocText, keys: &mut HashMap<String, u32>) -> Self {
+        let mut as_read = Self::build(Cow::Borrowed(doc), keys);
+        as_read.mark_floats();
+        let mut floating = vec![false; doc.lines.len()];
+        for row in as_read.rows.iter().filter(|row| row.floating) {
+            for token in &as_read.tokens[row.tokens.clone()] {
+                floating[doc.words[token.words.start].line] = true;
+            }
+        }
+        if !floating.contains(&true) {
+            return as_read;
+        }
+        let (body, beside): (Vec<usize>, Vec<usize>) =
+            (0..doc.lines.len()).partition(|&line| !floating[line]);
+        let read_at = [body, beside].concat();
+        let mut sorted = DocText {
+            sizes: doc.sizes.clone(),
+            ..DocText::default()
+        };
+        for (line, &from) in read_at.iter().enumerate() {
+            let mut moved = doc.lines[from].clone();
+            let start = sorted.words.len();
+            let words = doc.words[moved.words.clone()].iter().cloned();
+            sorted.words.extend(words.map(|word| Word { line, ..word }));
+            moved.words = start..sorted.words.len();
+            sorted.lines.push(moved);
+        }
+        let mut text = Self::build(Cow::Owned(sorted), keys);
+        for row in &mut text.rows {
+            let line = text.doc.words[text.tokens[row.tokens.start].words.start].line;
+            row.floating = floating[read_at[line]];
+        }
+        text.read_at = read_at;
+        text
+    }
+
+    /// Where the row was read.
+    fn place(&self, row: usize) -> usize {
+        self.read_at[self.doc.words[self.tokens[self.rows[row].tokens.start].words.start].line]
+    }
+
+    fn build(doc: Cow<'a, DocText>, keys: &mut HashMap<String, u32>) -> Self {
         let words = &doc.words;
         let touching = |a: &Word, b: &Word| b.at[0] - a.at[2] < 0.12 * (a.at[3] - a.at[1]);
         let mut tokens = Vec::with_capacity(words.len());
@@ -158,7 +205,7 @@ impl<'a> Text<'a> {
             });
             i = end;
         }
-        let (rows, row) = rows(doc, &tokens);
+        let (rows, row) = rows(&doc, &tokens);
         let mut heights: Vec<f32> = rows
             .iter()
             .filter(|r| r.tokens.len() >= 6)
@@ -166,15 +213,14 @@ impl<'a> Text<'a> {
             .collect();
         heights.sort_by(f32::total_cmp);
         let body = heights.get(heights.len() / 2).copied().unwrap_or(10.0);
-        let mut text = Self {
+        Self {
+            read_at: (0..doc.lines.len()).collect(),
             doc,
             tokens,
             rows,
             row,
             body,
-        };
-        text.mark_floats();
-        text
+        }
     }
 
     fn mark_floats(&mut self) {
@@ -182,27 +228,40 @@ impl<'a> Text<'a> {
         let mut floating = vec![false; self.rows.len()];
         for k in 0..self.rows.len() {
             if self.captions(k) {
-                // The caption down to a paragraph's end, and what stands
-                // above and below it, set in from the column's edge.
-                let set_in = |row: &Row| !row.display && row.at[0] > row.edges[0] + 4.0;
-                let apart =
-                    |a: usize, b: usize| self.rows[b].at[1] - self.rows[a].at[3] > 3.0 * self.body;
+                // The caption to its end, and what stands above and below it
+                // set in from both edges of the column: a table's rows, the
+                // labels in a figure. Not a paragraph's first line.
+                let caption = &self.rows[k];
+                let gap = |a: usize, b: usize| self.rows[b].at[1] - self.rows[a].at[3];
+                let set_in = |row: &Row| {
+                    !row.display && row.at[0] > row.edges[0] + 4.0 && row.at[2] < row.edges[1] - 4.0
+                };
+                let labels = |row: &Row| {
+                    let column = row.edges[1] - row.edges[0];
+                    set_in(row) && row.at[2] - row.at[0] < 0.75 * column
+                };
                 let mut end = k + 1;
                 while end < self.rows.len()
-                    && beside(&self.rows[k], &self.rows[end])
-                    && !apart(end - 1, end)
-                    && (set_in(&self.rows[end])
-                        || self.rows[end].at[1] - self.rows[end - 1].at[3] < 0.5 * self.body
-                            && !self.opens(end))
+                    && beside(caption, &self.rows[end])
+                    && gap(end - 1, end) < 0.5 * self.body
+                    && (self.rows[end].at[0] - caption.at[0]).abs() < 4.0
+                {
+                    end += 1;
+                }
+                while end < self.rows.len()
+                    && beside(caption, &self.rows[end])
+                    && gap(end - 1, end) < 3.0 * self.body
+                    && set_in(&self.rows[end])
                 {
                     end += 1;
                 }
                 let mut start = k;
-                while start > 0
-                    && beside(&self.rows[k], &self.rows[start - 1])
-                    && !apart(start - 1, start)
-                    && set_in(&self.rows[start - 1])
-                {
+                while start > 0 && beside(caption, &self.rows[start - 1]) {
+                    let (row, gap) = (&self.rows[start - 1], gap(start - 1, start));
+                    let near = set_in(row) && gap < 3.0 * self.body;
+                    if !near && !(labels(row) && gap < 12.0 * self.body) {
+                        break;
+                    }
                     start -= 1;
                 }
                 floating[start..end].fill(true);
@@ -867,28 +926,26 @@ fn floats(t: &Text, r: &Range<usize>) -> bool {
     5 * inside >= 3 * r.len()
 }
 
-/// Whether `rb`, met elsewhere than `ra` was, only changed places with
-/// floats: a table that went to the next page passed the text before it.
-fn passed_by_floats(x: &Text, ra: &Range<usize>, y: &Text, rb: &Range<usize>, m: &Match) -> bool {
+/// Whether `rb`, met elsewhere than `ra` was, has kept its place in the
+/// body's text: only floats passed it, or it them.
+fn kept_its_place(x: &Text, ra: &Range<usize>, y: &Text, rb: &Range<usize>, m: &Match) -> bool {
     if floats(x, ra) && floats(y, rb) {
         return true;
     }
-    // Where what came before it in the old text went.
-    let was = (0..ra.start)
-        .rev()
-        .find_map(|i| m.a[i])
-        .map_or(0, |j| j + 1);
-    let passed = if was <= rb.start {
-        was..rb.start
-    } else {
-        rb.end..was.max(rb.end)
-    };
-    let passed: Vec<usize> = passed.filter(|&j| m.b[j].is_some()).collect();
-    let floating = passed
-        .iter()
-        .filter(|&&j| y.rows[y.row[j]].floating)
+    let (was, is) = (x.place(x.row[ra.start]), y.place(y.row[rb.start]));
+    let passed = (0..m.b.len())
+        .filter(|j| !rb.contains(j) && y.tokens[*j].says)
+        .filter_map(|j| Some((m.b[j]?, j)))
+        .filter(|&(i, j)| {
+            !ra.contains(&i) && !x.rows[x.row[i]].floating && !y.rows[y.row[j]].floating
+        })
+        .filter(|&(i, j)| {
+            let before = (x.place(x.row[i]), i) < (was, ra.start);
+            let after = (y.place(y.row[j]), j) < (is, rb.start);
+            before != after
+        })
         .count();
-    10 * floating >= 9 * passed.len()
+    10 * passed <= y.says(rb.clone())
 }
 
 /// Short pieces of what floats are too short to be matched as passages: a
@@ -901,7 +958,19 @@ fn hush_small_notes(x: &Text, a: &[u32], y: &Text, b: &[u32], m: &mut Match) {
         .into_iter()
         .filter(|r| notes(x, r))
         .collect();
+    let gone_anywhere = stretches(&m.a, &m.quiet_a);
     for rb in stretches(&m.b, &m.quiet_b) {
+        let whole = gone_anywhere.iter().find(|ra| {
+            a[(*ra).clone()] == b[rb.clone()]
+                && m.a[ra.start].is_none()
+                && kept_its_place(x, ra, y, &rb, m)
+        });
+        if let Some(ra) = whole {
+            for (i, j) in ra.clone().zip(rb) {
+                m.pair(i, j);
+            }
+            continue;
+        }
         if !notes(y, &rb) {
             continue;
         }
@@ -1375,9 +1444,9 @@ pub fn compare(old: &DocText, new: &DocText) -> Comparison {
     slide(x, &a, &mut m.a, &mut m.b);
     slide(y, &b, &mut m.b, &mut m.a);
     whole_displays(x, y, m);
-    moved.retain(|(ra, rb)| !passed_by_floats(x, ra, y, rb, m));
+    moved.retain(|(ra, rb)| !kept_its_place(x, ra, y, rb, m));
 
-    let mut found: Vec<(usize, DocChange)> = Vec::new();
+    let mut found: Vec<((usize, usize), DocChange)> = Vec::new();
     for g in group(x, y, m.edits()) {
         let says = |t: &Text, tokens: &[usize]| tokens.iter().any(|&i| t.tokens[i].says);
         let within = |j: usize| moved.iter().any(|(_, rb)| j >= rb.start && j <= rb.end);
@@ -1395,7 +1464,7 @@ pub fn compare(old: &DocText, new: &DocText) -> Comparison {
         });
         let row = &y.rows[g.first_row];
         found.push((
-            g.at,
+            (y.place(g.first_row), g.at),
             DocChange {
                 kind,
                 page: row.page,
@@ -1411,7 +1480,7 @@ pub fn compare(old: &DocText, new: &DocText) -> Comparison {
     for (ra, rb) in &moved {
         let row = &y.rows[y.row[rb.start]];
         found.push((
-            rb.start,
+            (y.place(y.row[rb.start]), rb.start),
             DocChange {
                 kind: ChangeKind::Moved,
                 page: row.page,
