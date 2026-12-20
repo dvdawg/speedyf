@@ -259,7 +259,7 @@ impl<'a> Text<'a> {
                 while start > 0 && beside(caption, &self.rows[start - 1]) {
                     let (row, gap) = (&self.rows[start - 1], gap(start - 1, start));
                     let near = set_in(row) && gap < 3.0 * self.body;
-                    if !near && !(labels(row) && gap < 12.0 * self.body) {
+                    if !(near || labels(row) && gap < 12.0 * self.body) {
                         break;
                     }
                     start -= 1;

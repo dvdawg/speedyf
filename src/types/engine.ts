@@ -936,8 +936,8 @@ export interface ChangeLine {
 
 export interface DocChange {
   kind: 'changed' | 'added' | 'removed' | 'moved';
-  /** Where it is in the new version: its first line, or for a removal the
-   * line the text stood before (or after, at the document's end). */
+  /** Where it is in the new version: its first line. For a removal, the line
+   * it went on from, or the one it stood before when it began a paragraph. */
   page: number;
   at: TopBox;
   /** Lines of the new version it is on; empty for a removal. */

@@ -444,7 +444,11 @@ fn compare_synthetic() {
 #[ignore]
 fn compare_random() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let mut seed = 20_261_219_u64;
+    // SPEEDYF_COMPARE_SEED for other edits than the usual ones.
+    let mut seed = std::env::var("SPEEDYF_COMPARE_SEED")
+        .ok()
+        .and_then(|seed| seed.parse().ok())
+        .unwrap_or(20_261_219_u64);
     let mut next = move |n: usize| {
         // xorshift
         seed ^= seed << 13;
@@ -555,7 +559,7 @@ fn compare_files() {
     let start = Instant::now();
     let out = compare(&old, &new);
     println!(
-        "{} pages, {} words; read in {reading:.0?}, compared in {:.0?}",
+        "{} pages, {} words; read in {reading:.2?}, compared in {:.2?}",
         old.sizes.len(),
         old.words.len(),
         start.elapsed()
