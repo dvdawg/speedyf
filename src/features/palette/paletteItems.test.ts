@@ -183,6 +183,16 @@ describe('pageJumpTarget', () => {
   it('ignores anything that is not purely a number', () => {
     expect(pageJumpTarget('page 12', 30)).toBeNull();
     expect(pageJumpTarget('12a', 30)).toBeNull();
+    expect(pageJumpTarget('#12', 30)).toBeNull();
+  });
+
+  it('reads printed page labels in a labelled document', () => {
+    const labels = ['i', 'ii', 'iii', '1', '2', '3'];
+    expect(pageJumpTarget('ii', 6, labels)).toBe(2);
+    expect(pageJumpTarget('III', 6, labels)).toBe(3);
+    expect(pageJumpTarget('2', 6, labels)).toBe(5);
+    expect(pageJumpTarget('#2', 6, labels)).toBe(2);
+    expect(pageJumpTarget('tool', 6, labels)).toBeNull();
   });
 });
 
@@ -212,7 +222,7 @@ describe('ranking over the real command titles', () => {
     'Ink Tool',
     'Rectangle Tool',
     'Text Box Tool',
-    'Note Tool',
+    'Sticky Note Tool',
     'Rotate Page Right',
     'Rotate Page Left',
     'Duplicate Page',
@@ -224,7 +234,7 @@ describe('ranking over the real command titles', () => {
     'Fit Width',
     'Toggle Sidebar',
     'Table of Contents',
-    'Notes & Annotations',
+    'Annotations',
     'Find in Document...',
     'Next Page',
     'Next Tab',
@@ -249,13 +259,19 @@ describe('ranking over the real command titles', () => {
   });
 
   it('finds "Select Tool" from its initials', () => {
-    expect(rank('st')[0]!.title).toBe('Select Tool');
+    // "Sticky Note Tool" starts with the same two letters, so it may share
+    // the top; nothing else does.
+    const top = rank('st')
+      .slice(0, 2)
+      .map((row) => row.title);
+    expect(top).toContain('Select Tool');
+    expect(top).toContain('Sticky Note Tool');
     // And decisively, not by a point: both letters land on word starts.
     expect(scoreOf('st', 'Select Tool')!).toBeGreaterThan(scoreOf('st', 'Close Tab')! * 1.5);
   });
 
   it('prefers the shorter of two prefix matches', () => {
-    expect(rank('note')[0]!.title).toBe('Note Tool');
+    expect(rank('note')[0]!.title).toBe('Sticky Note Tool');
     expect(rank('del')[0]!.title).toBe('Delete Page');
     expect(rank('fit')[0]!.title).toBe('Fit Page');
   });

@@ -213,6 +213,7 @@ mod tests {
         let plan = EditPlan {
             pages: vec![PlanPage {
                 src_index: Some(0),
+                source: None,
                 width_pt: PAGE_W,
                 height_pt: PAGE_H,
                 rotation: 0,

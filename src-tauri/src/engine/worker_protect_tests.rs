@@ -58,6 +58,7 @@ fn protected_fixture(state: &mut WorkerState, dir: &Path) -> PathBuf {
         src.clone(),
         set("user", "owner", restricted()),
         false,
+        false,
     )
     .expect("protect");
     assert_eq!(saved.reopen_password.as_deref(), Some("owner"));
@@ -123,6 +124,7 @@ fn saving_keeps_the_protection_it_was_opened_with() {
         out.clone(),
         ProtectRequest::Keep,
         false,
+        false,
     )
     .expect("save");
     assert_eq!(saved.reopen_password.as_deref(), Some("user"));
@@ -151,6 +153,7 @@ fn saving_keeps_the_protection_it_was_opened_with() {
         highlight_plan(),
         src.clone(),
         ProtectRequest::Keep,
+        false,
         false,
     )
     .expect("save in place");
@@ -186,6 +189,7 @@ fn changing_a_restricted_document_takes_its_permissions_password() {
         out.clone(),
         ProtectRequest::Remove,
         false,
+        false,
     );
     assert!(matches!(refused, Err(AppError::Unsupported(_))));
     assert!(!out.exists());
@@ -203,6 +207,7 @@ fn changing_a_restricted_document_takes_its_permissions_password() {
         highlight_plan(),
         out.clone(),
         ProtectRequest::Remove,
+        false,
         false,
     )
     .expect("remove");
@@ -233,6 +238,7 @@ fn new_protection_replaces_the_old() {
         highlight_plan(),
         out.clone(),
         set("new open", "", PermissionSet::all()),
+        false,
         false,
     )
     .expect("change");
@@ -268,6 +274,7 @@ fn a_save_refuses_a_file_rewritten_since_it_was_opened() {
             dest.clone(),
             ProtectRequest::Keep,
             false,
+            false,
         );
         assert!(matches!(refused, Err(AppError::Changed)), "{refused:?}");
     }
@@ -285,6 +292,7 @@ fn a_save_refuses_a_file_rewritten_since_it_was_opened() {
         highlight_plan(),
         src.clone(),
         ProtectRequest::Keep,
+        false,
         false,
     )
     .expect("saves");
@@ -314,6 +322,7 @@ fn a_new_modification_time_alone_is_not_a_change() {
         highlight_plan(),
         src.clone(),
         ProtectRequest::Keep,
+        false,
         false,
     )
     .expect("saves");
@@ -582,6 +591,7 @@ fn a_patch_in_the_middle_of_a_large_file_is_a_change() {
         highlight_plan(),
         dir.path().join("copy.pdf"),
         ProtectRequest::Keep,
+        false,
         false,
     );
     assert!(matches!(saved, Err(AppError::Changed)), "{saved:?}");

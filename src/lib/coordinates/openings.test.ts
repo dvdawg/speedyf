@@ -94,4 +94,35 @@ describe('the layout', () => {
     const after = anchorScroll(at(1), at(2), before, { x: 400, y: 0 });
     expect(after.top).toBeCloseTo(at(2).tops[0]! + 1400);
   });
+
+  it('grows the row of a spread, and moves neither of its pages', () => {
+    const mode = 'two' as const;
+    // The second page is shorter, so it sits in the middle of the row.
+    const pages = [geoms[0]!, { ...geoms[1]!, heightPt: 592 }, geoms[2]!];
+    const at = (zoom: number, grown?: [number, number]) =>
+      layoutPages(pages, zoom, {
+        ...options,
+        containerW: 1400,
+        mode,
+        grown: grown && new Map([[grown[0], grown[1] * zoom]]),
+      });
+    const plain = at(1);
+    const left = at(1, [0, 40]);
+    expect(left.tops.slice(0, 2)).toEqual(plain.tops.slice(0, 2));
+    expect(left.lefts).toEqual(plain.lefts);
+    expect(left.tops[2]).toBe(plain.tops[2]! + 40);
+    expect(left.totalH).toBe(plain.totalH + 40);
+    // There are 100 free under the short page: the row grows by the rest.
+    expect(at(1, [1, 60]).tops).toEqual(plain.tops);
+    expect(at(1, [1, 130]).tops[2]).toBe(plain.tops[2]! + 30);
+    expect(at(1, [1, 130]).tops[1]).toBe(plain.tops[1]);
+
+    const foot = left.tops[0]! + 792 + 30;
+    expect(pageIndexAt(left, foot)).toBe(0);
+    expect(visibleRange(left, foot, 5, 0)).toEqual([0, 1]);
+
+    const before = { top: left.tops[0]! + 700, left: 0 };
+    const after = anchorScroll(left, at(2, [0, 40]), before, { x: 400, y: 0 });
+    expect(after.top).toBeCloseTo(at(2).tops[0]! + 1400);
+  });
 });

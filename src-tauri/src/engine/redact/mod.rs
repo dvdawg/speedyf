@@ -330,8 +330,37 @@ pub fn apply_document_with(
     }
     if report.pages > 0 {
         report.signatures_removed = remove_signatures(doc);
+        // Structure elements carry their own /ActualText, /Alt and /E for
+        // the content they tag, which the page pass cannot see.
+        drop_structure_tree(doc);
     }
     Ok(report)
+}
+
+/// Remove the tagged-PDF structure tree: the catalog's /StructTreeRoot,
+/// /MarkInfo (a document claiming to be tagged without a tree misleads
+/// readers), and the /StructParent(s) keys that index into it. Its
+/// elements' replacement text and alt text would otherwise outlive the
+/// content they described; `clean_rewrite` then drops the unreferenced
+/// elements. Returns whether there was a tree.
+pub(crate) fn drop_structure_tree(doc: &mut Document) -> bool {
+    let Ok(catalog) = doc.catalog_mut() else {
+        return false;
+    };
+    let had = catalog.remove(b"StructTreeRoot").is_some();
+    catalog.remove(b"MarkInfo");
+    if had {
+        for object in doc.objects.values_mut() {
+            let dict = match object {
+                Object::Dictionary(d) => d,
+                Object::Stream(s) => &mut s.dict,
+                _ => continue,
+            };
+            dict.remove(b"StructParents");
+            dict.remove(b"StructParent");
+        }
+    }
+    had
 }
 
 fn remove_redact_annots(doc: &mut Document, page: ObjectId) {

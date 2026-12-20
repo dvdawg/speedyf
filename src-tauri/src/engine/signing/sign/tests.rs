@@ -409,6 +409,7 @@ fn a_form_fill_after_signing_keeps_the_signature_valid() {
     let plan = EditPlan {
         pages: vec![PlanPage {
             src_index: Some(0),
+            source: None,
             width_pt: 300.0,
             height_pt: 400.0,
             rotation: 0,

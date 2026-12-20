@@ -1,8 +1,9 @@
 /** Recent-files list persisted to localStorage, capped at 20 entries. */
-import { createStore } from 'solid-js/store';
+import { createStore, reconcile } from 'solid-js/store';
 import { engine } from '../lib/transport/engine';
 import { desktop } from '../lib/transport/desktop';
 import type { FitMode } from '../types/model';
+import { isPageLayoutMode, type PageLayoutMode } from '../lib/coordinates/layout';
 import { restoredZoom } from '../features/document/resumeView';
 
 /** Where reading stopped, stored zoom-independently: a page plus how far down
@@ -20,6 +21,8 @@ export interface ReadingPosition {
   /** The zoom factor; for a fit mode, the last one it worked out to. */
   zoom?: number;
   fitMode?: FitMode;
+  /** Single pages or spreads, as this file was last read. */
+  pageLayout?: PageLayoutMode;
 }
 
 export interface RecentEntry {
@@ -53,12 +56,17 @@ export function sanitizePosition(value: unknown): ReadingPosition | null {
   const position: ReadingPosition = { page: value.page, fraction: value.fraction };
   const zoom = restoredZoom(value);
   if (zoom) Object.assign(position, zoom);
+  if (isPageLayoutMode(value.pageLayout)) position.pageLayout = value.pageLayout;
   return position;
 }
 
 function samePosition(a: ReadingPosition, b: ReadingPosition): boolean {
   return (
-    a.page === b.page && a.fraction === b.fraction && a.zoom === b.zoom && a.fitMode === b.fitMode
+    a.page === b.page &&
+    a.fraction === b.fraction &&
+    a.zoom === b.zoom &&
+    a.fitMode === b.fitMode &&
+    a.pageLayout === b.pageLayout
   );
 }
 
@@ -70,7 +78,9 @@ interface RecentFile {
 const KEY = 'speedyf-recent';
 const MAX_ENTRIES = 20;
 
-function load(): RecentEntry[] {
+/** The stored list, or null when nothing can be read (no list yet, or no
+ * storage at all) - which is not the same as an empty list. */
+function readStored(): RecentEntry[] | null {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
@@ -96,10 +106,26 @@ function load(): RecentEntry[] {
   } catch {
     /* corrupted recent list falls back to empty */
   }
-  return [];
+  return null;
 }
 
-const [state, setState] = createStore<{ entries: RecentEntry[] }>({ entries: load() });
+const [state, setState] = createStore<{ entries: RecentEntry[] }>({ entries: readStored() ?? [] });
+
+/** Every window keeps its own copy of the list but shares the storage, so
+ * each change starts from what is stored now: otherwise the last window to
+ * write would put back everything the others added or removed since it
+ * loaded. With no storage the copy here is all there is, and stays. */
+function refresh() {
+  const stored = readStored();
+  if (stored) setState('entries', reconcile(stored, { key: 'path' }));
+}
+
+// And another window's change shows here at once.
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (event) => {
+    if (event.key === KEY) refresh();
+  });
+}
 
 function persist() {
   try {
@@ -116,6 +142,7 @@ export const recentStore = {
     // Carry the reading position across: this rebuilds the entry to move it to
     // the front, and dropping the position here would clear it on every open —
     // exactly when it is about to be used.
+    refresh();
     const previous = state.entries.find((e) => e.path === path);
     const next = state.entries.filter((e) => e.path !== path);
     next.unshift({
@@ -137,6 +164,7 @@ export const recentStore = {
       // entry it was about.
       // eslint-disable-next-line solid/reactivity
       .then(({ sizeBytes }) => {
+        refresh();
         const idx = state.entries.findIndex((e) => e.path === path);
         if (idx < 0) return;
         setState('entries', idx, 'sizeBytes', sizeBytes);
@@ -148,6 +176,7 @@ export const recentStore = {
   /** Remembers where reading stopped. Silently ignores paths that have fallen
    * off the list — a position with nothing to resume is not worth keeping. */
   recordPosition(path: string, position: ReadingPosition) {
+    refresh();
     const index = state.entries.findIndex((e) => e.path === path);
     const next = sanitizePosition(position);
     if (index < 0 || !next) return;
@@ -163,6 +192,7 @@ export const recentStore = {
   },
 
   remove(path: string) {
+    refresh();
     setState(
       'entries',
       state.entries.filter((e) => e.path !== path)

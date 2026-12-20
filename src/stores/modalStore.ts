@@ -12,9 +12,13 @@ export interface ExternalLinkChoice {
 }
 
 interface ModalState {
-  kind: null | 'password' | 'unsaved' | 'error' | 'confirm' | 'external-link';
+  kind: null | 'password' | 'text' | 'unsaved' | 'error' | 'confirm' | 'external-link';
   message: string;
-  confirmLabel?: string;
+  /** A text prompt's heading, field label and starting value. */
+  title?: string | undefined;
+  fieldLabel?: string | undefined;
+  value?: string | undefined;
+  confirmLabel?: string | undefined;
   /** The confirmed action cannot be taken back: it is drawn destructive and
    * Cancel, not it, answers Return. */
   destructive?: boolean | undefined;
@@ -26,35 +30,82 @@ interface ModalState {
 const [modal, setModal] = createStore<ModalState>({ kind: null, message: '' });
 export { modal };
 
-let passwordResolve: ((v: string | null) => void) | null = null;
-let unsavedResolve: ((v: UnsavedChoice) => void) | null = null;
-let confirmResolve: ((v: boolean) => void) | null = null;
-let externalLinkResolve: ((v: ExternalLinkChoice) => void) | null = null;
+/** One sheet shows at a time. Anything asked for while one is up waits its
+ * turn rather than replacing it: a replaced prompt would leave its caller
+ * awaiting an answer that never comes (a tab stuck "Opening..." forever). */
+interface Entry {
+  state: ModalState;
+  answer: (value: never) => void;
+}
+
+const EMPTY: ModalState = {
+  kind: null,
+  message: '',
+  confirmLabel: undefined,
+  destructive: undefined,
+  link: undefined,
+  title: undefined,
+  fieldLabel: undefined,
+  value: undefined,
+};
+
+let current: Entry | null = null;
+const waiting: Entry[] = [];
+
+function show<T>(state: ModalState): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const entry: Entry = { state, answer: resolve as (value: never) => void };
+    if (current) {
+      waiting.push(entry);
+      return;
+    }
+    current = entry;
+    setModal({ ...EMPTY, ...state });
+  });
+}
+
+/** Answers the sheet on screen, if it is of `kind`, and brings up the next. */
+function answer<T>(kind: ModalState['kind'], value: T): void {
+  if (!current || current.state.kind !== kind) return;
+  const done = current;
+  current = waiting.shift() ?? null;
+  setModal(current ? { ...EMPTY, ...current.state } : EMPTY);
+  (done.answer as (value: T) => void)(value);
+}
 
 export function askPassword(message: string): Promise<string | null> {
-  setModal({ kind: 'password', message });
-  return new Promise((resolve) => {
-    passwordResolve = resolve;
-  });
+  return show({ kind: 'password', message });
 }
 
 export function resolvePassword(value: string | null) {
-  setModal({ kind: null, message: '' });
-  passwordResolve?.(value);
-  passwordResolve = null;
+  answer('password', value);
 }
 
-export function askUnsaved(message: string): Promise<UnsavedChoice> {
-  setModal({ kind: 'unsaved', message });
-  return new Promise((resolve) => {
-    unsavedResolve = resolve;
+/** One line of text, such as a page range; null when cancelled. */
+export function askText(
+  message: string,
+  options: { title: string; fieldLabel: string; value?: string; confirmLabel?: string }
+): Promise<string | null> {
+  return show({
+    kind: 'text',
+    message,
+    title: options.title,
+    fieldLabel: options.fieldLabel,
+    value: options.value ?? '',
+    confirmLabel: options.confirmLabel ?? 'OK',
   });
 }
 
+export function resolveText(value: string | null) {
+  answer('text', value);
+}
+
+export function askUnsaved(message: string): Promise<UnsavedChoice> {
+  return show({ kind: 'unsaved', message });
+}
+
 export function resolveUnsaved(choice: UnsavedChoice) {
-  setModal({ kind: null, message: '' });
-  unsavedResolve?.(choice);
-  unsavedResolve = null;
+  answer('unsaved', choice);
 }
 
 export interface ConfirmOptions {
@@ -67,16 +118,16 @@ export function askConfirm(
   confirmLabel = 'Confirm',
   options: ConfirmOptions = {}
 ): Promise<boolean> {
-  setModal({ kind: 'confirm', message, confirmLabel, destructive: options.destructive === true });
-  return new Promise((resolve) => {
-    confirmResolve = resolve;
+  return show({
+    kind: 'confirm',
+    message,
+    confirmLabel,
+    destructive: options.destructive === true,
   });
 }
 
 export function resolveConfirm(value: boolean) {
-  setModal({ kind: null, message: '', destructive: undefined });
-  confirmResolve?.(value);
-  confirmResolve = null;
+  answer('confirm', value);
 }
 
 /** Ask before following a document's link out of the app. The document chose
@@ -85,22 +136,21 @@ export function askExternalLink(link: {
   href: string;
   host: string | null;
 }): Promise<ExternalLinkChoice> {
-  setModal({ kind: 'external-link', message: '', link });
-  return new Promise((resolve) => {
-    externalLinkResolve = resolve;
-  });
+  return show({ kind: 'external-link', message: '', link });
 }
 
 export function resolveExternalLink(choice: ExternalLinkChoice) {
-  setModal({ kind: null, message: '', link: undefined });
-  externalLinkResolve?.(choice);
-  externalLinkResolve = null;
+  answer('external-link', choice);
 }
 
+/** Shows an error notice, after whatever sheet is already up. */
 export function showError(message: string) {
-  setModal({ kind: 'error', message });
+  // The same notice twice in a row says nothing new.
+  const last = waiting.at(-1) ?? current;
+  if (last?.state.kind === 'error' && last.state.message === message) return;
+  void show<void>({ kind: 'error', message });
 }
 
 export function dismissError() {
-  if (modal.kind === 'error') setModal({ kind: null, message: '' });
+  answer('error', undefined);
 }

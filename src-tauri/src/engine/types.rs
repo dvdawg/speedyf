@@ -707,6 +707,11 @@ pub struct PlanImage {
 #[serde(rename_all = "camelCase")]
 pub struct PlanPage {
     pub src_index: Option<u32>,
+    /// The open document `src_index` is a page of, when it is not the one
+    /// being saved: a page inserted from another PDF. That document is read
+    /// from its own file at save, with its own password.
+    #[serde(default)]
+    pub source: Option<DocId>,
     pub width_pt: f32,
     pub height_pt: f32,
     /// extra rotation to add on top of the page's existing /Rotate

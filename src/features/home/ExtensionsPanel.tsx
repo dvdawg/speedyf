@@ -204,7 +204,7 @@ function ExtensionRow(props: { ext: ExtensionRecord }) {
                 class="ext-action is-danger"
                 onClick={() => void uninstallExtension(ext().id)}
               >
-                Confirm
+                Remove
               </button>
               <button type="button" class="ext-action" onClick={() => setConfirming(false)}>
                 Cancel

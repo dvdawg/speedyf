@@ -12,7 +12,7 @@ import { windowTransferPending } from '../features/windows/windowController';
 import { jumpToTab } from '../features/document/tabsController';
 import { activeTab } from '../stores/tabsStore';
 import { setActiveTool, toolState } from '../features/annotations/toolStore';
-import { modal } from '../stores/modalStore';
+import { anySheetOpen } from '../components/sheetsOpen';
 import { openPalette, paletteOpen } from '../features/palette/paletteStore';
 import { quickOpenOpen } from '../features/palette/quickOpenStore';
 import { runCommand, type CommandCtx } from './commands';
@@ -145,9 +145,11 @@ const BINDINGS: readonly Binding[] = [
   { key: '+', mod: true, id: 'view.zoomIn', preventAlways: true },
   { key: '-', mod: true, id: 'view.zoomOut', preventAlways: true },
   // ⌘1-9 took the digits for tabs, so "zoom to 100%" sits on ⌘⇧0 beside
-  // ⌘0's fit-page.
+  // Cmd+0's fit-page, and fit-width on Cmd+Shift+9 next to it. Only unshifted digits
+  // reach the tabs.
   { key: '0', mod: true, shift: false, id: 'view.fitPage', preventAlways: true },
   { key: '0', mod: true, shift: true, id: 'view.actualSize', preventAlways: true },
+  { key: '9', mod: true, shift: true, id: 'view.fitWidth', preventAlways: true },
   // Library. ⌘⇧C sits beside the webview's own ⌘C — copy, but the key — and
   // ⌘⇧L is the group's initial. Both claim only their shifted form, so an
   // extension can still take the plain key the way Scratchpad takes ⌘K.
@@ -272,6 +274,11 @@ function matches(binding: Binding, event: KeyboardEvent, mod: boolean): boolean 
   } else {
     const key = binding.key.length === 1 ? event.key.toLowerCase() : event.key;
     if (key !== binding.key) return false;
+    // A binding without Option is not its Option form: Ctrl+Alt+S is not
+    // Save, Option+C is not a markup key. Punctuation is the exception, since
+    // many layouts can only type it with Option (macOS) or AltGr (Ctrl+Alt
+    // elsewhere): Cmd+[ on a German Mac is Cmd+Option+5.
+    if (event.altKey && !/^[^a-z0-9]$/i.test(binding.key)) return false;
   }
   if ((binding.mod ?? false) !== mod) return false;
   if (binding.shift !== undefined && binding.shift !== event.shiftKey) return false;
@@ -309,7 +316,7 @@ export function installShortcuts(): () => void {
       e.preventDefault();
       return;
     }
-    if (modal.kind !== null) return; // modals own the keyboard
+    if (anySheetOpen()) return; // sheets own the keyboard
     // The palette (and quick open) owns the keyboard too, or its arrow keys would also scroll
     // the document underneath it. It handles its own Escape.
     if (paletteOpen() || quickOpenOpen()) return;

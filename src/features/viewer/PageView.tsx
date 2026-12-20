@@ -3,7 +3,7 @@
  *
  * Overlays live inside an UNROTATED "page space" container that is rotated
  * into place with a single CSS transform, so overlay math never deals with
- * rotation — only the pointer-input path does (via lib/coordinates).
+ * rotation - only the pointer-input path does (via lib/coordinates).
  */
 import {
   createEffect,
@@ -46,8 +46,10 @@ import MarkupLayer from '../markup/MarkupLayer';
 import PrepareLayer from '../prepare/PrepareLayer';
 import { preparing } from '../prepare/prepareStore';
 import { reveal } from '../../stores/revealStore';
+import { pageOcrVersion } from '../ocr/ocrStore';
 import type { Rotation } from '../../types/model';
 import { TabContext } from '../../app/TabContext';
+import { rasterSource } from '../document/pageOps';
 
 // Keep single PDFium jobs bounded. Normal letter pages remain whole-page at
 // typical Retina zoom, while large/complex sheets switch to ~1Mpx tiles.
@@ -88,6 +90,10 @@ export default function PageView(props: Props) {
   const doc = tab.documentStore.state;
   const page = () => doc.pages[props.index];
   const srcIndex = () => page()?.srcIndex ?? null;
+  /** Where the raster comes from: a page inserted from another PDF has no
+   * `srcIndex` (none of the layers below apply to it) but is drawn from its
+   * own document. */
+  const raster = createMemo(() => rasterSource(page(), doc));
 
   /** What of the page has moved here, when this is such a part. */
   const moved = createMemo(() =>
@@ -146,14 +152,14 @@ export default function PageView(props: Props) {
     scaleMilli: number,
     tile?: { x: number; y: number; w: number; h: number }
   ) => {
-    const src = srcIndex();
-    if (src === null) return null;
+    const from = raster();
+    if (from === null) return null;
     return renderUrl({
-      docId: doc.docId,
-      srcIndex: src,
+      docId: from.docId,
+      srcIndex: from.srcIndex,
       rotation: props.geom.rotation as Rotation,
       scaleMilli,
-      generation: doc.generation,
+      generation: from.generation,
       kind,
       ...(tile ? { tile } : {}),
       invert: pagesInverted(),
@@ -167,7 +173,7 @@ export default function PageView(props: Props) {
 
   /** whole-page raster URL (non-tiled mode) */
   const fullUrl = createMemo(() => {
-    if (tiled() || srcIndex() === null) return null;
+    if (tiled() || raster() === null) return null;
     return urlFor('page', props.scaleMilli);
   });
 
@@ -210,7 +216,7 @@ export default function PageView(props: Props) {
     return next;
   };
 
-  /** Every tile the viewport currently wants has settled — decoded, or given
+  /** Every tile the viewport currently wants has settled - decoded, or given
    * up on. A tiled page has no whole-page raster to swap in, so without this
    * its loading placeholder would shimmer under the tiles forever. */
   const tilesSettled = createMemo(() => {
@@ -281,9 +287,14 @@ export default function PageView(props: Props) {
     });
   });
 
-  // Text layout (runs) — fetched only while this page is mounted.
+  // Text layout (runs) - fetched only while this page is mounted, and
+  // again when the page's scanned text has been recognized.
   const [textLayout] = createResource(
-    () => (srcIndex() === null || !doc.loaded ? null : ([doc.docId, srcIndex()] as const)),
+    () => {
+      const src = srcIndex();
+      if (src === null || !doc.loaded) return null;
+      return [doc.docId, src, pageOcrVersion(doc.docId, src)] as const;
+    },
     async ([docId, src]) => {
       try {
         return await engine.getTextLayout(docId, src as number);
@@ -346,10 +357,7 @@ export default function PageView(props: Props) {
       aria-label={`Page ${props.index + 1}`}
       data-page-index={props.index}
     >
-      <Show
-        when={srcIndex() !== null}
-        fallback={<div class="page-blank" aria-label="Blank page" />}
-      >
+      <Show when={raster() !== null} fallback={<div class="page-blank" aria-label="Blank page" />}>
         <Show when={!displayed() && !tilesSettled()}>
           <div class="page-loading" aria-hidden="true">
             <Show when={previewUrl()}>

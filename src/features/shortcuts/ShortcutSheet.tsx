@@ -106,7 +106,7 @@ export default function ShortcutSheet() {
           <div class="palette-list">
             <Show
               when={sections().length > 0}
-              fallback={<div class="palette-empty">No matching shortcuts</div>}
+              fallback={<div class="palette-empty">No matching shortcuts.</div>}
             >
               <For each={sections()}>
                 {(section) => (

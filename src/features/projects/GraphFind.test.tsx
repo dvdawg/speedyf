@@ -35,7 +35,7 @@ const { engine } = await import('../../lib/transport/engine');
 const { bigGraph, memoryStorage } = await import('./testFixtures');
 const { filterRows, fold, queryTerms } = await import('./itemMatch');
 const { installShortcuts } = await import('../../app/shortcuts');
-const { updateSettings } = await import('../../stores/settings');
+const { showScreen } = await import('../../stores/screenStore');
 
 const store = projectsStore;
 const JARZYNSKI = 'Nonequilibrium equality for free energy differences';
@@ -268,7 +268,7 @@ describe('find in graph', () => {
   });
 
   it('takes Cmd+F only while the Projects screen shows the graph', async () => {
-    updateSettings({ launchScreen: 'projects' });
+    showScreen('projects');
     const uninstall = installShortcuts();
     const press = () => {
       const event = new KeyboardEvent('keydown', {

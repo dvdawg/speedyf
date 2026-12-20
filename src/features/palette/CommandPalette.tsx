@@ -21,6 +21,8 @@ import { activateTab } from '../document/tabsController';
 import { wantsNewWindow } from '../windows/windowController';
 import { jumpToAnchor } from '../outline/jumpToAnchor';
 import { jumpToPage } from '../viewer/navHistory';
+import { pageLabelsOf } from '../viewer/pageLabelsStore';
+import { hasDistinctLabels } from '../../lib/pageLabels';
 import { flattenOutline } from '../outline/structureStore';
 import {
   closePalette,
@@ -199,8 +201,10 @@ export default function CommandPalette() {
     const ranked = rankCandidates(base, text, usesOf, undefined, recentCommands());
     const tab = activeTab();
     const pages = tab?.documentStore.state.pages.length ?? 0;
-    const page = pageJumpTarget(text, pages);
+    const labels = tab ? pageLabelsOf(tab.documentStore.state) : [];
+    const page = pageJumpTarget(text, pages, labels);
     if (page === null || !tab) return ranked;
+    const label = hasDistinctLabels(labels) ? labels[page - 1] : null;
     // A bare number outranks everything: nobody types "12" hoping for a
     // command whose name happens to contain a 1 and a 2.
     return [
@@ -209,7 +213,7 @@ export default function CommandPalette() {
         items: [
           {
             key: `page:${page}`,
-            title: `Go to page ${page}`,
+            title: label ? `Go to page ${label} (${page} of ${pages})` : `Go to page ${page}`,
             group: 'Jump',
             enabled: true,
             run: () => jumpToPage(tab, page - 1),
@@ -353,7 +357,7 @@ export default function CommandPalette() {
           <div class="palette-list" id="palette-list" role="listbox" ref={list} tabindex="-1">
             <Show
               when={rows().length > 0}
-              fallback={<div class="palette-empty">No matching commands</div>}
+              fallback={<div class="palette-empty">No matching commands.</div>}
             >
               <For each={indexed()}>
                 {(section) => (

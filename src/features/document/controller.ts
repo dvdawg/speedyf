@@ -5,12 +5,13 @@
  * tab's own stores. */
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { engine, isEngineError } from '../../lib/transport/engine';
-import type { TabRecord } from '../../stores/tabsStore';
+import { activeTab, type TabRecord } from '../../stores/tabsStore';
 import { askConfirm, askPassword, askUnsaved, showError } from '../../stores/modalStore';
 import { recentStore } from '../../stores/recentStore';
 import type { Annotation, DocMeta, MarkKind } from '../../types/model';
 import { clearSignatures } from '../signatures/signatureStore';
 import { withFormDisplay } from '../forms/formBehaviour';
+import { forgetOcr, searchableCopyName } from '../ocr/ocrStore';
 
 const SIZE_BATCH = 128;
 
@@ -97,13 +98,19 @@ export async function guardUnsaved(tab: TabRecord): Promise<boolean> {
  *
  * `breakSignatures` is the confirmed "Save a copy" of a signed document whose
  * edits cannot be appended to it: always to a new file, never over the signed
- * original. */
+ * original.
+ *
+ * `recognizedText` is "Save with Recognized Text": the OCR'd pages' text
+ * written in as invisible text, so other apps can search and select it.
+ * Always through the save dialog; picking the document's own file replaces
+ * it the way Save does (a signed one only ever goes to a copy). */
 export async function saveDocument(
   tab: TabRecord,
   saveAs: boolean,
-  opts: { breakSignatures?: boolean } = {}
+  opts: { breakSignatures?: boolean; recognizedText?: boolean } = {}
 ): Promise<boolean> {
   const breakSignatures = opts.breakSignatures ?? false;
+  const recognizedText = opts.recognizedText ?? false;
   const state = tab.documentStore.state;
   if (!state.loaded || state.saving) return false;
   if (!saveAs && !state.dirty) return true;
@@ -119,7 +126,9 @@ export async function saveDocument(
   let dest = state.path;
   if (saveAs || !dest || breakSignatures) {
     const picked = await saveDialog({
-      defaultPath: state.path ?? state.name ?? 'document.pdf',
+      defaultPath: recognizedText
+        ? searchableCopyName(state.path ?? state.name ?? 'document.pdf')
+        : (state.path ?? state.name ?? 'document.pdf'),
       filters: [{ name: 'PDF documents', extensions: ['pdf'] }],
     });
     if (!picked) return false;
@@ -136,52 +145,62 @@ export async function saveDocument(
   if (!state.loaded || state.docId !== docId) return false;
   tab.documentStore.setSaving(true);
   const rememberPage = tab.viewport.state.currentPage;
-  let refusedSigned = false;
-  let changedOnDisk = false;
+  const settle = () => {
+    if (tab.documentStore.state.docId === docId) tab.documentStore.setSaving(false);
+  };
+  let saved: Awaited<ReturnType<typeof engine.saveDocument>>;
   try {
     const plan = await withFormDisplay(docId, tab.documentStore.buildEditPlan());
-    const saved = await engine.saveDocument(
+    saved = await engine.saveDocument(
       docId,
       plan,
       dest,
       state.protectChange ?? undefined,
-      breakSignatures
+      breakSignatures,
+      recognizedText
     );
-    // A discard/open can replace the active document while the native save
-    // is running. The file was saved, but its completion must not overwrite
-    // the newer session's model or navigation.
-    if (!state.loaded || state.docId !== docId) return true;
-    tab.documentStore.markSaved();
-    // Reload from disk so the saved file becomes the new baseline (edits are
-    // baked in; undo history restarts clean).
-    await reloadTabFromDisk(tab, dest, saved.reopenPassword ?? undefined);
-    tab.viewport.requestScrollToPage(
-      Math.min(rememberPage, tab.documentStore.state.pages.length - 1),
-      undefined,
-      { replaced: true }
-    );
-    return true;
   } catch (e) {
+    settle();
     if (isEngineError(e) && e.code === 'signed' && !breakSignatures) {
-      refusedSigned = true;
-    } else if (isEngineError(e) && e.code === 'changed') {
-      changedOnDisk = true;
-    } else {
-      showError(
-        isEngineError(e)
-          ? `Save failed: ${e.message}. The original file was not modified.`
-          : `Save failed: ${String(e)}`
-      );
+      return offerSignedCopy(tab, recognizedText);
+    }
+    if (isEngineError(e) && e.code === 'changed') {
+      await offerReload(tab);
       return false;
     }
-  } finally {
-    if (tab.documentStore.state.docId === docId) tab.documentStore.setSaving(false);
-  }
-  if (changedOnDisk) {
-    await offerReload(tab);
+    showError(
+      isEngineError(e)
+        ? `Save failed: ${e.message}. The original file was not modified.`
+        : `Save failed: ${String(e)}`
+    );
     return false;
   }
-  return refusedSigned ? offerSignedCopy(tab) : false;
+  // A discard/open can replace the active document while the native save
+  // is running. The file was saved, but its completion must not overwrite
+  // the newer session's model or navigation.
+  if (!state.loaded || state.docId !== docId) return true;
+  tab.documentStore.markSaved();
+
+  // The file is on disk. Reload it so it becomes the new baseline (edits are
+  // baked in; undo history restarts clean). A failure here is not a failed
+  // save, and must not be reported as one.
+  try {
+    await reloadTabFromDisk(tab, dest, saved.reopenPassword ?? undefined);
+  } catch (e) {
+    showError(
+      `The document was saved to ${dest}, but could not be reopened: ` +
+        `${isEngineError(e) ? e.message : String(e)}`
+    );
+    return true;
+  } finally {
+    settle();
+  }
+  tab.viewport.requestScrollToPage(
+    Math.min(rememberPage, tab.documentStore.state.pages.length - 1),
+    undefined,
+    { replaced: true }
+  );
+  return true;
 }
 
 /** Something else rewrote the file while it was open here (a recompiled
@@ -229,7 +248,7 @@ export async function offerReload(tab: TabRecord): Promise<void> {
 /** A signed document is only ever appended to. When the edits cannot be
  * (pages deleted, reordered or inserted, or a file that has to be rewritten),
  * the signed original is left alone and the edits can go to a copy instead. */
-async function offerSignedCopy(tab: TabRecord): Promise<boolean> {
+async function offerSignedCopy(tab: TabRecord, recognizedText = false): Promise<boolean> {
   const copy = await askConfirm(
     'This document is digitally signed. Saving these changes would rewrite the file and ' +
       'break its signatures, so the signed original was left as it is. Save the changes as a ' +
@@ -237,7 +256,7 @@ async function offerSignedCopy(tab: TabRecord): Promise<boolean> {
     'Save a Copy...'
   );
   if (!copy) return false;
-  return saveDocument(tab, true, { breakSignatures: true });
+  return saveDocument(tab, true, { breakSignatures: true, recognizedText });
 }
 
 /** Readies a tab's comments for the document about to replace its own, and
@@ -272,6 +291,14 @@ export function flushReviewsWith(fn: () => Promise<void>): void {
  *
  * A protected file reopens with `password`, which the save hands back: the
  * one it was opened with, or the new one it was just protected with. */
+let tabPathListener: (() => void) | null = null;
+
+/** Called whenever a reload may have changed a tab's path (tabsController
+ * publishes the window's tabs from it; it cannot be imported here). */
+export function onTabReloaded(listener: () => void): void {
+  tabPathListener = listener;
+}
+
 export async function reloadTabFromDisk(
   tab: TabRecord,
   dest: string,
@@ -297,11 +324,20 @@ export function adoptDocument(
   const previousDocId = tab.documentStore.state.docId;
   clearSignatures(meta.docId);
   tab.documentStore.initFromMeta(meta);
-  if (previousDocId >= 0 && !opts.keepPrevious) void engine.close(previousDocId);
+  if (previousDocId >= 0) {
+    if (!opts.keepPrevious) void engine.close(previousDocId);
+    forgetOcr(previousDocId);
+  }
   tab.searchStore.resetForDocument(meta.docId, meta.pageCount);
   tab.citationStore.syncDocument(meta.docId);
   tab.structureStore.syncDocument(meta.docId);
+  void engine.startIndexing(meta.docId).catch(() => undefined);
+  // The engine forgets its active document when that document closes; the
+  // reopened one takes its place.
+  if (activeTab()?.id === tab.id) void engine.setActiveDocument(meta.docId).catch(() => undefined);
   if (meta.path) recentStore.recordOpen({ path: meta.path, name: meta.name });
+  // Save As gives the tab a new path: other windows must learn of it.
+  tabPathListener?.();
   tab.ready = Promise.all([
     hydrateSizes(tab, meta.pageCount),
     hydrateAnnotations(tab, meta.docId),

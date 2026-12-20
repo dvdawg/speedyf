@@ -29,10 +29,22 @@ export interface PdfQuad {
   p4: PdfPoint;
 }
 
+/** Where a page inserted from another PDF comes from: page `index` of the
+ * open engine document `docId` (see DocState.sources). */
+export interface PageSource {
+  docId: number;
+  index: number;
+}
+
 export interface PageEntry {
   id: PageId;
-  /** Index into the ORIGINAL source document; null for pages added in-session. */
+  /** Index into the ORIGINAL source document; null for pages added in-session
+   * (blank pages, and pages inserted from another PDF, which carry `source`). */
   srcIndex: number | null;
+  /** Set only on a page inserted from another PDF ("Insert Pages from
+   * File..."). Such a page has no `srcIndex`: nothing that reads the
+   * document's own pages (its text, links, form) applies to it. */
+  source?: PageSource;
   /** Rotation baked into the PDF page dictionary (/Rotate). */
   baseRotation: Rotation;
   /** Additional rotation applied by the user in this session. */

@@ -639,6 +639,7 @@ fn benchmark_valid(
                 .enumerate()
                 .map(|(src, size)| PlanPage {
                     src_index: Some(src as u32),
+                    source: None,
                     width_pt: size[0],
                     height_pt: size[1],
                     rotation: 0,
@@ -671,6 +672,7 @@ fn benchmark_valid(
                     dest,
                     protect: Default::default(),
                     allow_signed_rewrite: false,
+                    recognized_text: false,
                     respond,
                 })
                 .map_err(|error| StageError::new("save", error))?;

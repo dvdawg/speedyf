@@ -112,8 +112,6 @@ export async function reloadChanged(tab: TabRecord): Promise<boolean> {
     void adoptDocument(tab, meta, { keepPrevious: true });
     carry?.();
     void holding.then((held) => (held ? announceChanges(tab) : undefined));
-    if (activeTab()?.id === tab.id) void engine.setActiveDocument(meta.docId);
-    void engine.startIndexing(meta.docId);
     if (query) tab.searchStore.setQuery(query);
     const at = moved ?? now;
     if (at) {

@@ -989,7 +989,7 @@ export default function PaperDetail(props: { onMoveFocus: (dir: -1 | 1) => void 
               <span class="paper-field-label">Projects</span>
               <Show
                 when={store.state.projects.length > 0}
-                fallback={<span class="paper-dim">No projects yet</span>}
+                fallback={<span class="paper-dim">No projects yet.</span>}
               >
                 <div class="paper-projects">
                   <For each={store.state.projects}>

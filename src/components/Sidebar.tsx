@@ -103,21 +103,21 @@ export default function Sidebar() {
           <IconList />
         </IconButton>
         <IconButton
-          label="Formal environments"
+          label="Theorems & definitions"
           active={ui.sidebarMode === 'formal'}
           onClick={() => setUi('sidebarMode', 'formal')}
         >
           <IconQed />
         </IconButton>
         <IconButton
-          label="Figures and tables"
+          label="Figures & tables"
           active={ui.sidebarMode === 'figures'}
           onClick={() => setUi('sidebarMode', 'figures')}
         >
           <IconFigure />
         </IconButton>
         <IconButton
-          label="Notes and annotations"
+          label="Annotations"
           active={ui.sidebarMode === 'notes'}
           onClick={() => setUi('sidebarMode', 'notes')}
         >

@@ -27,12 +27,30 @@ import {
   reopenClosedTab,
 } from '../features/document/tabsController';
 import { closedTabCount } from '../features/document/closedTabs';
-import { addBlankPageAfter } from '../features/editor/editorActions';
+import { addBlankPageAfter, addImageFromDialog } from '../features/editor/editorActions';
+import {
+  canDeletePages,
+  deletePages,
+  duplicatePages,
+  extractPages,
+  insertPagesFromFile,
+  pageTargets,
+  rotatePages,
+} from '../features/editor/pageActions';
+import { copyAnnotationsMarkdown, hasAnnotations } from '../features/annotations/copyAnnotations';
+import { readerPanes } from '../features/extensions/extensionStore';
+import { shownPane, toggleReaderPane } from '../features/extensions/surfaces';
 import { setActiveTool, toolState, type Tool } from '../features/annotations/toolStore';
 import { beginPrint } from '../features/print/printStore';
 import { openProtect } from '../features/protect/protectStore';
 import { allows, COMMAND_RIGHTS, deniedReason } from '../features/protect/permissions';
-import { settings, sleepyActive, toggleSleepy, updateSettings } from '../stores/settings';
+import {
+  effectiveTheme,
+  settings,
+  sleepyActive,
+  toggleSleepy,
+  updateSettings,
+} from '../stores/settings';
 import { forgetContributedText } from '../features/extensions/extensionStore';
 import { formInfo, isFillable } from '../features/forms/formStore';
 import { resetForm } from '../features/forms/formNav';
@@ -42,6 +60,7 @@ import {
   refreshActivePaper,
 } from '../features/projects/activePaper';
 import { engine } from '../lib/transport/engine';
+import { stepPage, type PageLayoutMode } from '../lib/coordinates/layout';
 import { openQuickOpen } from '../features/palette/quickOpenStore';
 import {
   citeSelection,
@@ -59,6 +78,7 @@ import { PREPARE_COMMANDS } from '../features/prepare/prepareCommands';
 import { SIGNATURE_COMMANDS } from '../features/signatures/signatureCommands';
 import { REDACT_COMMANDS } from '../features/protect/redact/redactCommands';
 import { setUi, ui, type SidebarMode } from '../stores/uiStore';
+import { screen, showScreen } from '../stores/screenStore';
 import { tabsStore, type TabRecord } from '../stores/tabsStore';
 import type { Paper } from '../types/engine';
 import { canGoBack, canGoForward, goBack, goForward } from '../features/viewer/navHistory';
@@ -66,6 +86,7 @@ import { toggleShortcutSheet } from '../features/shortcuts/shortcutSheetStore';
 import { startPresenting } from '../features/present/presentStore';
 import { installUpdate, updateState } from '../features/update/updateStore';
 import { CANT_UPDATE, menuTitle } from '../features/update/updateText';
+import { hasRecognizedText } from '../features/ocr/ocrStore';
 
 /** Listed rather than only typed so a test can check every group is used —
  * an empty heading is a palette section nobody can reach. */
@@ -251,6 +272,8 @@ async function lookUpActivePaper(): Promise<void> {
   }
 }
 
+/** Page commands act on the pages selected in the sidebar when there are
+ * several, else on the current page (see pageActions.ts). */
 function rotate(id: string, title: string, delta: 90 | 270): Command {
   return {
     id,
@@ -259,11 +282,28 @@ function rotate(id: string, title: string, delta: 90 | 270): Command {
     keywords: ['turn', 'orient'],
     enabled: (ctx) => loaded(ctx) && currentPage(ctx) !== null,
     run: (ctx) => {
-      const page = currentPage(ctx);
-      if (page) ctx.tab?.documentStore.apply({ type: 'rotate', pageId: page.id, delta });
+      if (ctx.tab) rotatePages(ctx.tab, pageTargets(ctx.tab), delta);
     },
   };
 }
+
+/** View > Page Layout: one command per layout, so each is a checkable menu
+ * item and a palette row of its own. */
+const PAGE_LAYOUTS: readonly {
+  id: string;
+  mode: PageLayoutMode;
+  title: string;
+  keywords: string[];
+}[] = [
+  { id: 'view.layoutSingle', mode: 'single', title: 'Single Page', keywords: ['one page'] },
+  { id: 'view.layoutTwo', mode: 'two', title: 'Two Pages', keywords: ['facing', 'two-up'] },
+  {
+    id: 'view.layoutTwoCover',
+    mode: 'two-cover',
+    title: 'Two Pages with Cover',
+    keywords: ['facing', 'book', 'cover page'],
+  },
+];
 
 const ALL_COMMANDS: readonly Command[] = [
   {
@@ -325,6 +365,18 @@ const ALL_COMMANDS: readonly Command[] = [
     },
   },
   {
+    id: 'file.saveRecognizedText',
+    title: 'Save with Recognized Text...',
+    group: 'File',
+    keywords: ['ocr', 'searchable', 'scan', 'scanned', 'text layer', 'invisible text'],
+    enabled: (ctx) =>
+      loaded(ctx) && !state(ctx)?.saving && hasRecognizedText(state(ctx)?.docId ?? -1),
+    disabledReason: 'no page of this document had its text recognized',
+    run: (ctx) => {
+      if (ctx.tab) void saveDocument(ctx.tab, true, { recognizedText: true });
+    },
+  },
+  {
     id: 'file.protect',
     title: 'Protect...',
     group: 'File',
@@ -332,6 +384,17 @@ const ALL_COMMANDS: readonly Command[] = [
     enabled: (ctx) => loaded(ctx) && !state(ctx)?.saving,
     run: (ctx) => {
       if (ctx.tab) openProtect(ctx.tab);
+    },
+  },
+  {
+    id: 'file.copyAnnotationsMarkdown',
+    title: 'Copy Annotations as Markdown',
+    group: 'File',
+    keywords: ['export', 'markdown', 'md', 'notes', 'highlights', 'clipboard'],
+    enabled: (ctx) => hasAnnotations(ctx.tab),
+    disabledReason: 'the document has no annotations',
+    run: (ctx) => {
+      if (ctx.tab) void copyAnnotationsMarkdown(ctx.tab);
     },
   },
   {
@@ -396,7 +459,10 @@ const ALL_COMMANDS: readonly Command[] = [
     group: 'File',
     keywords: ['start', 'library', 'recents'],
     enabled: () => true,
-    run: () => goHome(),
+    run: () => {
+      showScreen('home');
+      goHome();
+    },
   },
 
   // ---- Edit ----------------------------------------------------------
@@ -440,7 +506,7 @@ const ALL_COMMANDS: readonly Command[] = [
   tool('tools.ink', 'Ink Tool', 'ink', ['pen', 'draw', 'freehand']),
   tool('tools.rect', 'Rectangle Tool', 'rect', ['box', 'square', 'shape']),
   tool('tools.textbox', 'Text Box Tool', 'textbox', ['type', 'label']),
-  tool('tools.note', 'Note Tool', 'note', ['comment', 'sticky']),
+  tool('tools.note', 'Sticky Note Tool', 'note', ['comment', 'sticky', 'note']),
   tool('tools.bubble', 'Shade Bubbles', 'bubble', [
     'checkbox',
     'radio',
@@ -459,21 +525,43 @@ const ALL_COMMANDS: readonly Command[] = [
     keywords: ['copy'],
     enabled: (ctx) => loaded(ctx) && currentPage(ctx) !== null,
     run: (ctx) => {
-      const page = currentPage(ctx);
-      if (page) ctx.tab?.documentStore.apply({ type: 'duplicate', pageId: page.id });
+      if (ctx.tab) duplicatePages(ctx.tab, pageTargets(ctx.tab));
     },
   },
   {
     id: 'page.delete',
-    title: 'Delete Page',
+    title: 'Delete Pages',
     group: 'Page',
-    keywords: ['remove'],
+    keywords: ['remove', 'page'],
     // The last page cannot go: a document with no pages is not a document.
-    enabled: (ctx) => loaded(ctx) && (state(ctx)?.pages.length ?? 0) > 1,
-    disabledReason: 'the document has only one page',
+    enabled: (ctx) => loaded(ctx) && !!ctx.tab && canDeletePages(ctx.tab, pageTargets(ctx.tab)),
+    disabledReason: 'a document needs at least one page',
     run: (ctx) => {
-      const page = currentPage(ctx);
-      if (page) ctx.tab?.documentStore.apply({ type: 'delete', pageId: page.id });
+      if (ctx.tab) deletePages(ctx.tab, pageTargets(ctx.tab));
+    },
+  },
+  {
+    id: 'page.insertFromFile',
+    title: 'Insert Pages from File...',
+    group: 'Page',
+    keywords: ['insert', 'combine', 'merge', 'append', 'add', 'pdf', 'pages'],
+    enabled: loaded,
+    run: (ctx) => {
+      const tab = ctx.tab;
+      if (!tab) return;
+      // After the last selected page, else after the current one.
+      const targets = pageTargets(tab).map((id) => tab.documentStore.pageIndexById(id));
+      void insertPagesFromFile(tab, Math.max(-1, ...targets) + 1);
+    },
+  },
+  {
+    id: 'page.extract',
+    title: 'Extract Pages...',
+    group: 'Page',
+    keywords: ['extract', 'split', 'save', 'pages', 'export', 'range'],
+    enabled: loaded,
+    run: (ctx) => {
+      if (ctx.tab) void extractPages(ctx.tab);
     },
   },
   {
@@ -484,6 +572,26 @@ const ALL_COMMANDS: readonly Command[] = [
     enabled: loaded,
     run: (ctx) => {
       if (ctx.tab) addBlankPageAfter(ctx.tab.documentStore, ctx.tab.viewport.state.currentPage);
+    },
+  },
+  {
+    id: 'page.toggleEditMode',
+    title: 'Toggle Edit Mode',
+    group: 'Page',
+    keywords: ['edit', 'reorder', 'arrange', 'organize', 'pages', 'image'],
+    enabled: loaded,
+    checked: (ctx) => loaded(ctx) && ctx.tab?.viewport.state.editMode === true,
+    run: (ctx) => ctx.tab?.viewport.setState('editMode', !ctx.tab.viewport.state.editMode),
+  },
+  {
+    id: 'page.addImage',
+    title: 'Add Image to Page...',
+    group: 'Page',
+    keywords: ['picture', 'photo', 'png', 'jpeg', 'insert', 'stamp'],
+    enabled: (ctx) => loaded(ctx) && ctx.tab?.viewport.state.editMode === true,
+    disabledReason: 'turn on Edit Mode first',
+    run: (ctx) => {
+      if (ctx.tab) void addImageFromDialog(ctx.tab.documentStore, ctx.tab.viewport);
     },
   },
 
@@ -517,6 +625,7 @@ const ALL_COMMANDS: readonly Command[] = [
     id: 'view.fitWidth',
     title: 'Fit Width',
     group: 'View',
+    shortcut: 'mod+shift+9',
     enabled: loaded,
     checked: (ctx) => loaded(ctx) && ctx.tab?.viewport.state.fitMode === 'fit-width',
     run: (ctx) => ctx.tab?.zoom.applyFit('fit-width'),
@@ -531,6 +640,28 @@ const ALL_COMMANDS: readonly Command[] = [
     run: (ctx) => ctx.tab?.zoom.setZoomAnchored(1),
   },
   {
+    id: 'view.rotateView',
+    title: 'Rotate View',
+    group: 'View',
+    keywords: ['turn', 'orient', 'landscape', '90'],
+    enabled: loaded,
+    // The view only: the file's pages are rotated from the Document menu.
+    run: (ctx) => {
+      if (!ctx.tab) return;
+      ctx.tab.viewport.rotateView();
+      ctx.tab.zoom.refreshFit();
+    },
+  },
+  ...PAGE_LAYOUTS.map(({ id, mode, title, keywords }): Command => ({
+    id,
+    title,
+    group: 'View',
+    keywords: ['page layout', 'spread', ...keywords],
+    enabled: loaded,
+    checked: (ctx) => loaded(ctx) && ctx.tab?.viewport.state.pageLayout === mode,
+    run: (ctx) => ctx.tab?.zoom.setPageLayout(mode),
+  })),
+  {
     id: 'view.toggleSidebar',
     title: 'Toggle Sidebar',
     group: 'View',
@@ -538,6 +669,19 @@ const ALL_COMMANDS: readonly Command[] = [
     enabled: (ctx) => ctx.tab !== null,
     checked: (ctx) => ctx.tab !== null && ui.sidebarOpen,
     run: () => setUi('sidebarOpen', !ui.sidebarOpen),
+  },
+  {
+    id: 'view.toggleReaderPane',
+    // Named for the drawer an extension offers here: Notepad, as shipped.
+    get title() {
+      return `Toggle ${readerPanes()[0]?.title ?? 'Notepad'} Drawer`;
+    },
+    group: 'View',
+    keywords: ['notepad', 'notes', 'drawer', 'pane', 'extension'],
+    enabled: (ctx) => loaded(ctx) && readerPanes().length > 0,
+    disabledReason: 'needs an item in a project, with the Notepad extension on',
+    checked: (ctx) => loaded(ctx) && shownPane() !== null,
+    run: () => void toggleReaderPane(),
   },
   {
     id: 'view.present',
@@ -561,7 +705,7 @@ const ALL_COMMANDS: readonly Command[] = [
   },
   {
     id: 'view.commandPalette',
-    title: 'Command Palette...',
+    title: 'Command Palette',
     group: 'View',
     shortcut: 'mod+shift+p',
     keywords: ['commands', 'actions', 'search'],
@@ -570,13 +714,34 @@ const ALL_COMMANDS: readonly Command[] = [
   },
 
   // ---- Panels --------------------------------------------------------
-  panel('panel.pages', 'Page Thumbnails', 'pages', ['thumbnails', 'sidebar']),
+  panel('panel.pages', 'Pages', 'pages', ['thumbnails', 'sidebar']),
   panel('panel.outline', 'Table of Contents', 'outline', ['toc', 'outline', 'sections']),
-  panel('panel.formal', 'Theorems & Definitions', 'formal', ['lemma', 'proof', 'environments']),
+  panel('panel.formal', 'Theorems & Definitions', 'formal', [
+    'lemma',
+    'proof',
+    'environments',
+    'formal',
+  ]),
   panel('panel.figures', 'Figures & Tables', 'figures', ['captions', 'plots']),
   // Markdown export lives on this panel's own button, so the command that
   // reaches it is the panel itself rather than a duplicate of its logic.
-  panel('panel.notes', 'Notes & Annotations', 'notes', ['export', 'markdown', 'comments']),
+  panel('panel.notes', 'Annotations', 'notes', ['notes', 'export', 'markdown', 'comments']),
+  {
+    id: 'panel.formFields',
+    title: 'Form Fields',
+    group: 'Panels',
+    keywords: ['form', 'fields', 'fill', 'list'],
+    enabled: loaded,
+    checked: (ctx) => loaded(ctx) && ctx.tab?.viewport.state.formPanelOpen === true,
+    run: (ctx) => {
+      const vp = ctx.tab?.viewport;
+      if (!vp) return;
+      const open = !vp.state.formPanelOpen;
+      vp.setState('formPanelOpen', open);
+      // One side panel at a time, as the Digital Signatures command does.
+      if (open) vp.setState('signaturesPanelOpen', false);
+    },
+  },
 
   // ---- Library -------------------------------------------------------
   {
@@ -617,7 +782,7 @@ const ALL_COMMANDS: readonly Command[] = [
   },
   {
     id: 'library.showPaperPanel',
-    title: 'Show Library Panel',
+    title: 'Library',
     group: 'Library',
     shortcut: 'mod+shift+l',
     keywords: ['library', 'projects', 'cite key', 'bibtex', 'sidebar', 'metadata'],
@@ -635,7 +800,7 @@ const ALL_COMMANDS: readonly Command[] = [
     // no identifier.
     enabled: (ctx) =>
       settings.onlineLookup && loaded(ctx) && (!activePaperKnown() || lookupable(activePaper())),
-    disabledReason: 'needs an open paper with a DOI or arXiv id, and online lookup on in Settings',
+    disabledReason: 'needs an open item with a DOI or arXiv id, and online lookup on in Settings',
     run: () => void lookUpActivePaper(),
   },
   {
@@ -645,18 +810,19 @@ const ALL_COMMANDS: readonly Command[] = [
     keywords: ['launch', 'screen', 'papers', 'library', 'bib'],
     enabled: () => true,
     run: () => {
-      updateSettings({ launchScreen: 'projects' });
+      showScreen('projects');
       goHome();
     },
   },
   {
     id: 'library.switchLaunchScreen',
-    title: 'Switch Launch Screen',
+    title: 'Switch Between Home and Projects',
     group: 'Library',
-    keywords: ['home', 'projects', 'toggle', 'start', 'recents'],
+    keywords: ['home', 'projects', 'toggle', 'start', 'recents', 'launch screen'],
     enabled: () => true,
+    // Moves this window only; the Launch screen preference is set in Settings.
     run: () => {
-      updateSettings({ launchScreen: settings.launchScreen === 'projects' ? 'home' : 'projects' });
+      showScreen(screen() === 'projects' ? 'home' : 'projects');
       goHome();
     },
   },
@@ -721,7 +887,7 @@ const ALL_COMMANDS: readonly Command[] = [
   },
   {
     id: 'settings.themeSystem',
-    title: 'Theme: Match System',
+    title: 'Theme: System',
     group: 'Settings',
     keywords: ['appearance', 'auto'],
     enabled: () => settings.theme !== 'system',
@@ -731,7 +897,7 @@ const ALL_COMMANDS: readonly Command[] = [
   },
   {
     id: 'tools.forgetContributedText',
-    title: 'Forget Text Contributed By Extensions',
+    title: 'Forget Text Contributed by Extensions',
     group: 'Tools',
     keywords: ['ocr', 'sidecar', 'recognised', 'discard'],
     enabled: loaded,
@@ -745,7 +911,9 @@ const ALL_COMMANDS: readonly Command[] = [
     title: 'Toggle Inverted Page Colors',
     group: 'Settings',
     keywords: ['dark', 'night', 'invert', 'appearance', 'contrast'],
-    enabled: () => true,
+    // The preference only takes effect under the dark theme (pagesInverted).
+    enabled: () => effectiveTheme() === 'dark',
+    disabledReason: 'only applies in the dark theme',
     checked: () => settings.invertPages,
     run: () => updateSettings({ invertPages: !settings.invertPages }),
   },
@@ -760,7 +928,7 @@ const ALL_COMMANDS: readonly Command[] = [
   },
   {
     id: 'forms.reset',
-    title: 'Reset Form',
+    title: 'Forms: Reset Form',
     group: 'Edit',
     keywords: ['form', 'fields', 'clear', 'defaults'],
     enabled: loaded,
@@ -810,7 +978,10 @@ const ALL_COMMANDS: readonly Command[] = [
     // than a second copy of that panel.
     keywords: ['find', 'papers', 'everything'],
     enabled: () => true,
-    run: () => goHome(),
+    run: () => {
+      showScreen('home');
+      goHome();
+    },
   },
 
   // ---- Navigate ------------------------------------------------------
@@ -824,9 +995,8 @@ const ALL_COMMANDS: readonly Command[] = [
       const tab = ctx.tab;
       const s = state(ctx);
       if (!tab || !s) return;
-      tab.viewport.requestScrollToPage(
-        Math.min(tab.viewport.state.currentPage + 1, s.pages.length - 1)
-      );
+      const vp = tab.viewport.state;
+      tab.viewport.requestScrollToPage(stepPage(s.pages.length, vp.pageLayout, vp.currentPage, 1));
     },
   },
   {
@@ -837,8 +1007,10 @@ const ALL_COMMANDS: readonly Command[] = [
     enabled: loaded,
     run: (ctx) => {
       const tab = ctx.tab;
-      if (!tab) return;
-      tab.viewport.requestScrollToPage(Math.max(tab.viewport.state.currentPage - 1, 0));
+      const s = state(ctx);
+      if (!tab || !s) return;
+      const vp = tab.viewport.state;
+      tab.viewport.requestScrollToPage(stepPage(s.pages.length, vp.pageLayout, vp.currentPage, -1));
     },
   },
   {

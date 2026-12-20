@@ -24,6 +24,7 @@ import SignaturesPanel from '../features/signatures/SignaturesPanel';
 import { engine } from '../lib/transport/engine';
 import { ui } from '../stores/uiStore';
 import { applyPageAppearance, followSettingsFromOtherWindows, settings } from '../stores/settings';
+import { screen } from '../stores/screenStore';
 import { installShortcuts } from './shortcuts';
 import { followSleepyIcon } from './sleepyIcon';
 import { installAppMenu } from './appMenu';
@@ -57,6 +58,11 @@ import ProjectsScreen from '../features/projects/ProjectsScreen';
 import { libraryStore } from '../features/citations/libraryStore';
 import { dropOverlayText, dropPointToCss, projectsDropTarget } from '../features/projects/dnd';
 import { addDroppedPdfs, isPdf } from '../features/projects/fileDrop';
+import {
+  dropOnThumbs,
+  hoverThumbFileDrop,
+  thumbFileDropAt,
+} from '../features/outline/thumbFileDrop';
 import { activeTab, tabsStore } from '../stores/tabsStore';
 import {
   acceptOfferedTab,
@@ -72,6 +78,7 @@ import { installPlatformTitlebar } from '../lib/titlebar';
 import PresentOverlay from '../features/present/PresentOverlay';
 import { installPresentKeys } from '../features/present/presentKeys';
 import { installPresentEvents } from '../features/present/presentStore';
+import { applyOcrProgress } from '../features/ocr/ocrStore';
 
 export default function App() {
   /** What the overlay says while a file is held over the window; null when
@@ -170,6 +177,21 @@ export default function App() {
 
     const stopLiveReload = startLiveReload();
     const stopCompare = startCompare();
+    // A scanned page's text was recognized: its text layer is fetched
+    // again (PageView keys on the page's OCR version) and an active search
+    // in its tab runs again over the new text.
+    let unlistenOcr: (() => void) | undefined;
+    void engine
+      .onOcrProgress((p) => {
+        applyOcrProgress(p);
+        if (p.page === null) return;
+        const tab = tabsStore.state.tabs.find((t) => t.documentStore.state.docId === p.docId);
+        tab?.searchStore.refresh();
+      })
+      .then((unlisten) => {
+        if (disposed) unlisten();
+        else unlistenOcr = unlisten;
+      });
 
     // Files the OS asked us to open (double-click, "Open With", Dock drop):
     // drain anything that arrived before we were ready to listen (cold
@@ -178,7 +200,7 @@ export default function App() {
     // Register first, then drain; native routing delivers to exactly one window.
     // Scoped to this window, not the plain `listen` from the event module:
     // that one subscribes with target Any, which receives events emitted to
-    // *every* window — a document handed to one window would be opened by all.
+    // *every* window - a document handed to one window would be opened by all.
     void getCurrentWindow()
       .listen<string[]>('file-open-requested', (event) => {
         for (const p of event.payload) void openInNewTabOrFocus(p);
@@ -216,7 +238,8 @@ export default function App() {
       });
 
     // Native file drag-drop. A PDF let go over the Projects screen is copied
-    // into the library — and filed, when let go on a project row; anywhere
+    // into the library - and filed, when let go on a project row; over the
+    // page thumbnails in edit mode its pages are inserted there; anywhere
     // else it opens in a tab (or focuses the one it is in). The position is
     // relative to the webview; dropPointToCss makes it the CSS pixels the
     // DOM hit-test wants.
@@ -226,20 +249,28 @@ export default function App() {
         const payload = event.payload;
         if (payload.type === 'leave') {
           setDropOverlay(null);
+          hoverThumbFileDrop(null);
           return;
         }
         const at = dropPointToCss(payload.position, window.devicePixelRatio, IS_MAC);
         const target = projectsDropTarget(at.x, at.y);
+        const insertAt = target ? null : thumbFileDropAt(at.x, at.y);
         if (payload.type !== 'drop') {
-          setDropOverlay(dropOverlayText(target));
+          hoverThumbFileDrop(insertAt);
+          setDropOverlay(
+            insertAt === null ? dropOverlayText(target) : 'Drop PDF to insert its pages'
+          );
           return;
         }
         setDropOverlay(null);
+        hoverThumbFileDrop(null);
+        const pdf = payload.paths.find(isPdf);
         if (target) {
           void addDroppedPdfs(payload.paths, target);
-        } else {
-          const pdf = payload.paths.find(isPdf);
-          if (pdf) void openInNewTabOrFocus(pdf);
+        } else if (insertAt !== null && pdf) {
+          dropOnThumbs(insertAt, pdf);
+        } else if (pdf) {
+          void openInNewTabOrFocus(pdf);
         }
       })
       .then((unlisten) => {
@@ -275,6 +306,8 @@ export default function App() {
 
     // apply persisted low-memory budget at startup
     if (settings.lowMemory) void engine.setLowMemory(true);
+    // Recognizing scanned pages is on in the engine unless turned off here.
+    if (!settings.recognizeText) void engine.setReaderOcr(false);
     // The engine decides whether a lookup may go out; the setting lives here.
     void engine.librarySetLookup(settings.onlineLookup, settings.lookupContact, settings.s2Key);
     void libraryStore.initializeLibrary();
@@ -294,6 +327,7 @@ export default function App() {
       unlistenProgress?.();
       stopLiveReload();
       stopCompare();
+      unlistenOcr?.();
       unlistenOpen?.();
       unlistenDrop?.();
       unlistenClose?.();
@@ -320,7 +354,7 @@ export default function App() {
                 {(tab) => {
                   // Sidebar state (open/mode) is window-level, so without this
                   // every open document would mount its own thumbnail list and
-                  // race the others for the one engine thread — for panels
+                  // race the others for the one engine thread - for panels
                   // nobody can see. The Viewer stays mounted either way and
                   // sheds its own page rasters internally.
                   const active = () => tab.id === tabsStore.state.activeId;
@@ -365,7 +399,7 @@ export default function App() {
             </div>
           </Show>
           <Show when={tabsStore.state.activeId === null}>
-            <Show when={settings.launchScreen === 'projects'} fallback={<HomeScreen />}>
+            <Show when={screen() === 'projects'} fallback={<HomeScreen />}>
               <ProjectsScreen />
             </Show>
           </Show>

@@ -3,6 +3,7 @@ import { createSignal } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 import { emit, listen } from '@tauri-apps/api/event';
 import { engine } from '../lib/transport/engine';
+import { isPageLayoutMode, type PageLayoutMode } from '../lib/coordinates/layout';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 export type LaunchScreen = 'home' | 'projects';
@@ -61,6 +62,18 @@ interface Settings {
   /** Whether an open document is reloaded by itself when another program
    * rewrites its file. Never over unsaved changes. */
   liveReload: boolean;
+  /** Whether SpeedyF looks on GitHub for new commits every few hours and
+   * says when there are some. Off by default: it goes online. It only
+   * checks; Install Update still pulls and builds. */
+  autoCheckUpdates: boolean;
+  /** The page layout a document opens in when it has none remembered of its
+   * own. Single pages by default. */
+  pageLayout: PageLayoutMode;
+  /** Whether the pages of a scanned PDF that have no text are read with
+   * the system's text recognition (macOS Vision), so they can be selected,
+   * copied and searched. On by default: it runs on this Mac, nothing goes
+   * online. */
+  recognizeText: boolean;
 }
 
 const KEY = 'speedyf-settings';
@@ -114,6 +127,9 @@ function load(): Settings {
         timestampUrl: typeof parsed.timestampUrl === 'string' ? parsed.timestampUrl : '',
         restoreWindows: parsed.restoreWindows !== false,
         liveReload: parsed.liveReload !== false,
+        autoCheckUpdates: parsed.autoCheckUpdates === true,
+        pageLayout: isPageLayoutMode(parsed.pageLayout) ? parsed.pageLayout : 'single',
+        recognizeText: parsed.recognizeText !== false,
       };
     }
   } catch {
@@ -138,6 +154,9 @@ function load(): Settings {
     timestampUrl: '',
     restoreWindows: true,
     liveReload: true,
+    autoCheckUpdates: false,
+    pageLayout: 'single',
+    recognizeText: true,
   };
 }
 
@@ -171,6 +190,9 @@ export function updateSettings(patch: Partial<Settings>) {
         timestampUrl: settings.timestampUrl,
         restoreWindows: settings.restoreWindows,
         liveReload: settings.liveReload,
+        autoCheckUpdates: settings.autoCheckUpdates,
+        pageLayout: settings.pageLayout,
+        recognizeText: settings.recognizeText,
       })
     );
   } catch {
@@ -216,6 +238,13 @@ export function followSettingsFromOtherWindows(): () => void {
 export function applyLowMemory(value: boolean) {
   updateSettings({ lowMemory: value });
   void engine.setLowMemory(value);
+}
+
+/** Recognizing text in scans is done by the engine, which has to be told.
+ * Every surface that changes it goes through here. */
+export function applyRecognizeText(value: boolean) {
+  updateSettings({ recognizeText: value });
+  void engine.setReaderOcr(value).catch(() => undefined);
 }
 
 /** The OS preference, as a signal.

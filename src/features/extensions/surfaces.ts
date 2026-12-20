@@ -8,7 +8,7 @@
  * appears for a document the pane's `when` does not hold for: an unfiled
  * PDF has no drawer and no toggle. */
 import { createSignal } from 'solid-js';
-import { settings, updateSettings } from '../../stores/settings';
+import { showScreen } from '../../stores/screenStore';
 import { activeTab } from '../../stores/tabsStore';
 import { goHome } from '../document/tabsController';
 import { projectsStore } from '../projects/projectsStore';
@@ -137,7 +137,7 @@ export function openProjectView(
   projectsStore.selectGhost(null);
   setChosenProjectPane(viewId);
   requestDetails();
-  if (settings.launchScreen !== 'projects') updateSettings({ launchScreen: 'projects' });
+  showScreen('projects');
   goHome();
   if (offset !== undefined) {
     revealInEditor(

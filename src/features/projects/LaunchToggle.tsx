@@ -1,12 +1,11 @@
-/** Home | Projects. The one control both launch screens share.
+/** Home | Projects. The one control both screens share.
  *
- * It writes the setting rather than a local signal because App picks the
- * screen from the setting: the "launch screen" is simply whichever one was
- * showing last, which is also what the user would expect to come back to.
- * See projects.md §5. */
+ * It moves this window between the two and leaves the "Launch screen"
+ * setting alone: that preference is changed in Settings only, and decides
+ * what a new window starts on (screenStore.ts). */
 import { For } from 'solid-js';
-import { settings, updateSettings } from '../../stores/settings';
 import type { LaunchScreen } from '../../stores/settings';
+import { screen, showScreen } from '../../stores/screenStore';
 
 const OPTIONS: { id: LaunchScreen; label: string }[] = [
   { id: 'home', label: 'Home' },
@@ -18,16 +17,16 @@ export default function LaunchToggle(props: { class?: string }) {
     <div
       class={`projects-launch-toggle${props.class ? ` ${props.class}` : ''}`}
       role="radiogroup"
-      aria-label="Launch screen"
+      aria-label="Screen"
     >
       <For each={OPTIONS}>
         {(option) => (
           <button
             type="button"
             role="radio"
-            aria-checked={settings.launchScreen === option.id}
-            classList={{ 'is-active': settings.launchScreen === option.id }}
-            onClick={() => updateSettings({ launchScreen: option.id })}
+            aria-checked={screen() === option.id}
+            classList={{ 'is-active': screen() === option.id }}
+            onClick={() => showScreen(option.id)}
           >
             {option.label}
           </button>

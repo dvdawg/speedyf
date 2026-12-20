@@ -40,7 +40,7 @@
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
-  z-index: 40;
+  z-index: var(--z-popover);
   width: 232px;
   padding: 4px;
   display: flex;
@@ -104,8 +104,8 @@
 
 .sign-menu-remove {
   flex: none;
-  width: 24px;
-  height: 24px;
+  width: var(--control-md);
+  height: var(--control-md);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -119,7 +119,7 @@
 .sign-menu-remove:hover,
 .sign-menu-remove:focus-visible {
   background: var(--row-hover);
-  color: var(--danger);
+  color: var(--danger-ink);
   outline: none;
 }
 
@@ -165,7 +165,7 @@
 }
 
 .sign-modes button {
-  height: 24px;
+  height: var(--control-md);
   padding: 0 12px;
   border: none;
   border-radius: var(--radius-s);
@@ -320,7 +320,7 @@
 
 .modal .sign-error {
   margin: 0 0 10px;
-  color: var(--danger);
+  color: var(--danger-ink);
   font-size: var(--fs-sm);
 }
 

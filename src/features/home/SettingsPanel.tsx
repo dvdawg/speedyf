@@ -17,15 +17,18 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { engine, isEngineError } from '../../lib/transport/engine';
 import {
   applyLowMemory,
+  applyRecognizeText,
   effectiveTheme,
   settings,
   sleepyActive,
   updateSettings,
 } from '../../stores/settings';
 import type { DateFormat, LaunchScreen, SleepyMode, ThemePref } from '../../stores/settings';
+import type { PageLayoutMode } from '../../lib/coordinates/layout';
 import type { BibtexOptions, LibraryBackup, LibraryDataInfo } from '../../types/engine';
 import { formatDate } from './format';
 import UpdateSetting from '../update/UpdateSetting';
+import { OCR_AVAILABLE } from '../ocr/ocrStore';
 
 const message = (error: unknown) =>
   isEngineError(error) ? error.message : error instanceof Error ? error.message : String(error);
@@ -245,6 +248,25 @@ export default function SettingsPanel() {
         </div>
 
         <div class="home-setting">
+          <label class="home-setting-text" for="setting-page-layout">
+            <span class="home-setting-title">Page layout</span>
+            <span class="home-setting-desc">
+              How a document opens the first time. View &gt; Page Layout changes it for one
+              document, and that choice is remembered.
+            </span>
+          </label>
+          <select
+            id="setting-page-layout"
+            value={settings.pageLayout}
+            onInput={(e) => updateSettings({ pageLayout: e.currentTarget.value as PageLayoutMode })}
+          >
+            <option value="single">Single Page</option>
+            <option value="two">Two Pages</option>
+            <option value="two-cover">Two Pages with Cover</option>
+          </select>
+        </div>
+
+        <div class="home-setting">
           <label class="home-setting-text" for="setting-date-format">
             <span class="home-setting-title">Date format</span>
             <span class="home-setting-desc">
@@ -346,6 +368,24 @@ export default function SettingsPanel() {
             type="checkbox"
             checked={settings.lowMemory}
             onInput={(e) => applyLowMemory(e.currentTarget.checked)}
+          />
+        </div>
+
+        <div class="home-setting">
+          <label class="home-setting-text" for="setting-recognize-text">
+            <span class="home-setting-title">Recognize text in scanned PDFs</span>
+            <span class="home-setting-desc">
+              {OCR_AVAILABLE
+                ? 'Read the pages of a scan that have no text, so they can be selected, copied and searched. Runs on this Mac in the background; nothing goes online.'
+                : 'Reading the text of scanned pages is available on macOS only.'}
+            </span>
+          </label>
+          <input
+            id="setting-recognize-text"
+            type="checkbox"
+            disabled={!OCR_AVAILABLE}
+            checked={OCR_AVAILABLE && settings.recognizeText}
+            onInput={(e) => applyRecognizeText(e.currentTarget.checked)}
           />
         </div>
 
@@ -460,6 +500,53 @@ export default function SettingsPanel() {
             value={settings.s2Key}
             onChange={(e) => setS2Key(e.currentTarget.value)}
           />
+        </div>
+
+        <div class="home-setting">
+          <div class="home-setting-text">
+            <span class="home-setting-title">Trusted link sites</span>
+            <span class="home-setting-desc">
+              Sites you chose "Don't ask again" for: their links open without asking. Remove one to
+              be asked again.
+            </span>
+          </div>
+          <div class="library-setting-value" role="group" aria-label="Trusted link sites">
+            <Show
+              when={settings.trustedLinkHosts.length > 0}
+              fallback={<span class="library-setting-path">None</span>}
+            >
+              <For each={settings.trustedLinkHosts}>
+                {(host) => (
+                  <div class="library-setting-actions">
+                    <span class="library-setting-path" title={host}>
+                      {host}
+                    </span>
+                    <button
+                      type="button"
+                      class="secondary-btn"
+                      aria-label={`Remove ${host}`}
+                      onClick={() =>
+                        updateSettings({
+                          trustedLinkHosts: settings.trustedLinkHosts.filter((h) => h !== host),
+                        })
+                      }
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
+              </For>
+              <div class="library-setting-actions">
+                <button
+                  type="button"
+                  class="secondary-btn"
+                  onClick={() => updateSettings({ trustedLinkHosts: [] })}
+                >
+                  Forget all
+                </button>
+              </div>
+            </Show>
+          </div>
         </div>
 
         <div class="home-setting">

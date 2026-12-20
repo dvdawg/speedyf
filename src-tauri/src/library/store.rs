@@ -102,6 +102,44 @@ pub struct PaperStore {
     last_flush: Instant,
     /// The user's last actions, for undo (`journal`). Memory only.
     pub(super) journal: Journal,
+    /// `library.json` as this store last read or wrote it, so a save can
+    /// tell that someone else (another machine, through a synced folder)
+    /// wrote it since, rather than silently writing over their changes.
+    on_disk: OnDisk,
+    /// `library.json` could not be parsed at load and is left in place,
+    /// read-only; restoring a backup is still allowed, since that is how it
+    /// is recovered.
+    corrupt_on_load: bool,
+}
+
+/// What `library.json` looked like when this store last read or wrote it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct OnDisk {
+    /// Modified time and length; None when there was no file.
+    stamp: Option<(SystemTime, u64)>,
+    /// A hash of the bytes, to tell a touched file from a rewritten one.
+    hash: Option<u64>,
+}
+
+impl OnDisk {
+    fn of(path: &Path, bytes: Option<&[u8]>) -> Self {
+        Self {
+            stamp: file_stamp(path),
+            hash: bytes.map(hash_bytes),
+        }
+    }
+}
+
+fn file_stamp(path: &Path) -> Option<(SystemTime, u64)> {
+    let meta = fs::metadata(path).ok()?;
+    Some((meta.modified().ok()?, meta.len()))
+}
+
+fn hash_bytes(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
 }
 
 impl PaperStore {
@@ -110,10 +148,11 @@ impl PaperStore {
             log::warn!("cannot create app-data directory for the paper library: {error}");
         }
         let app_data_dir = app_data_dir.canonicalize().unwrap_or(app_data_dir);
-        let (data_dir, unavailable) = match read_pointer(&app_data_dir) {
-            Pointer::Default => (app_data_dir.clone(), false),
-            Pointer::Dir(dir) => (dir, false),
-            Pointer::Unavailable(dir) => (dir, true),
+        let (data_dir, unavailable, pointer_error) = match read_pointer(&app_data_dir) {
+            Pointer::Default => (app_data_dir.clone(), false, None),
+            Pointer::Dir(dir) => (dir, false, None),
+            Pointer::Unavailable(dir) => (dir, true, None),
+            Pointer::Unreadable(error) => (app_data_dir.clone(), true, Some(error)),
         };
         let mut store = Self {
             app_data_dir,
@@ -129,7 +168,19 @@ impl PaperStore {
             bib_errors: Vec::new(),
             last_flush: Instant::now(),
             journal: Journal::default(),
+            on_disk: OnDisk::default(),
+            corrupt_on_load: false,
         };
+        if let Some(error) = pointer_error {
+            // Where the library lives is unknown. The copy in app data may
+            // be stale (the pointer moved it elsewhere), so writing to it
+            // would fork the library just as below.
+            log::warn!("cannot read {POINTER_FILE}: {error}; papers and projects are read-only");
+            store.write_block = Some(format!(
+                "the record of where the library data folder is ({POINTER_FILE}) cannot be read ({error}); papers and projects are read-only until you choose the folder again in Settings"
+            ));
+            return store;
+        }
         if unavailable {
             // Falling back to the copy left in app data would quietly fork
             // the library: edits made here would be stranded the moment the
@@ -146,7 +197,14 @@ impl PaperStore {
             return store;
         }
         let path = store.file_path();
-        match read_library_file(&path) {
+        let bytes = fs::read(&path);
+        store.on_disk = OnDisk::of(&path, bytes.as_deref().ok());
+        let loaded = match bytes {
+            Ok(bytes) => read_library_bytes(&bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Loaded::Missing,
+            Err(error) => Loaded::Unreadable(error.to_string()),
+        };
+        match loaded {
             Loaded::Missing => {}
             Loaded::Ok(file) => {
                 store.papers = file.papers;
@@ -179,27 +237,26 @@ impl PaperStore {
                 ));
             }
             Loaded::Corrupt(error) => {
-                // Set the file aside rather than write over it: whatever is
-                // in there may still be recoverable by hand, and a fresh
-                // empty file is not worth losing it for.
+                // Never start empty and writable over it: in a synced folder
+                // this may be a half-delivered copy, and the next save would
+                // replace every machine's library with nothing. Keep a copy
+                // aside (it may be recoverable by hand), leave the file in
+                // place, and stay read-only until a backup is restored, the
+                // folder is changed, or the file is fixed and the app
+                // restarted.
                 let aside =
                     path.with_file_name(format!("{LIBRARY_FILE}.corrupt-{}", now_unix_ms()));
-                match fs::rename(&path, &aside) {
-                    Ok(()) => log::warn!(
-                        "cannot read {}: {error}; moved it to {} and starting empty",
-                        path.display(),
-                        aside.display()
-                    ),
-                    Err(rename_error) => {
-                        log::warn!(
-                            "cannot read {}: {error}; and cannot move it aside: {rename_error}",
-                            path.display()
-                        );
-                        store.write_block = Some(format!(
-                            "library.json cannot be read ({error}) and could not be moved aside ({rename_error})"
-                        ));
-                    }
+                if let Err(copy_error) = fs::copy(&path, &aside) {
+                    log::warn!("cannot keep a copy of the unreadable library: {copy_error}");
                 }
+                log::warn!(
+                    "cannot read {}: {error}; papers and projects are read-only",
+                    path.display()
+                );
+                store.corrupt_on_load = true;
+                store.write_block = Some(format!(
+                    "library.json cannot be read ({error}); papers and projects are read-only until you restore a backup in Settings"
+                ));
             }
             Loaded::Unreadable(error) => {
                 log::warn!("cannot read {}: {error}", path.display());
@@ -266,7 +323,9 @@ impl PaperStore {
         self.refresh_persons();
         let path = self.file_path();
         let bytes = self.serialized()?;
+        self.check_not_changed_elsewhere(&path, &bytes)?;
         write_atomically(&path, &bytes)?;
+        self.on_disk = OnDisk::of(&path, Some(&bytes));
         self.dirty = false;
         self.last_flush = Instant::now();
         // A backup is a convenience: one that cannot be written never fails
@@ -279,6 +338,40 @@ impl PaperStore {
             log::warn!("cannot back up the library: {error}");
         }
         Ok(())
+    }
+
+    /// Refuse to write over a `library.json` someone else wrote since this
+    /// store read or wrote it: another machine's edits arriving through a
+    /// synced folder. There is no record-level merge, so rather than pick a
+    /// winner, this session's records are written beside it as
+    /// `library.json.conflict-<ms>` and the store goes read-only until the
+    /// app is restarted and loads the newer file. A file only touched (same
+    /// bytes, new time) or removed is not a conflict.
+    fn check_not_changed_elsewhere(&mut self, path: &Path, bytes: &[u8]) -> AppResult<()> {
+        let stamp = file_stamp(path);
+        if stamp == self.on_disk.stamp || stamp.is_none() {
+            return Ok(());
+        }
+        let now = fs::read(path).ok();
+        if now.is_none() || now.as_deref().map(hash_bytes) == self.on_disk.hash {
+            self.on_disk.stamp = stamp;
+            return Ok(());
+        }
+        let aside = path.with_file_name(format!("{LIBRARY_FILE}.conflict-{}", now_unix_ms()));
+        let kept = match write_atomically(&aside, bytes) {
+            Ok(()) => format!("this session's library was saved to {}", aside.display()),
+            Err(error) => format!("this session's library could not be saved aside: {error}"),
+        };
+        log::warn!(
+            "{} changed on disk since it was loaded; {kept}",
+            path.display()
+        );
+        let reason = format!(
+            "library.json was changed by another copy of SpeedyF (a synced folder?) and was not written over; {kept}. Restart SpeedyF to load the other copy's changes"
+        );
+        self.write_block = Some(reason.clone());
+        self.dirty = false;
+        Err(AppError::Unsupported(reason))
     }
 
     /// `library.json` as a save writes it.
@@ -338,7 +431,9 @@ impl PaperStore {
     /// a restore can itself be undone; then the records are replaced in
     /// memory and the caller's save writes them to disk.
     pub fn restore_backup(&mut self, file: &str) -> AppResult<()> {
-        self.ensure_writable()?;
+        if !self.corrupt_on_load {
+            self.ensure_writable()?;
+        }
         if backup::parse_name(file).is_none() {
             return Err(AppError::Internal(format!(
                 "{file} is not a library backup"
@@ -368,6 +463,12 @@ impl PaperStore {
         }
         self.persons = restored.persons.loaded();
         self.clear_journal();
+        if self.corrupt_on_load {
+            // The unreadable file was copied aside at load; the restored
+            // records replace it.
+            self.corrupt_on_load = false;
+            self.write_block = None;
+        }
         self.mark_dirty();
         Ok(())
     }
@@ -397,6 +498,11 @@ impl PaperStore {
     /// Where `library.json` (and the project files beside it) live.
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
+    }
+
+    /// App data, where the folder list (`library-root.json`) lives.
+    pub(super) fn app_data_dir(&self) -> &Path {
+        &self.app_data_dir
     }
 
     pub fn data_info(&self) -> LibraryDataInfoDto {
@@ -442,6 +548,22 @@ impl PaperStore {
                             dir.display()
                         ))
                     })?;
+                    // Read-only means nothing was loaded: memory is empty,
+                    // and the next save would write that over the copy.
+                    // Load the copy instead, or undo it.
+                    if !self.writable() {
+                        match read_library_file(&target) {
+                            Loaded::Ok(file) => {
+                                adopted = Some((file.papers, file.projects, file.bibtex_options));
+                            }
+                            _ => {
+                                let _ = fs::remove_file(&target);
+                                return Err(AppError::Unsupported(
+                                    "the current library.json cannot be read by this build, so it cannot be moved".into(),
+                                ));
+                            }
+                        }
+                    }
                 } else {
                     // Nothing to copy: the old folder is unavailable, or
                     // nothing was ever saved. What is in memory is then
@@ -464,6 +586,9 @@ impl PaperStore {
         write_pointer(&self.app_data_dir, &dir)?;
         self.data_dir = dir;
         self.write_block = None;
+        self.corrupt_on_load = false;
+        let path = self.file_path();
+        self.on_disk = OnDisk::of(&path, fs::read(&path).ok().as_deref());
         self.backup.reset();
         if let Some((papers, projects, bibtex_options)) = adopted {
             self.papers = papers;
@@ -514,14 +639,20 @@ fn read_library_bytes(bytes: &[u8]) -> Loaded {
     }
 }
 
-fn write_atomically(path: &Path, bytes: &[u8]) -> AppResult<()> {
+/// Write `bytes` to `path` through a temp file beside it and a rename, so
+/// a crash leaves the old file or the new one, never half of either.
+pub(super) fn write_atomically(path: &Path, bytes: &[u8]) -> AppResult<()> {
     let dir = path
         .parent()
         .ok_or_else(|| AppError::Io(format!("{} has no parent folder", path.display())))?;
     fs::create_dir_all(dir)
         .map_err(|error| AppError::Io(format!("cannot create {}: {error}", dir.display())))?;
+    let prefix = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| LIBRARY_FILE.to_owned());
     let mut temp = tempfile::Builder::new()
-        .prefix(LIBRARY_FILE)
+        .prefix(&prefix)
         .suffix(".tmp")
         .tempfile_in(dir)
         .map_err(|error| AppError::Io(format!("cannot write in {}: {error}", dir.display())))?;
@@ -546,18 +677,20 @@ enum Pointer {
     /// Pointed at a folder that is not there right now: an unmounted drive,
     /// a sync folder not yet set up on this machine.
     Unavailable(PathBuf),
+    /// A pointer that is there but cannot be read or parsed: where the
+    /// library lives is unknown, so it is not taken to be app data.
+    Unreadable(String),
 }
 
 fn read_pointer(app_data_dir: &Path) -> Pointer {
-    let Ok(bytes) = fs::read(app_data_dir.join(POINTER_FILE)) else {
-        return Pointer::Default;
+    let bytes = match fs::read(app_data_dir.join(POINTER_FILE)) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Pointer::Default,
+        Err(error) => return Pointer::Unreadable(error.to_string()),
     };
     let pointer: DataDirPointer = match serde_json::from_slice(&bytes) {
         Ok(pointer) => pointer,
-        Err(error) => {
-            log::warn!("ignoring unreadable {POINTER_FILE}: {error}");
-            return Pointer::Default;
-        }
+        Err(error) => return Pointer::Unreadable(error.to_string()),
     };
     match pointer.dir.canonicalize() {
         Ok(dir) if dir.is_dir() => Pointer::Dir(dir),
@@ -581,8 +714,7 @@ fn write_pointer(app_data_dir: &Path, data_dir: &Path) -> AppResult<()> {
         dir: data_dir.to_path_buf(),
     })
     .map_err(|error| AppError::Internal(format!("cannot serialize {POINTER_FILE}: {error}")))?;
-    fs::write(&path, bytes)
-        .map_err(|error| AppError::Io(format!("cannot write {}: {error}", path.display())))
+    write_atomically(&path, &bytes)
 }
 
 pub(crate) fn now_unix_secs() -> u64 {
@@ -688,6 +820,32 @@ mod tests {
         store.papers.push(paper);
         store.create_project("Thesis").expect("create project");
         store
+    }
+
+    #[test]
+    fn a_corrupt_pointer_is_read_only_not_a_revert_to_app_data() {
+        let app_data = tempfile::tempdir().expect("app data");
+        let elsewhere = tempfile::tempdir().expect("data folder");
+        store_with_one_paper(app_data.path()).save().unwrap();
+        fs::write(app_data.path().join(POINTER_FILE), b"{\"dir\": \"/Us").unwrap();
+        let mut store = PaperStore::load(app_data.path().to_path_buf());
+        assert!(
+            store.papers.is_empty(),
+            "the stale app-data copy is not adopted"
+        );
+        assert!(!store.writable());
+        assert!(store.create_project("P").is_err());
+        // Choosing the folder again writes a fresh pointer and lifts it.
+        store.move_data(elsewhere.path().to_path_buf()).unwrap();
+        assert!(store.writable());
+        let reloaded = PaperStore::load(app_data.path().to_path_buf());
+        assert!(reloaded.writable());
+        assert_eq!(
+            reloaded.data_dir(),
+            elsewhere.path().canonicalize().unwrap()
+        );
+        // The app-data copy came along and was loaded, not emptied by a save.
+        assert_eq!(reloaded.papers.len(), 1);
     }
 
     #[test]
@@ -862,8 +1020,9 @@ mod tests {
 
         let mut store = PaperStore::load(app_data.path().to_path_buf());
         assert!(store.papers.is_empty());
-        assert!(store.writable());
-        store.save().expect("a fresh file can be written");
+        assert!(!store.writable(), "an empty library is not written over it");
+        assert!(store.save().is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"{not json");
 
         let aside: Vec<_> = fs::read_dir(app_data.path())
             .unwrap()
@@ -876,6 +1035,64 @@ mod tests {
             fs::read(app_data.path().join(&aside[0])).unwrap(),
             b"{not json"
         );
+    }
+
+    #[test]
+    fn a_corrupt_file_is_recovered_by_restoring_a_backup() {
+        let app_data = tempfile::tempdir().expect("app data");
+        let mut store = store_with_one_paper(app_data.path());
+        store.save().unwrap();
+        let dir = backup::dir_of(app_data.path());
+        let name = backup::write(&dir, 1_700_000_000, &store.serialized().unwrap()).unwrap();
+        fs::write(app_data.path().join(LIBRARY_FILE), b"{torn").unwrap();
+
+        let mut store = PaperStore::load(app_data.path().to_path_buf());
+        assert!(!store.writable());
+        store
+            .restore_backup(&name)
+            .expect("restore lifts the block");
+        assert!(store.writable());
+        store.save().unwrap();
+        let reloaded = PaperStore::load(app_data.path().to_path_buf());
+        assert_eq!(reloaded.papers.len(), 1);
+        assert!(reloaded.writable());
+    }
+
+    #[test]
+    fn a_file_another_machine_wrote_is_not_written_over() {
+        let app_data = tempfile::tempdir().expect("app data");
+        let mut store = store_with_one_paper(app_data.path());
+        store.save().unwrap();
+        let path = app_data.path().join(LIBRARY_FILE);
+
+        // Only touched (same bytes, a sync client's new time): still ours.
+        let same = fs::read(&path).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        fs::write(&path, &same).unwrap();
+        store.create_project("Second").unwrap();
+        store.save().expect("a touch is not a conflict");
+
+        // Rewritten elsewhere: refused, and nothing of either is lost.
+        let mut other = PaperStore::load(app_data.path().to_path_buf());
+        other.create_project("From the other machine").unwrap();
+        other.save().unwrap();
+        let theirs = fs::read(&path).unwrap();
+        store.create_project("Third").unwrap();
+        assert!(store.save().is_err());
+        assert!(!store.writable());
+        assert_eq!(fs::read(&path).unwrap(), theirs);
+        let conflict: Vec<PathBuf> = fs::read_dir(app_data.path())
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("library.json.conflict-"))
+            })
+            .collect();
+        assert_eq!(conflict.len(), 1);
+        let kept = String::from_utf8(fs::read(&conflict[0]).unwrap()).unwrap();
+        assert!(kept.contains("Third"));
     }
 
     #[test]

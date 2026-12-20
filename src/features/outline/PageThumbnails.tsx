@@ -1,7 +1,9 @@
 /** Thumbnail list: virtualized (only near-viewport thumbs mount an <img>),
- * current-page tracking, click navigation, and edit-mode page operations
- * (drag reorder, rotate, duplicate, delete, add blank page). Auto-scrolls to
- * keep the current page's thumbnail in view as the main viewer scrolls. */
+ * current-page tracking, click navigation and selection (pageSelection.ts),
+ * and edit-mode page operations on the selection (drag reorder, rotate,
+ * duplicate, delete, add blank page, a PDF dropped from the desktop inserted
+ * at the drop line). Auto-scrolls to keep the current page's thumbnail in
+ * view as the main viewer scrolls. */
 import {
   createEffect,
   createMemo,
@@ -39,6 +41,30 @@ import { popupMenu } from '../../lib/nativeMenu';
 import ThumbMarks, { ThumbCount } from '../compare/ThumbMarks';
 import { comparing } from '../compare/compareStore';
 import { thumbnailMenuEntries } from '../viewer/pageMenu';
+import { beginPointerDrag } from '../projects/pointerDrag';
+import { pageLabelsOf } from '../viewer/pageLabelsStore';
+import { pageDisplayLabel } from '../../lib/pageLabels';
+import { thumbDropIndex } from './thumbDrop';
+import { rasterSource } from '../document/pageOps';
+import {
+  canDeletePages,
+  deletePages,
+  duplicatePages,
+  insertPagesFromFile,
+  movePages,
+  movesPages,
+  rotatePages,
+} from '../editor/pageActions';
+import {
+  clickSelection,
+  NO_SELECTION,
+  pageSelectionOf,
+  selectAllPages,
+  showsSelection,
+  targetsFor,
+} from './pageSelection';
+import { registerThumbFileDrop } from './thumbFileDrop';
+import { IS_MAC } from '../../lib/platform';
 
 const THUMB_W = 148;
 const SLOT_PAD = 30; // label + spacing
@@ -48,13 +74,28 @@ export default function PageThumbnails() {
   const tab = useContext(TabContext)!;
   const { documentStore, viewport: vp, zoom } = tab;
   const doc = documentStore.state;
+  const labels = createMemo(() => pageLabelsOf(doc));
   let scroller!: HTMLDivElement;
   const [scrollTop, setScrollTop] = createSignal(0);
   const [viewH, setViewH] = createSignal(600);
-  const [dragIndex, setDragIndex] = createSignal<number | null>(null);
+  /** Where a reorder drag would insert the page: before that index, or
+   * after the last page at the page count. */
   const [dropIndex, setDropIndex] = createSignal<number | null>(null);
   const [panPage, setPanPage] = createSignal<number | null>(null);
   const [zoomPage, setZoomPage] = createSignal<number | null>(null);
+  const [selection, setSelection] = pageSelectionOf(tab);
+  const pageIds = () => doc.pages.map((p) => p.id);
+  const isSelected = (i: number) => {
+    const sel = selection();
+    const id = doc.pages[i]?.id;
+    return id !== undefined && sel.ids.has(id) && showsSelection(sel, vp.state.editMode);
+  };
+  /** What an operation on page `i` acts on: the selection, if `i` is in it. */
+  const targets = (i: number) => targetsFor(selection(), pageIds(), i);
+  const countLabel = (i: number, single: string, several: (n: number) => string) => {
+    const n = targets(i).length;
+    return n > 1 ? several(n) : single;
+  };
 
   onMount(() => {
     setViewH(scroller.clientHeight || 600);
@@ -334,28 +375,95 @@ export default function PageThumbnails() {
 
   const thumbUrl = (i: number) => {
     const g = geom()[i];
-    if (!g || g.srcIndex === null) return null;
-    const p = doc.pages[i]!;
+    const p = doc.pages[i];
+    const from = rasterSource(p, doc);
+    if (!g || !p || !from) return null;
     const rotW = g.rot % 180 === 0 ? p.widthPt : p.heightPt;
     const scale = (THUMB_W * vp.state.dpr) / rotW;
     const scaleMilli = Math.max(20, Math.round((scale * 1000) / 10) * 10);
     return renderUrl({
-      docId: doc.docId,
-      srcIndex: g.srcIndex,
+      docId: from.docId,
+      srcIndex: from.srcIndex,
       rotation: g.rot,
       scaleMilli,
-      generation: doc.generation,
+      generation: from.generation,
       kind: 'thumb',
       invert: pagesInverted(),
     });
   };
 
-  const reorderTo = (from: number, to: number) => {
-    if (from === to || from + 1 === to) return;
-    const page = doc.pages[from];
-    if (!page) return;
-    const target = to > from ? to - 1 : to;
-    documentStore.apply({ type: 'reorder', pageId: page.id, toIndex: target });
+  /** The insertion index under a point, or null outside the list. */
+  const dropIndexAt = (x: number, y: number): number | null => {
+    const rect = scroller.getBoundingClientRect();
+    if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null;
+    return thumbDropIndex(layout(), y - rect.top + scroller.scrollTop);
+  };
+
+  /** A reorder drag, in edit mode: the page, or the whole selection when
+   * the page is part of one. Pointer events, not HTML5 drag and drop, which
+   * the webview hands to the native file drop (see pointerDrag.ts). */
+  const startReorder = (e: PointerEvent, from: number) => {
+    if (!vp.state.editMode) return;
+    const moving = targets(from);
+    beginPointerDrag<number>(e, {
+      label: moving.length > 1 ? `${moving.length} pages` : `Page ${from + 1}`,
+      // The thumbnail itself is a button; only the controls beside it, and
+      // the context menu's own press, keep their pointer.
+      ignore: '.thumb-ops',
+      targetAt: (x, y) => {
+        const to = dropIndexAt(x, y);
+        return to === null || !movesPages(tab, moving, to) ? null : to;
+      },
+      onHover: setDropIndex,
+      onDrop: (to) => movePages(tab, moving, to),
+    });
+  };
+
+  // A PDF dropped from the desktop onto the list in edit mode inserts its
+  // pages at the line (see thumbFileDrop.ts); elsewhere it opens as a tab.
+  createEffect(() => {
+    if (!vp.state.editMode || !doc.loaded) return;
+    const unregister = registerThumbFileDrop({
+      indexAt: dropIndexAt,
+      hover: setDropIndex,
+      drop: (index, path) => void insertPagesFromFile(tab, index, path),
+    });
+    onCleanup(unregister);
+  });
+
+  const select = (e: MouseEvent, i: number) => {
+    const mods = { range: e.shiftKey, toggle: IS_MAC ? e.metaKey : e.ctrlKey };
+    setSelection(clickSelection(selection(), pageIds(), i, mods));
+    // A plain click is also navigation; one that edits the selection is not.
+    if (!mods.range && !mods.toggle) jumpToPage(tab, i);
+  };
+
+  /** Keys while the list has focus: select all, clear, and in edit mode
+   * delete the selected pages. Stopped here, so the document's own Delete
+   * (a selected annotation) and the webview's Select All never see them. */
+  const onListKey = (e: KeyboardEvent) => {
+    const mod = IS_MAC ? e.metaKey : e.ctrlKey;
+    if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      e.stopPropagation();
+      setSelection(selectAllPages(pageIds()));
+      return;
+    }
+    const sel = selection();
+    if (!showsSelection(sel, vp.state.editMode)) return;
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      setSelection(NO_SELECTION);
+      return;
+    }
+    if (vp.state.editMode && !mod && (e.key === 'Delete' || e.key === 'Backspace')) {
+      e.preventDefault();
+      e.stopPropagation();
+      deletePages(
+        tab,
+        pageIds().filter((id) => sel.ids.has(id))
+      );
+    }
   };
 
   return (
@@ -366,13 +474,18 @@ export default function PageThumbnails() {
         onScroll={() => setScrollTop(scroller.scrollTop)}
         onWheel={userScrolled}
         onTouchStart={userScrolled}
+        tabindex="-1"
         onKeyDown={(e) => {
           if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key))
             userScrolled();
+          onListKey(e);
         }}
         onPointerDown={(e) => {
           // A press on the scrollbar itself lands on the scroller, not a thumb.
           if (e.target === scroller) userScrolled();
+          // WebKit gives a clicked button no focus; the list takes it, so
+          // its keys (Select All, Delete) reach it.
+          if (!(e.target as Element).closest('.thumb-ops')) scroller.focus({ preventScroll: true });
         }}
       >
         <div style={{ height: `${layout().totalH}px`, position: 'relative' }}>
@@ -385,34 +498,25 @@ export default function PageThumbnails() {
                     class="thumb-slot"
                     classList={{
                       'is-current': vp.state.currentPage === i,
-                      'is-drop-target': dropIndex() === i,
+                      'is-selected': isSelected(i),
+                      'is-drop-before': dropIndex() === i,
+                      'is-drop-after': i === doc.pages.length - 1 && dropIndex() === i + 1,
                     }}
                     style={{ top: `${layout().tops[i]}px`, height: `${layout().heights[i]}px` }}
-                    draggable={vp.state.editMode}
-                    onDragStart={(e) => {
-                      setDragIndex(i);
-                      e.dataTransfer!.effectAllowed = 'move';
-                      e.dataTransfer!.setData('text/plain', String(i));
-                    }}
-                    onDragOver={(e) => {
-                      if (dragIndex() === null) return;
-                      e.preventDefault();
-                      setDropIndex(i);
-                    }}
-                    onDragLeave={() => setDropIndex((d) => (d === i ? null : d))}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      const from = dragIndex();
-                      setDragIndex(null);
-                      setDropIndex(null);
-                      if (from !== null) reorderTo(from, i);
-                    }}
-                    onDragEnd={() => {
-                      setDragIndex(null);
-                      setDropIndex(null);
-                    }}
+                    onPointerDown={(e) => startReorder(e, i)}
                     onContextMenu={(e) => {
                       e.preventDefault();
+                      // A page outside the selection is taken on its own, as
+                      // a click would; inside it, the menu acts on them all.
+                      const id = doc.pages[i]?.id;
+                      if (id !== undefined && !selection().ids.has(id)) {
+                        setSelection(
+                          clickSelection(selection(), pageIds(), i, {
+                            range: false,
+                            toggle: false,
+                          })
+                        );
+                      }
                       void popupMenu(thumbnailMenuEntries(tab, i));
                     }}
                   >
@@ -420,9 +524,10 @@ export default function PageThumbnails() {
                       type="button"
                       class="thumb-btn"
                       style={{ height: `${g()!.thumbH}px` }}
-                      onClick={() => jumpToPage(tab, i)}
+                      onClick={(e) => select(e, i)}
                       aria-label={`Go to page ${i + 1}`}
                       aria-current={vp.state.currentPage === i ? 'page' : undefined}
+                      aria-pressed={isSelected(i)}
                     >
                       <Show
                         when={thumbUrl(i)}
@@ -463,7 +568,7 @@ export default function PageThumbnails() {
                       <ThumbMarks tab={tab} page={i} width={THUMB_W} />
                     </Show>
                     <div class="thumb-meta">
-                      <span class="thumb-num">{i + 1}</span>
+                      <span class="thumb-num">{pageDisplayLabel(labels(), i)}</span>
                       <Show when={comparing(tab) && !vp.state.editMode}>
                         <ThumbCount tab={tab} page={i} />
                       </Show>
@@ -496,31 +601,33 @@ export default function PageThumbnails() {
                             <IconChevronDown />
                           </IconButton>
                           <IconButton
-                            label={`Rotate page ${i + 1} 90 degrees`}
-                            onClick={() =>
-                              documentStore.apply({
-                                type: 'rotate',
-                                pageId: doc.pages[i]!.id,
-                                delta: 90,
-                              })
-                            }
+                            label={countLabel(
+                              i,
+                              `Rotate page ${i + 1} 90 degrees`,
+                              (n) => `Rotate ${n} selected pages 90 degrees`
+                            )}
+                            onClick={() => rotatePages(tab, targets(i), 90)}
                           >
                             <IconRotate />
                           </IconButton>
                           <IconButton
-                            label={`Duplicate page ${i + 1}`}
-                            onClick={() =>
-                              documentStore.apply({ type: 'duplicate', pageId: doc.pages[i]!.id })
-                            }
+                            label={countLabel(
+                              i,
+                              `Duplicate page ${i + 1}`,
+                              (n) => `Duplicate ${n} selected pages`
+                            )}
+                            onClick={() => duplicatePages(tab, targets(i))}
                           >
                             <IconDuplicate />
                           </IconButton>
                           <IconButton
-                            label={`Delete page ${i + 1}`}
-                            disabled={doc.pages.length <= 1}
-                            onClick={() =>
-                              documentStore.apply({ type: 'delete', pageId: doc.pages[i]!.id })
-                            }
+                            label={countLabel(
+                              i,
+                              `Delete page ${i + 1}`,
+                              (n) => `Delete ${n} selected pages`
+                            )}
+                            disabled={!canDeletePages(tab, targets(i))}
+                            onClick={() => deletePages(tab, targets(i))}
                           >
                             <IconTrash />
                           </IconButton>

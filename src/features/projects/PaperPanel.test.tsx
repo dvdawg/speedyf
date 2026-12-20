@@ -327,12 +327,14 @@ describe('PaperPanel', () => {
     expect(await screen.findByText('Missing for BibTeX: authors, year')).toBeTruthy();
   });
 
-  it('sends the user to the Projects screen and remembers the choice', async () => {
+  it('sends the user to the Projects screen, leaving the launch screen be', async () => {
     mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Show in Projects' }));
     expect(goHome).toHaveBeenCalledTimes(1);
     const { settings } = await import('../../stores/settings');
-    expect(settings.launchScreen).toBe('projects');
+    const { screen: shown } = await import('../../stores/screenStore');
+    expect(shown()).toBe('projects');
+    expect(settings.launchScreen).toBe('home');
   });
 
   describe('a PDF the scan did not take for a paper', () => {

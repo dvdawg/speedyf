@@ -27,7 +27,7 @@ vi.mock('./editor/noteExportActions', () => ({
 }));
 
 const { NOTE_EXPORT_COMMANDS, noteExportTarget } = await import('./noteExportCommands');
-const { updateSettings } = await import('../../stores/settings');
+const { showScreen } = await import('../../stores/screenStore');
 
 const PANE = { extensionId: 'dev.speedyf.notepad', editor: { file: 'notepad.md' } };
 const home: CommandCtx = { tab: null };
@@ -45,7 +45,7 @@ beforeEach(() => {
 
 describe('notepad export commands', () => {
   it('act on the project pane on the Projects screen', () => {
-    updateSettings({ launchScreen: 'projects' });
+    showScreen('projects');
     expect(command('notepad.exportMarkdown').enabled(home)).toBe(false);
     state.projectPane = { view: PANE, projectId: 'p1' };
     expect(noteExportTarget(home)).toEqual({
@@ -59,7 +59,7 @@ describe('notepad export commands', () => {
       projectId: 'p1',
       file: 'notepad.md',
     });
-    updateSettings({ launchScreen: 'home' });
+    showScreen('home');
     expect(command('notepad.copyLatex').enabled(home)).toBe(false);
   });
 

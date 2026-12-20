@@ -54,6 +54,8 @@ export interface SearchStore {
   setQuery(query: string): void;
   setCaseSensitive(v: boolean): void;
   onIndexProgress(indexed: number, total: number, truncated: boolean): void;
+  /** Run an active query again: a page's text changed (OCR). */
+  refresh(): void;
   setCurrent(i: number): void;
   next(): void;
   prev(): void;
@@ -178,6 +180,14 @@ export function createSearchStore(): SearchStore {
         clearTimeout(debounceTimer);
         debounceTimer = setTimeout(runQuery, 300);
       }
+    },
+
+    refresh() {
+      if (state.query.trim().length === 0) return;
+      rectsCache.clear();
+      rectsPending.clear();
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(runQuery, 300);
     },
 
     setCurrent(i: number) {

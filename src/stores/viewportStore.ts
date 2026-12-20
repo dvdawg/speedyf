@@ -6,12 +6,15 @@
 import { createStore, type SetStoreFunction } from 'solid-js/store';
 import type { Opening } from '../lib/coordinates/openings';
 import type { FitMode, PageId, Rotation } from '../types/model';
+import type { PageLayoutMode } from '../lib/coordinates/layout';
 
 export interface ViewportState {
   zoom: number;
   fitMode: FitMode;
   /** whole-view rotation applied on top of per-page rotation */
   viewRotation: Rotation;
+  /** single pages, or two-page spreads (with or without a lone cover) */
+  pageLayout: PageLayoutMode;
   scrollTop: number;
   scrollLeft: number;
   containerW: number;
@@ -61,6 +64,8 @@ export interface ScrollOptions {
 export const MIN_ZOOM = 0.2;
 export const MAX_ZOOM = 6;
 export const PAGE_GAP = 16;
+/** Between the two pages of a spread: the same step as between rows. */
+export const SPREAD_GUTTER = PAGE_GAP;
 export const VIEW_PADDING = 24;
 
 export function clampZoom(z: number): number {
@@ -87,6 +92,7 @@ function emptyState(): ViewportState {
     zoom: 1,
     fitMode: 'fit-width',
     viewRotation: 0,
+    pageLayout: 'single',
     scrollTop: 0,
     scrollLeft: 0,
     containerW: 800,

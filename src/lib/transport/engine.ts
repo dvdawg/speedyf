@@ -92,6 +92,28 @@ export interface SearchProgress {
   truncated: boolean;
 }
 
+/** How far an open document's OCR has got (macOS only; elsewhere nothing
+ * is ever recognized). */
+export interface OcrStatus {
+  /** pages that needed OCR and have been read, or could not be */
+  done: number;
+  /** pages found so far that need OCR */
+  total: number;
+  /** pages whose text now comes from OCR */
+  pages: number[];
+}
+
+/** One step of an open document's OCR: `page` was just recognized, or
+ * null when only the counts changed. */
+export interface OcrProgress {
+  docId: number;
+  done: number;
+  total: number;
+  page: number | null;
+  /** how many pages have recognized text */
+  recognized: number;
+}
+
 export interface EngineMetrics {
   rendered: number;
   skippedStale: number;
@@ -188,7 +210,9 @@ export interface EngineApi {
     plan: EditPlan,
     destPath: string,
     protect?: ProtectRequest,
-    allowSignedRewrite?: boolean
+    allowSignedRewrite?: boolean,
+    /** write the OCR'd pages' text in as invisible text */
+    recognizedText?: boolean
   ): Promise<SaveResult>;
   /** Check a permissions password; rejects with code `password` when wrong. */
   unlockPermissions(docId: number, password: string): Promise<ProtectionInfo>;
@@ -218,6 +242,10 @@ export interface EngineApi {
   imageSize(path: string): Promise<[number, number]>;
   metrics(): Promise<EngineMetrics>;
   setLowMemory(enabled: boolean): Promise<void>;
+  /** The "Recognize text in scanned PDFs" setting. */
+  setReaderOcr(enabled: boolean): Promise<void>;
+  getOcrStatus(docId: number): Promise<OcrStatus>;
+  onOcrProgress(cb: (p: OcrProgress) => void): Promise<() => void>;
   /** Invalidates every outstanding render URL for the document and flags its
    * cached rasters for eviction. Only for changes that make cached pixels
    * wrong — it forces the webview to re-decode every mounted image. */
@@ -410,13 +438,14 @@ export const engine: EngineApi = {
   searchQuery: (docId, query, caseSensitive) =>
     invoke('search_query', { docId, query, caseSensitive }),
   getMatchRects: (docId, src, start, len) => invoke('get_match_rects', { docId, src, start, len }),
-  saveDocument: (docId, plan, destPath, protect, allowSignedRewrite) =>
+  saveDocument: (docId, plan, destPath, protect, allowSignedRewrite, recognizedText) =>
     invoke('save_document', {
       docId,
       plan,
       destPath,
       protect: protect ?? null,
       allowSignedRewrite: allowSignedRewrite ?? false,
+      recognizedText: recognizedText ?? false,
     }),
   unlockPermissions: (docId, password) => invoke('unlock_permissions', { docId, password }),
   checkSignatures: (path) => invoke('check_signatures', { path }),
@@ -435,6 +464,9 @@ export const engine: EngineApi = {
   imageSize: (path) => invoke('image_size', { path }),
   metrics: () => invoke('engine_metrics'),
   setLowMemory: (enabled) => invoke('set_low_memory', { enabled }),
+  setReaderOcr: (enabled) => invoke('set_reader_ocr', { enabled }),
+  getOcrStatus: (docId) => invoke('ocr_status', { docId }),
+  onOcrProgress: async (cb) => listen<OcrProgress>('ocr:progress', (e) => cb(e.payload)),
   bumpGeneration: (docId) => invoke('bump_generation', { docId }),
   cancelRenders: (docId) => invoke('cancel_renders', { docId }),
   openExternalUrl: (url) => invoke('open_external_url', { url }),

@@ -19,7 +19,9 @@ manual QA before a public release.
   than opening a second copy
 - Continuous virtualized scrolling with progressive page rendering
 - Fit page, fit width, anchored zoom, whole-view rotation, and large-page tiles
-- Virtualized thumbnails and direct page navigation
+- Single-page or two-page spread layout, with or without a lone cover page
+- Virtualized thumbnails and direct page navigation, by printed page label
+  ("xii") as well as by number
 - An outline for PDFs that ship none (or only a title bookmark), generated
   at idle from the document's own headings: a tagged PDF's heading
   structure, else a printed table of contents mapped onto its pages, else
@@ -74,6 +76,14 @@ manual QA before a public release.
 - Annotations already in a file are read back and stay editable across saves,
   and a notes panel lists them all with Markdown export
 - Page drag-reorder, delete, duplicate, rotate, and add blank page
+- Page assembly: select thumbnails (click, Shift-click for a range,
+  Cmd/Ctrl-click to add or remove one, Cmd/Ctrl+A in the sidebar for all)
+  and rotate, duplicate, delete or drag them together; **Insert Pages from
+  File...** (Document menu, palette, thumbnail menu, or a PDF dropped onto
+  the thumbnails in edit mode, at the drop line) adds another PDF's pages,
+  password-protected ones included, as an undoable edit saved with the rest;
+  **Extract Pages...** saves the selection, or a typed range such as
+  `4-9, 12`, with its edits and annotations to a new PDF and offers to open it
 - Add PNG/JPEG images and text with saved appearances for other PDF viewers
 - AcroForm text-field editing with saved values and appearances
 - Save As followed by automatic reopen of the materialized document
@@ -144,6 +154,25 @@ window. Enable **Edit mode** to reveal per-thumbnail page controls and image
 insertion. Page rotation in the sidebar changes saved page rotation; **Rotate
 view** in the main toolbar is temporary display state.
 
+**View -> Page Layout** (or the palette) switches between **Single Page**,
+**Two Pages** and **Two Pages with Cover**, where page 1 stands alone on the
+right and the pairs follow, as in a bound book. Spreads scroll continuously;
+pages of different sizes meet at one spine and share each row's vertical
+centre. Fit Page and Fit Width fit the whole spread, Page Up/Down step a
+spread at a time, and the page number follows the spread's left page. The
+layout is remembered per document beside its reading position; a document
+opened for the first time uses the **Page layout** setting (Single Page
+unless changed). Presenting and printing are unaffected.
+
+When a PDF carries printed page labels, the page box shows the label with the
+position in the file beside it, "xii (12 of 300)", and thumbnails are
+captioned with labels. The page box and the command palette accept either: a
+typed label goes to the page printed with it (roman numerals in any case),
+and a number no label carries is a page of the file. A label wins over a
+plain number, as Acrobat does with logical page numbers on, so in a book
+whose body starts at 1 after front matter, 12 goes to the page printed 12;
+type `#12` for the 12th page of the file.
+
 Annotation tools use PDF page coordinates, so marks stay aligned through zoom,
 scroll, and 90 degrees/180 degrees/270 degrees rotations. Click away from a text box to hide its outline
 and formatting toolbar. In pointer mode, click a text box to select it for moving
@@ -177,20 +206,25 @@ Home and Projects have no toolbar; it appears with a document. Open a PDF
 there with Cmd+O (Ctrl+O), Home's **Open PDF...** button or the palette. Theme, page inversion and low memory live in Home's
 **Settings** panel and in the command palette's Settings group.
 
-| Action                     | macOS                   | Windows/Linux             |
-| -------------------------- | ----------------------- | ------------------------- |
-| Open                       | `Cmd+O`                 | `Ctrl+O`                  |
-| New window                 | `Cmd+N`                 | `Ctrl+N`                  |
-| Reopen closed tab          | `Cmd+Shift+T`           | `Ctrl+Shift+T`            |
-| Save / Save As             | `Cmd+S` / `Cmd+Shift+S` | `Ctrl+S` / `Ctrl+Shift+S` |
-| Search                     | `Cmd+F`                 | `Ctrl+F`                  |
-| Undo / redo                | `Cmd+Z` / `Cmd+Shift+Z` | `Ctrl+Z` / `Ctrl+Y`       |
-| Library undo / redo        | `Cmd+Z` / `Cmd+Shift+Z` | `Ctrl+Z` / `Ctrl+Shift+Z` |
-| Zoom in/out                | `Cmd++` / `Cmd+-`       | `Ctrl++` / `Ctrl+-`       |
-| Fit page / 100%            | `Cmd+0` / `Cmd+1`       | `Ctrl+0` / `Ctrl+1`       |
-| Previous/next page         | Page Up / Page Down     | Page Up / Page Down       |
-| Close panel/tool/selection | Escape                  | Escape                    |
-| Keyboard shortcuts         | `Cmd+/`                 | `Ctrl+/`                  |
+| Action                     | macOS                   | Windows/Linux                                   |
+| -------------------------- | ----------------------- | ----------------------------------------------- |
+| Open                       | `Cmd+O`                 | `Ctrl+O`                                        |
+| New window                 | `Cmd+N`                 | `Ctrl+N`                                        |
+| Reopen closed tab          | `Cmd+Shift+T`           | `Ctrl+Shift+T`                                  |
+| Save / Save As             | `Cmd+S` / `Cmd+Shift+S` | `Ctrl+S` / `Ctrl+Shift+S`                       |
+| Search                     | `Cmd+F`                 | `Ctrl+F`                                        |
+| Undo / redo                | `Cmd+Z` / `Cmd+Shift+Z` | `Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y`           |
+| Library undo / redo        | `Cmd+Z` / `Cmd+Shift+Z` | `Ctrl+Z` / `Ctrl+Shift+Z`                       |
+| Zoom in/out                | `Cmd++` / `Cmd+-`       | `Ctrl++` / `Ctrl+-`                             |
+| Fit page                   | `Cmd+0`                 | `Ctrl+0`                                        |
+| Fit width                  | `Cmd+Shift+9`           | `Ctrl+Shift+9`                                  |
+| Actual size (100%)         | `Cmd+Shift+0`           | `Ctrl+Shift+0`                                  |
+| Go to tab 1-9              | `Cmd+1` ... `Cmd+9`     | `Ctrl+1` ... `Ctrl+9`                           |
+| Back / forward             | `Cmd+[` / `Cmd+]`       | `Ctrl+[` / `Ctrl+]` or `Alt+Left` / `Alt+Right` |
+| Previous/next page         | Page Up / Page Down     | Page Up / Page Down                             |
+| Close panel/tool/selection | Escape                  | Escape                                          |
+| Command palette            | `Cmd+Shift+P`           | `Ctrl+Shift+P`                                  |
+| Keyboard shortcuts         | `Cmd+/`                 | `Ctrl+/`                                        |
 
 **Keyboard Shortcuts** (`Cmd+/`, `Ctrl+/` elsewhere, or the palette) lists
 every key SpeedyF answers, grouped by area, including the ones your
@@ -219,11 +253,24 @@ left to right, selecting each; Escape clears, and a second Escape returns
 to the graph. The query is shared with the list view.
 
 Search starts returning results from the pages already indexed instead of
-waiting for the whole document. Scanned PDFs without an embedded text layer
-are viewable but not searchable because OCR is not implemented.
+waiting for the whole document.
+
+**Scanned PDFs (macOS).** A page with no usable text, only a picture of
+it, is recognized on device with Apple Vision: the pages on screen first,
+then the rest, in the background and never ahead of rendering; the status
+bar says "Recognizing text... 4 of 30 pages" until it is done. The
+recognized words then act like any text: select, copy, double-click a
+word, quote, and Find, with hits highlighted where the scan shows them.
+Readings are cached by the file's content, and the library's own OCR of
+the same file is the same cache, so nothing is read twice. **File > Save
+with Recognized Text...** writes the recognized words into a copy (or the
+file itself) as invisible text, so other apps can search and select them
+too; a signed PDF only ever gets this as a copy. Turn it off with
+**Recognize text in scanned PDFs** in Settings; nothing goes online either
+way. On Windows and Linux scanned pages stay viewable but have no text.
 
 Hover a linked citation, section, figure, or table for a destination crop.
-Choose **Add folder...** in Home's **Library** panel to index a local folder of
+Choose **Add folder...** in Home's **Search** panel to index a local folder of
 PDFs; recognized DOI/arXiv links can then show the matching paper's first page.
 The library is local-only, and a folder is removed from the same list.
 
@@ -346,14 +393,26 @@ SpeedyF is a focused editor, not a full PDF authoring or forensic tool:
 - Existing embedded text cannot be rewritten; text boxes add new text objects.
 - Citation previews require real PDF link annotations or explicit DOI/arXiv
   text. External-paper previews resolve only against the configured local
-  library; SpeedyF performs no metadata lookup or download.
-- There is no OCR, signature creation/validation, encryption-preserving save,
-  or secure redaction. Drawing an opaque shape does **not** remove underlying
-  text or image data.
-- Saving a signed PDF creates a new document and should be assumed to invalidate
-  signatures. Password protection is not preserved in the output.
-- Existing annotations remain in imported pages and render, but are not loaded
-  into the editable overlay.
+  library; nothing is downloaded for them. Online metadata lookup is a
+  separate, opt-in setting and is off by default.
+- OCR runs only on macOS (Apple Vision, on device, English by default).
+  Recognized text may contain errors, and sideways or vertical text on a
+  scan is placed by its line's box only. Saved recognized text is set in a
+  standard Latin font, so other scripts do not survive Save with Recognized
+  Text. Windows and Linux get no OCR.
+- Signature validation checks integrity, the signer's certificate and any
+  embedded timestamp entirely offline: there is no OCSP or CRL revocation
+  check, and chain trust is evaluated only on macOS.
+- Redaction is only secure through **Redact** (Apply Redactions), which
+  removes the covered content and rewrites the file. Drawing an opaque shape
+  does **not** remove underlying text or image data.
+- A signed PDF is saved by appending to it, so earlier signatures keep
+  verifying. Edits that would rewrite it (page changes, for example) are
+  saved only as a copy, in which the signatures show as broken; changing its
+  protection or applying redactions asks first, then breaks them.
+- Existing annotations are loaded for editing only when they are of a kind
+  SpeedyF writes itself (highlights, ink, rectangles, sticky notes, text boxes,
+  images); other kinds render but are left untouched.
 - Viewing, rendering, selection, and search use 32-bit source indexes. Save is
   limited to 65,535 output pages; the toolbar and status bar disclose and
   enforce that limit as soon as a larger document opens.
@@ -367,8 +426,9 @@ SpeedyF is a focused editor, not a full PDF authoring or forensic tool:
   on the path objects instead, which is where the reader takes them from.
 - Annotations SpeedyF cannot represent (links, form widgets, popups, XFA) are
   never adopted or rewritten, so a save leaves them exactly as they were.
-- AcroForm text edits update the field value and appearance together; checkboxes
-  and radio buttons can be filled on the page. Advanced forms/XFA are unsupported.
+- AcroForm fields are filled on the page, value and appearance together, and
+  can be added or changed with **Forms > Prepare Form**. XFA forms are
+  unsupported.
 - Because save rebuilds a PDF from imported pages, preservation of bookmarks,
   attachments, document JavaScript, metadata, advanced forms, and unusual
   document-level structures is not guaranteed.

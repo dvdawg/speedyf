@@ -832,6 +832,13 @@ pub fn clean(doc: &mut Document, options: &SanitizeOptions) -> Vec<String> {
     let mut done = Vec::new();
     if options.hidden_layers || options.hidden_text {
         let counts = content_pass(doc, options.hidden_text, options.hidden_layers);
+        if counts.hidden_text_ops > 0 || counts.hidden_layer_sections > 0 {
+            // The structure tree's replacement and alt text for what went
+            // would outlive it.
+            if crate::engine::redact::drop_structure_tree(doc) {
+                done.push("the tagged structure".into());
+            }
+        }
         if options.hidden_text && counts.hidden_text_ops > 0 {
             done.push(format!(
                 "{} invisible text operations",

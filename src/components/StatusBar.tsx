@@ -19,8 +19,8 @@ import {
   worstStatus,
 } from '../features/signatures/signatureStore';
 import { toggleSignaturesPanel } from '../features/signatures/signatureCommands';
-import { openUpdatePanel, updateState } from '../features/update/updateStore';
-import { statusBarLabel } from '../features/update/updateText';
+import UpdateItem from '../features/update/UpdateItem';
+import { ocrCounts, ocrProgressLabel } from '../features/ocr/ocrStore';
 
 export default function StatusBar() {
   const doc = () => activeTab()?.documentStore.state;
@@ -146,6 +146,9 @@ export default function StatusBar() {
             Indexing text {s()!.indexed}/{s()!.total}
           </span>
         </Show>
+        <Show when={doc()?.loaded && ocrProgressLabel(ocrCounts(doc()!.docId))}>
+          {(label) => <span class="sb-dim">{label()}</span>}
+        </Show>
         <Show when={libraryStore.state.library.scanning}>
           <span class="sb-dim">
             Citation library {libraryStore.state.library.indexed}/{libraryStore.state.library.total}
@@ -160,26 +163,11 @@ export default function StatusBar() {
           {(status) => (
             <span
               class="sb-dim"
-              title="Fetching paper metadata from the lookup services you turned on"
+              title="Fetching item metadata from the lookup services you turned on"
             >
               looking up metadata online
               {status().total > 0 ? ` ${status().done}/${status().total}` : ''}...
             </span>
-          )}
-        </Show>
-        {/* Install Update, while it runs and until its result is dealt with.
-            Never opens anything by itself: a click shows the panel. */}
-        <Show when={statusBarLabel(updateState.status)}>
-          {(label) => (
-            <button
-              type="button"
-              class="sb-sleepy sb-update"
-              classList={{ 'sb-warn': updateState.status?.phase.kind === 'failed' }}
-              title="Show the update"
-              onClick={() => openUpdatePanel()}
-            >
-              {label()}
-            </button>
           )}
         </Show>
         {/* An extension's requests, made by the core on its behalf. Shown for
@@ -209,6 +197,9 @@ export default function StatusBar() {
         </Show>
       </div>
       <div class="sb-right">
+        {/* Install Update, while it runs and until its result is dealt with.
+            Never opens anything by itself: a click shows the popover. */}
+        <UpdateItem />
         <Show when={signedStatus()}>
           {(status) => (
             <button

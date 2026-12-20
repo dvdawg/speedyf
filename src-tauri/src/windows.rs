@@ -697,6 +697,19 @@ pub fn window_tab_snapshot(
         .map(|t| t.snapshot.clone())
 }
 
+/// Moves documents a tab depends on besides its own - the PDFs its pages
+/// were inserted from - to this window, after the tab itself arrived here, so
+/// closing the window it came from does not close them under it. Only
+/// documents some window already owns can be claimed.
+#[tauri::command]
+pub fn claim_documents(
+    window: tauri::WebviewWindow,
+    state: tauri::State<'_, Windows>,
+    doc_ids: Vec<DocId>,
+) {
+    state.0.lock().unwrap().claim(window.label(), &doc_ids);
+}
+
 #[tauri::command]
 pub fn accept_window_tab(
     window: tauri::WebviewWindow,
@@ -786,6 +799,18 @@ impl Registry {
             return false;
         }
         self.revealed.insert(label.to_string())
+    }
+
+    fn claim(&mut self, label: &str, docs: &[DocId]) {
+        for doc in docs {
+            let mut owned = false;
+            for set in self.documents.values_mut() {
+                owned |= set.remove(doc);
+            }
+            if owned {
+                self.documents.entry(label.into()).or_default().insert(*doc);
+            }
+        }
     }
 
     fn accept_transfer(&mut self, label: &str) -> Result<(), String> {
@@ -1191,6 +1216,19 @@ mod tests {
         let registry = windows.0.lock().unwrap();
         assert!(registry.documents["main"].is_empty());
         assert_eq!(registry.documents["speedyf-1"], HashSet::from([2]));
+    }
+
+    #[test]
+    fn a_moved_tab_claims_the_documents_its_pages_came_from() {
+        let windows = Windows::default();
+        windows.opened("main", 1);
+        windows.opened("main", 2);
+        windows.opened("speedyf-1", 3);
+        let mut registry = windows.0.lock().unwrap();
+        // 9 is nobody's: claiming it opens nothing.
+        registry.claim("speedyf-1", &[2, 9]);
+        assert_eq!(registry.documents["main"], HashSet::from([1]));
+        assert_eq!(registry.documents["speedyf-1"], HashSet::from([2, 3]));
     }
 
     #[test]

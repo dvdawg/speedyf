@@ -1,6 +1,6 @@
 /** Search panel: debounced incremental querying, match navigation, results
  * grouped by page, indexing progress, image-only messaging. */
-import { createMemo, createResource, createSignal, For, onMount, Show, useContext } from 'solid-js';
+import { createMemo, createResource, For, onMount, Show, useContext } from 'solid-js';
 import type { FlatMatch } from './searchStore';
 import { engine } from '../../lib/transport/engine';
 import type { FormalEntry } from '../../types/engine';
@@ -16,6 +16,7 @@ import {
 import { TabContext } from '../../app/TabContext';
 import { jumpToPage } from '../viewer/navHistory';
 import ScriptText from '../../components/ScriptText';
+import { ocrCounts, scannedSearchNote } from '../ocr/ocrStore';
 
 export default function SearchPanel() {
   const tab = useContext(TabContext)!;
@@ -41,7 +42,6 @@ export default function SearchPanel() {
     (docId) => engine.getFormalEnvs(docId).catch(() => [] as FormalEntry[])
   );
   const contextOf = (m: FlatMatch) => contextForMatch(structure() ?? [], m.src, m.start);
-  const [caseSensitive, setCase] = createSignal(false);
 
   onMount(() => inputEl.focus());
 
@@ -133,11 +133,8 @@ export default function SearchPanel() {
         <label class="check">
           <input
             type="checkbox"
-            checked={caseSensitive()}
-            onInput={(e) => {
-              setCase(e.currentTarget.checked);
-              searchStore.setCaseSensitive(e.currentTarget.checked);
-            }}
+            checked={s.caseSensitive}
+            onInput={(e) => searchStore.setCaseSensitive(e.currentTarget.checked)}
           />
           Case sensitive
         </label>
@@ -169,11 +166,17 @@ export default function SearchPanel() {
           Showing the first {s.resultLimit} matches. Refine the query to see a narrower result set.
         </div>
       </Show>
-      <Show when={noTextDoc()}>
-        <div class="search-warning" role="status">
-          No matches. If this is a scanned/image-only PDF it has no extractable text (OCR is not
-          supported yet).
-        </div>
+      <Show
+        when={
+          s.query.trim().length > 0 &&
+          scannedSearchNote(ocrCounts(documentStore.state.docId), noTextDoc())
+        }
+      >
+        {(note) => (
+          <div class="search-warning" role="status">
+            {note()}
+          </div>
+        )}
       </Show>
 
       <div class="search-results">

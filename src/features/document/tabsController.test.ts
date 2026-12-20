@@ -18,6 +18,7 @@ import {
   moveTabToWindow,
   closeTab,
   openInNewTabOrFocus,
+  openPathOutcome,
   reopenClosedTab,
   restoreSession,
   type TabSnapshot,
@@ -26,7 +27,7 @@ import { guardUnsaved } from './controller';
 import type * as controllerModule from './controller';
 import { saveSession } from '../../stores/sessionStore';
 import { windowTransferPending } from '../windows/windowController';
-import { showError } from '../../stores/modalStore';
+import { askPassword, showError } from '../../stores/modalStore';
 import {
   CLOSED_TABS_LIMIT,
   clearClosedTabs,
@@ -41,7 +42,7 @@ vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({ label: 'speedyf-1' }),
   getAllWindows: vi.fn().mockResolvedValue([{ label: 'main' }, { label: 'speedyf-1' }]),
 }));
-vi.mock('../../stores/modalStore', () => ({ showError: vi.fn() }));
+vi.mock('../../stores/modalStore', () => ({ showError: vi.fn(), askPassword: vi.fn() }));
 vi.mock('./controller', async (importOriginal) => ({
   ...(await importOriginal<typeof controllerModule>()),
   guardUnsaved: vi.fn().mockResolvedValue(true),
@@ -507,4 +508,45 @@ it('reopens a closed tab at its page, offset, zoom and rotation', async () => {
   expect(back.viewport.state.scrollRequest).toMatchObject({ page: 1, settle: true });
   const request = back.viewport.state.scrollRequest;
   expect(request?.kind === 'page' ? request.fraction : null).toBeCloseTo(0.25);
+});
+
+it('puts the previously active tab back when an open fails', async () => {
+  stubOpen(['/broken.pdf']);
+  const a = plainTab('/a.pdf');
+  setActiveId(a.id);
+  expect(await openPathOutcome('/broken.pdf')).toBe('failed');
+  expect(activeTab()?.id).toBe(a.id);
+  expect(engine.setActiveDocument).toHaveBeenLastCalledWith(a.documentStore.state.docId);
+});
+
+it('reports a dismissed password prompt as cancelled, not failed', async () => {
+  vi.spyOn(engine, 'open').mockRejectedValue({ code: 'password', message: 'locked' });
+  vi.mocked(askPassword).mockResolvedValueOnce(null);
+  expect(await openPathOutcome('/locked.pdf')).toBe('cancelled');
+  expect(tabsStore.state.tabs).toHaveLength(0);
+});
+
+it('activates the neighbour of a closed active tab, not the first tab', async () => {
+  plainTab('/a.pdf');
+  const b = plainTab('/b.pdf');
+  const c = plainTab('/c.pdf');
+  const d = plainTab('/d.pdf');
+  setActiveId(c.id);
+  await closeTab(c.id);
+  expect(activeTab()?.id).toBe(d.id);
+  setActiveId(d.id);
+  await closeTab(d.id);
+  expect(activeTab()?.id).toBe(b.id);
+});
+
+it('opens one tab when the same file is opened twice at once', async () => {
+  const open = stubOpen();
+  const [first, second] = await Promise.all([
+    openPathOutcome('/twice.pdf'),
+    openPathOutcome('/twice.pdf'),
+  ]);
+  expect(first).toBe('opened');
+  expect(second).toBe('focused');
+  expect(open).toHaveBeenCalledOnce();
+  expect(tabsStore.state.tabs).toHaveLength(1);
 });

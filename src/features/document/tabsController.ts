@@ -9,7 +9,7 @@
 import { flushNotes } from '../extensions/editorHost';
 import { invoke } from '@tauri-apps/api/core';
 import { getAllWindows } from '@tauri-apps/api/window';
-import { type DocumentSnapshot } from './documentStore';
+import { setSourceReleaser, type DocumentSnapshot } from './documentStore';
 import { type ViewportState, VIEW_PADDING } from '../../stores/viewportStore';
 import { windowTransferPending, setWindowTransferPending } from '../windows/windowController';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
@@ -30,7 +30,13 @@ import { askPassword, showError } from '../../stores/modalStore';
 import { clearImagePreviews } from '../editor/editorActions';
 import { clearSignatures } from '../signatures/signatureStore';
 import { clearFormFields } from '../forms/formStore';
-import { flushReviews, guardUnsaved, hydrateAnnotations, hydrateSizes } from './controller';
+import {
+  flushReviews,
+  guardUnsaved,
+  hydrateAnnotations,
+  hydrateSizes,
+  onTabReloaded,
+} from './controller';
 import { recentStore } from '../../stores/recentStore';
 import {
   removeWindowSession,
@@ -48,8 +54,18 @@ import { resumeView } from './resumeView';
 import { abandonPrintFor } from '../print/printStore';
 import { captureView, forgetTab, noteTabSwitch, setNavTabActivator } from '../viewer/navHistory';
 import { popClosedTab, pushClosedTab, type ClosedTab } from './closedTabs';
+import { forgetOcr } from '../ocr/ocrStore';
 
 const MAX_TABS = 30;
+
+// A PDF pages were inserted from is closed once nothing in its tab refers to
+// it: no page, no undo or redo step (see documentStore.ts).
+setSourceReleaser((docId) => void engine.close(docId).catch(() => undefined));
+
+/** The other PDFs a tab's inserted pages come from. */
+function sourceDocIds(tab: TabRecord): number[] {
+  return Object.values(tab.documentStore.state.sources).map((source) => source.docId);
+}
 
 function setActiveDocument(docId: number | null) {
   void engine.setActiveDocument(docId);
@@ -68,6 +84,9 @@ function scheduleSave(): void {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveCurrentSession, 250);
 }
+
+// A Save As reload renames a tab; the registry must not keep the old path.
+onTabReloaded(() => scheduleSave());
 
 function publishTabs(): void {
   const tabs = tabsStore.state.tabs
@@ -109,8 +128,8 @@ export async function openFromDialog(): Promise<void> {
 /** Opens `path` in a new tab, or focuses its tab if already open. Every
  * entry point (dialog, drag-drop, recent-list click, session restore) shares
  * this so dedup-to-existing-tab is a single implementation. Returns whether
- * the open succeeded (a real file that failed to load returns false; the
- * caller can use that to prune a stale recent-files entry). */
+ * the open succeeded. Use openPathOutcome to tell a file that failed to load
+ * (a stale recent-files entry) from a cancelled prompt or a full tab bar. */
 export async function openInNewTabOrFocus(
   path: string,
   opts?: { skipGuard?: boolean; fromSessionRestore?: boolean }
@@ -119,12 +138,45 @@ export async function openInNewTabOrFocus(
   return outcome === 'opened' || outcome === 'focused';
 }
 
+/** openInNewTabOrFocus, reporting how the open ended. */
+export function openPathOutcome(path: string): Promise<OpenOutcome> {
+  return openPath(path);
+}
+
 /** How an open ended: a new tab, an existing one (here or in another
  * window) brought forward, a failure, a password prompt the user walked away
  * from, or no room for another tab. */
-type OpenOutcome = 'opened' | 'focused' | 'failed' | 'cancelled' | 'full';
+export type OpenOutcome = 'opened' | 'focused' | 'failed' | 'cancelled' | 'full';
 
-async function openPath(
+/** Opens in flight, by path: a second open of the same file while the first
+ * is still loading joins it instead of making a second tab. */
+const inFlight = new Map<string, Promise<OpenOutcome>>();
+
+function openPath(
+  path: string,
+  opts?: {
+    skipGuard?: boolean;
+    fromSessionRestore?: boolean;
+    reopen?: ClosedTab;
+  }
+): Promise<OpenOutcome> {
+  const pending = inFlight.get(path);
+  if (pending) {
+    // The first open's tab is already active (and still "Opening..."); this
+    // one ends however that one does.
+    return pending.then((outcome) => {
+      if (outcome !== 'opened') return outcome;
+      const tab = findTabByPath(path);
+      if (tab) activateTab(tab.id);
+      return 'focused';
+    });
+  }
+  const run = openPathNow(path, opts).finally(() => inFlight.delete(path));
+  inFlight.set(path, run);
+  return run;
+}
+
+async function openPathNow(
   path: string,
   opts?: {
     skipGuard?: boolean;
@@ -156,6 +208,7 @@ async function openPath(
     return 'full';
   }
 
+  const previousId = tabsStore.state.activeId;
   const record = createTab();
   record.opening = true;
   addTab(record);
@@ -164,11 +217,15 @@ async function openPath(
 
   /** Every abandoned-open path must go through here: a TabRecord owns store
    * subscriptions (citation ↔ library) that outlive the DOM, so dropping it
-   * from the registry alone leaks a listener per failed open. */
+   * from the registry alone leaks a listener per failed open. An open that
+   * comes to nothing puts back the tab that was active before it. */
   const abandon = () => {
     record.citationStore.dispose();
     removeTab(record.id);
-    if (tabsStore.state.activeId === record.id) setActiveId(null);
+    if (tabsStore.state.activeId !== record.id) return;
+    const previous = tabsStore.state.tabs.find((t) => t.id === previousId);
+    if (previous) activateTab(previous.id);
+    else goHome();
   };
 
   let password: string | undefined;
@@ -190,7 +247,12 @@ async function openPath(
       // document. A reopened closed tab brings its own view.
       const reopen = opts?.reopen;
       if (reopen) record.viewport.setState('viewRotation', reopen.viewRotation);
-      resumeView(record.viewport, reopen ?? recentStore.positionFor(path), meta.pageCount);
+      resumeView(
+        record.viewport,
+        reopen ?? recentStore.positionFor(path),
+        meta.pageCount,
+        settings.pageLayout
+      );
       void engine.startIndexing(meta.docId);
       record.ready = Promise.all([
         hydrateSizes(record, meta.pageCount),
@@ -255,19 +317,21 @@ export async function closeTab(id: string): Promise<boolean> {
     if (!ok) return false;
   }
   rememberClosed(tab);
+  const closedIndex = tabsStore.state.tabs.findIndex((t) => t.id === id);
   if (tab.documentStore.state.loaded) {
     // A print dialog open on this document is now previewing something that
     // is about to be closed underneath it.
     abandonPrintFor(tab.documentStore.state.docId);
     void engine.close(tab.documentStore.state.docId);
+    for (const docId of sourceDocIds(tab)) void engine.close(docId).catch(() => undefined);
+    forgetOcr(tab.documentStore.state.docId);
   }
   tab.citationStore.dispose();
   removeTab(id);
   forgetTab(id);
 
   if (tabsStore.state.activeId === id) {
-    const remaining = tabsStore.state.tabs;
-    const neighbor = remaining[0] ?? null;
+    const neighbor = neighborAt(closedIndex);
     if (neighbor) activateTab(neighbor.id);
     else {
       setActiveId(null);
@@ -276,6 +340,13 @@ export async function closeTab(id: string): Promise<boolean> {
   }
   scheduleSave();
   return true;
+}
+
+/** The tab that takes over from one just removed at `index`: the one that
+ * slid into its place, else the one before it. */
+function neighborAt(index: number): TabRecord | null {
+  const tabs = tabsStore.state.tabs;
+  return tabs[Math.min(Math.max(index, 0), tabs.length - 1)] ?? null;
 }
 
 /** Puts a closing tab on this window's Reopen Closed Tab stack, with where
@@ -292,6 +363,7 @@ function rememberClosed(tab: TabRecord): void {
     zoom: vp.zoom,
     fitMode: vp.fitMode,
     viewRotation: vp.viewRotation,
+    pageLayout: vp.pageLayout,
   });
 }
 
@@ -428,7 +500,8 @@ export interface TabSnapshot {
     | 'editMode'
     | 'searchOpen'
     | 'formPanelOpen'
-  >;
+  > &
+    Partial<Pick<ViewportState, 'pageLayout'>>;
   fraction: number;
   search: { query: string; caseSensitive: boolean };
 }
@@ -480,6 +553,7 @@ async function handOffTab(id: string, target: HandOffTarget): Promise<void> {
         zoom: vp.zoom,
         fitMode: vp.fitMode,
         viewRotation: vp.viewRotation,
+        pageLayout: vp.pageLayout,
         currentPage: vp.currentPage,
         editMode: vp.editMode,
         searchOpen: vp.searchOpen,
@@ -501,9 +575,11 @@ async function handOffTab(id: string, target: HandOffTarget): Promise<void> {
     }
     abandonPrintFor(docId);
     tab.citationStore.dispose();
+    const index = tabsStore.state.tabs.findIndex((t) => t.id === id);
     removeTab(id);
+    forgetTab(id);
     if (tabsStore.state.activeId === id) {
-      const next = tabsStore.state.tabs[0];
+      const next = neighborAt(index);
       if (next) activateTab(next.id);
       else goHome();
     }
@@ -534,6 +610,12 @@ async function adoptSnapshot(snapshot: TabSnapshot): Promise<void> {
   } catch (error) {
     tab.citationStore.dispose();
     throw error;
+  }
+  // The PDFs its inserted pages come from move with it, so that closing the
+  // window it left does not close them.
+  const sources = sourceDocIds(tab);
+  if (sources.length > 0) {
+    await invoke('claim_documents', { docIds: sources }).catch(() => undefined);
   }
   addTab(tab);
   activateTab(tab.id);

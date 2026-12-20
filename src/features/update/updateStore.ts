@@ -5,8 +5,9 @@ import { createStore } from 'solid-js/store';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import { updateApi, type UpdateStatus } from '../../lib/transport/update';
 import { showError } from '../../stores/modalStore';
+import { settings } from '../../stores/settings';
 import { flashStatus } from '../../stores/statusMessage';
-import { resultNotice } from './updateText';
+import { availableNotice, resultNotice } from './updateText';
 
 /** As many lines as the job keeps. */
 const LOG_LINES = 4000;
@@ -39,20 +40,47 @@ async function reportResult(): Promise<void> {
   else showError(notice.text);
 }
 
+/** A new status. When the automatic check has just found an update, the
+ * status bar says so for a while; the "Update available" entry stays. */
+function receive(status: UpdateStatus): void {
+  const before = updateState.status?.phase;
+  setUpdateState('status', status);
+  const { phase } = status;
+  if (
+    phase.kind === 'available' &&
+    (before?.kind !== 'available' || before.newCommits !== phase.newCommits)
+  ) {
+    flashStatus(availableNotice(phase.newCommits), { ms: 8_000 });
+  }
+}
+
+/** The Settings page's "Check for updates automatically": the check runs in
+ * Rust, for every window at once. Off unless the user turned it on. */
+export function setAutoCheck(enabled: boolean): void {
+  void updateApi.setAuto(enabled).catch(() => undefined);
+}
+
 /** Follows the job from now on, and says how the install that reopened the
  * app went: now, if the installer has already written it, or when it does
  * (it writes it only after this build's first window has painted).
  * Resolves to a function that stops following. Quiet outside a webview. */
 export async function initUpdates(): Promise<() => void> {
-  let stops: UnlistenFn[] = [];
+  const stops: UnlistenFn[] = [];
+  // Kept one by one: if one listener fails to register, the others that did
+  // must still be stoppable.
+  const follow = (registering: Promise<UnlistenFn>) =>
+    registering.then((stop) => void stops.push(stop));
   try {
-    stops = await Promise.all([
-      updateApi.onChanged((status) => setUpdateState('status', status)),
-      updateApi.onLog((lines) => setUpdateState('log', (log) => keep([...log, ...lines]))),
-      updateApi.onResult(() => void reportResult().catch(() => undefined)),
+    const registered = await Promise.allSettled([
+      follow(updateApi.onChanged(receive)),
+      follow(updateApi.onLog((lines) => setUpdateState('log', (log) => keep([...log, ...lines])))),
+      follow(updateApi.onResult(() => void reportResult().catch(() => undefined))),
     ]);
+    const failed = registered.find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
     const snapshot = await updateApi.snapshot();
     setUpdateState({ status: snapshot.status, log: snapshot.log });
+    setAutoCheck(settings.autoCheckUpdates);
     await reportResult();
   } catch {
     // No Rust to ask (the unit tests): nothing to follow.
@@ -60,12 +88,19 @@ export async function initUpdates(): Promise<() => void> {
   return () => stops.forEach((stop) => stop());
 }
 
-/** The menu command: show the panel, and start an update unless one is
- * running or built already. */
+/** The menu command: show the popover, and start an update unless one is
+ * running or built already, or the automatic check found one (then the
+ * popover lists it and its Install starts it). */
 export function installUpdate(): void {
   setUpdateState('panelOpen', true);
   const kind = updateState.status?.phase.kind;
-  if (kind === 'running' || kind === 'ready') return;
+  if (kind === 'running' || kind === 'ready' || kind === 'available') return;
+  startUpdate();
+}
+
+/** Starts an update, whatever the check found. */
+export function startUpdate(): void {
+  setUpdateState('panelOpen', true);
   setUpdateState('log', []);
   updateApi
     .start()
@@ -76,8 +111,15 @@ export function installUpdate(): void {
     });
 }
 
+/** Shows the update: the popover over the status bar item. */
 export function openUpdatePanel(): void {
   setUpdateState('panelOpen', true);
+}
+
+/** The status bar item's click: the popover opens and closes on it. */
+export function toggleUpdatePanel(): void {
+  if (updateState.panelOpen) closeUpdatePanel();
+  else openUpdatePanel();
 }
 
 /** Hide, Later, Close, OK. A finished job (up to date, failed, cancelled)

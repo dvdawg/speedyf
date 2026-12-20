@@ -26,7 +26,7 @@
       { "id": "statement", "title": "Send Statement to Notepad", "hidden": true },
       { "id": "editor", "title": "Notepad: Editor Events", "hidden": true },
       { "id": "mentions", "title": "Notepad: Mentions", "hidden": true },
-      { "id": "jump", "title": "Notepad: Go To Mention", "hidden": true }
+      { "id": "jump", "title": "Notepad: Go to Mention", "hidden": true }
     ],
     "keybindings": [{ "command": "quote", "key": "mod+shift+e" }],
     "selectionActions": [

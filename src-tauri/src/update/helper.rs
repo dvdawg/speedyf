@@ -220,6 +220,44 @@ mod tests {
         assert_eq!(opened(&f), vec![f.target.display().to_string()]);
     }
 
+    /// A non-admin account owns its app but can't write /Applications: the
+    /// app's Contents are swapped inside it instead.
+    fn locked_folder(f: &Fixture) -> PathBuf {
+        std::fs::write(f.staged.join("Contents/marker"), "new").unwrap();
+        std::fs::write(f.target.join("Contents/marker"), "old").unwrap();
+        let folder = f.target.parent().unwrap().to_path_buf();
+        std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+        folder
+    }
+
+    fn unlock(folder: &Path) {
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn swaps_contents_when_the_folder_is_locked() {
+        let f = fixture();
+        let folder = locked_folder(&f);
+        let result = install(&f, gone_pid(), true).expect("a result");
+        unlock(&folder);
+        assert_eq!(result.outcome, InstallOutcome::Installed);
+        assert_eq!(marker(&f.target.join("Contents")), "new");
+        assert!(!f.target.join("Contents.old").exists());
+        assert!(!f.target.join("Contents.new").exists());
+        assert_eq!(opened(&f), vec![f.target.display().to_string()]);
+    }
+
+    #[test]
+    fn rolls_back_contents_when_the_folder_is_locked() {
+        let f = fixture();
+        let folder = locked_folder(&f);
+        let result = install(&f, gone_pid(), false).expect("a result");
+        unlock(&folder);
+        assert_eq!(result.outcome, InstallOutcome::RolledBack);
+        assert_eq!(marker(&f.target.join("Contents")), "old");
+        assert!(!f.target.join("Contents.old").exists());
+    }
+
     #[test]
     fn gives_up_when_speedyf_does_not_quit() {
         let f = fixture();

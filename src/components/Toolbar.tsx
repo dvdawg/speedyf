@@ -1,4 +1,4 @@
-import { createSignal, Show } from 'solid-js';
+import { createMemo, createSignal, Show } from 'solid-js';
 import IconButton from './IconButton';
 import OverflowRow, { type ToolbarGroup } from './OverflowRow';
 import { formatShortcut } from '../app/shortcutLabel';
@@ -36,6 +36,9 @@ import {
 import { saveDocument } from '../features/document/controller';
 import { openFromDialog } from '../features/document/tabsController';
 import { activeTab, tabsStore } from '../stores/tabsStore';
+import { stepPage } from '../lib/coordinates/layout';
+import { hasDistinctLabels, pageDisplayLabel, resolvePageInput } from '../lib/pageLabels';
+import { pageLabelsOf } from '../features/viewer/pageLabelsStore';
 import { looksLikeDeck, startPresenting } from '../features/present/presentStore';
 import {
   canGoBack,
@@ -73,13 +76,34 @@ export default function Toolbar() {
   const [pageInput, setPageInput] = createSignal<string | null>(null);
   const [zoomInput, setZoomInput] = createSignal<string | null>(null);
 
+  // Printed labels ("xii") when the document has its own; see lib/pageLabels.
+  const labels = createMemo(() => {
+    const d = doc();
+    return d ? pageLabelsOf(d) : [];
+  });
+  const labelled = () => hasDistinctLabels(labels());
+  const currentPage = () => activeTab()?.viewport.state.currentPage ?? 0;
+
   const commitPageInput = (raw: string) => {
     setPageInput(null);
-    const n = parseInt(raw, 10);
-    if (Number.isFinite(n) && n >= 1 && n <= pageCount()) {
-      const tab = activeTab();
-      if (tab) jumpToPage(tab, n - 1);
-    }
+    const page = resolvePageInput(raw, labels(), pageCount());
+    const tab = activeTab();
+    if (page !== null && tab) jumpToPage(tab, page);
+  };
+
+  /** Previous/next page, or spread in a two-page layout. */
+  const stepBy = (direction: 1 | -1) => {
+    const tab = activeTab();
+    if (!tab) return;
+    const vp = tab.viewport.state;
+    tab.viewport.requestScrollToPage(
+      stepPage(pageCount(), vp.pageLayout, vp.currentPage, direction)
+    );
+  };
+  const onLastRow = () => {
+    const vp = activeTab()?.viewport.state;
+    if (!vp) return true;
+    return stepPage(pageCount(), vp.pageLayout, vp.currentPage, 1) <= vp.currentPage;
   };
 
   const commitZoomInput = (raw: string) => {
@@ -214,37 +238,34 @@ export default function Toolbar() {
           <IconButton
             label="Previous page (Page Up)"
             disabled={!loaded() || (activeTab()?.viewport.state.currentPage ?? 0) <= 0}
-            onClick={() => {
-              const tab = activeTab();
-              if (tab) tab.viewport.requestScrollToPage(tab.viewport.state.currentPage - 1);
-            }}
+            onClick={() => stepBy(-1)}
           >
             <IconChevronUp />
           </IconButton>
           <IconButton
             label="Next page (Page Down)"
-            disabled={
-              !loaded() || (activeTab()?.viewport.state.currentPage ?? 0) >= pageCount() - 1
-            }
-            onClick={() => {
-              const tab = activeTab();
-              if (tab) tab.viewport.requestScrollToPage(tab.viewport.state.currentPage + 1);
-            }}
+            disabled={!loaded() || onLastRow()}
+            onClick={() => stepBy(1)}
           >
             <IconChevronDown />
           </IconButton>
           <span class="tb-page-field">
-            <label class="tb-field" title="Current page">
+            <label
+              class="tb-field"
+              title={
+                labelled()
+                  ? 'Current page. Type a printed page number, or #12 for the 12th page of the file.'
+                  : 'Current page'
+              }
+            >
               <span class="sr-only">Current page</span>
               <input
                 class="tb-input page-input"
+                classList={{ 'has-label': labelled() }}
                 type="text"
-                inputmode="numeric"
+                inputmode={labelled() ? 'text' : 'numeric'}
                 disabled={!loaded()}
-                value={
-                  pageInput() ??
-                  (loaded() ? String((activeTab()?.viewport.state.currentPage ?? 0) + 1) : '-')
-                }
+                value={pageInput() ?? (loaded() ? pageDisplayLabel(labels(), currentPage()) : '-')}
                 onFocus={(e) => {
                   setPageInput(e.currentTarget.value);
                   e.currentTarget.select();
@@ -261,9 +282,18 @@ export default function Toolbar() {
                 aria-label="Current page number"
               />
             </label>
-            <span class="tb-total" aria-label="Total pages">
-              / {loaded() ? pageCount() : '-'}
-            </span>
+            <Show
+              when={loaded() && labelled()}
+              fallback={
+                <span class="tb-total" aria-label="Total pages">
+                  / {loaded() ? pageCount() : '-'}
+                </span>
+              }
+            >
+              <span class="tb-total">
+                ({currentPage() + 1} of {pageCount()})
+              </span>
+            </Show>
           </span>
         </>
       ),
@@ -309,7 +339,7 @@ export default function Toolbar() {
             <IconZoomIn />
           </IconButton>
           <IconButton
-            label="Fit page"
+            label={`Fit page (${formatShortcut('mod+0')})`}
             disabled={!loaded()}
             active={activeTab()?.viewport.state.fitMode === 'fit-page'}
             onClick={() => activeTab()?.zoom.applyFit('fit-page')}
@@ -317,7 +347,7 @@ export default function Toolbar() {
             <IconFitPage />
           </IconButton>
           <IconButton
-            label="Fit width"
+            label={`Fit width (${formatShortcut('mod+shift+9')})`}
             disabled={!loaded()}
             active={activeTab()?.viewport.state.fitMode === 'fit-width'}
             onClick={() => activeTab()?.zoom.applyFit('fit-width')}
@@ -325,7 +355,7 @@ export default function Toolbar() {
             <IconFitWidth />
           </IconButton>
           <IconButton
-            label="Rotate view 90 degrees"
+            label="Rotate view"
             disabled={!loaded()}
             onClick={() => {
               const tab = activeTab();
@@ -357,7 +387,7 @@ export default function Toolbar() {
       render: () => (
         <>
           <IconButton
-            label="Select (Esc)"
+            label="Select tool (Esc)"
             disabled={!loaded()}
             active={toolState.active === 'select'}
             onClick={() => toggleTool('select')}
@@ -365,7 +395,7 @@ export default function Toolbar() {
             <IconSelect />
           </IconButton>
           <IconButton
-            label="Highlight text"
+            label="Highlight tool"
             disabled={!loaded()}
             active={toolState.active === 'highlight'}
             onClick={() => toggleTool('highlight')}
@@ -373,7 +403,7 @@ export default function Toolbar() {
             <IconHighlight />
           </IconButton>
           <IconButton
-            label="Freehand ink"
+            label="Ink tool"
             disabled={!loaded()}
             active={toolState.active === 'ink'}
             onClick={() => toggleTool('ink')}
@@ -381,7 +411,7 @@ export default function Toolbar() {
             <IconInk />
           </IconButton>
           <IconButton
-            label="Rectangle outline"
+            label="Rectangle tool"
             disabled={!loaded()}
             active={toolState.active === 'rect'}
             onClick={() => toggleTool('rect')}
@@ -389,7 +419,7 @@ export default function Toolbar() {
             <IconRect />
           </IconButton>
           <IconButton
-            label="Text box"
+            label="Text box tool"
             disabled={!loaded()}
             active={toolState.active === 'textbox'}
             onClick={() => toggleTool('textbox')}
@@ -397,7 +427,7 @@ export default function Toolbar() {
             <IconTextBox />
           </IconButton>
           <IconButton
-            label="Sticky note"
+            label="Sticky note tool"
             disabled={!loaded()}
             active={toolState.active === 'note'}
             onClick={() => toggleTool('note')}
@@ -485,7 +515,7 @@ export default function Toolbar() {
             <IconForm />
           </IconButton>
           <IconButton
-            label="Edit mode (page reorder, delete, rotate)"
+            label="Edit mode (reorder, delete, rotate pages)"
             disabled={!loaded()}
             active={activeTab()?.viewport.state.editMode ?? false}
             onClick={() => {

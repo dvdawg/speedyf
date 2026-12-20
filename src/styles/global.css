@@ -35,9 +35,9 @@
   --col-gutter: 16px;
   /* The tab strip's row. On macOS it is also the title bar, and the traffic
      lights are centred on its 30px tabs, which stand on its bottom edge. The
-     circles' middle lands at trafficLightPosition.y + 2 (see
+     circles' middle lands at trafficLightPosition.y - 2 (measured; see
      place_traffic_lights in desktop.rs), so keep that y in tauri.conf.json at
-     this - 15 - 2; layout.test.ts checks it. */
+     this - 15 + 2; layout.test.ts checks it. */
   --bar-tabs: 34px;
   /* Where a sheet hangs from; see .sheet-backdrop. */
   --sheet-top: 0px;
@@ -81,6 +81,15 @@
   --radius-s: 4px;
   --radius-m: 6px;
   --radius-l: 10px;
+  /* Stacking: sticky heads over their list; the page's own layers (2 to 6)
+     stay local to the page; popovers and menus over the window, under a
+     sheet's backdrop; pickers that must sit over a sheet; and drag ghosts
+     over everything. */
+  --z-sticky: 1;
+  --z-popover: 45;
+  --z-modal: 50;
+  --z-menu: 60;
+  --z-drag: 1000;
 }
 
 :root[data-theme='dark'] {
@@ -206,6 +215,17 @@ svg {
   outline: none;
 }
 
+/* One focus ring for everything the keyboard can reach. Zero specificity,
+   so a control's own focus rule wins; marks on the page keep their outline
+   (see .annot-keyboard-target), and containers focused from script
+   (tabindex -1) draw nothing. */
+:where(button, [role='button'], a, summary, [tabindex]:not([tabindex='-1'])):not(
+    :where(.page *)
+  ):focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -259,10 +279,17 @@ svg {
   /* Opened, not closed: a menu that lingers on its way out is in the way. */
   .palette,
   .tab-preview,
+  .tb-menu,
   .projects-menu,
+  .sign-menu,
+  .redact-menu,
+  .mk-menu,
+  .note-head-menu-list,
+  .note-popover,
   .graph-view-menu,
   .citation-popover,
   .math-popover,
+  .update-pop,
   .note-picker {
     animation: pop-in var(--ease-quick);
   }
@@ -271,7 +298,7 @@ svg {
      never per frame; only its paint slides a few px and fades. Never on a
      resize drag: the animation runs when the drawer mounts, nowhere else. */
   .reader-pane {
-    animation: drawer-in 170ms ease-out;
+    animation: drawer-in 150ms ease-out;
   }
 }
 
@@ -503,13 +530,13 @@ svg {
 /* Into and out of SleepyF in a short fade rather than a flash. */
 @media (prefers-reduced-motion: no-preference) {
   :is(.page-img, .page-tile, .page-blank, .thumb-btn img, .figure-thumb, .tab-preview-page) {
-    transition: filter 300ms ease-out;
+    transition: filter 150ms ease-out;
   }
 
   body {
     transition:
-      background-color 300ms ease-out,
-      color 300ms ease-out;
+      background-color 150ms ease-out,
+      color 150ms ease-out;
   }
 }
 
@@ -615,9 +642,7 @@ svg {
 .home-nav-item {
   display: flex;
   align-items: center;
-  gap: 10px;
   width: 100%;
-  padding: 8px 10px;
   border: none;
   border-radius: var(--radius-m);
   background: transparent;
@@ -634,7 +659,6 @@ svg {
 
 .home-nav-item.is-active {
   background: var(--accent-soft);
-  color: var(--accent);
   font-weight: 500;
 }
 
@@ -656,14 +680,13 @@ svg {
 .home-panel-head {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: var(--z-sticky);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   min-height: 62px;
   padding: var(--screen-head-pad);
-  background: var(--surface);
 }
 
 .home-panel-head h2 {
@@ -684,6 +707,12 @@ svg {
   padding: 2px 28px 28px;
 }
 
+/* Settings: rows set their own rhythm (8px above and below, 44px at least),
+   with no rule between them; a rule only opens a group. */
+.home-panel-body:has(> .home-setting) {
+  gap: 0;
+}
+
 .home-panel-intro {
   margin: 0;
   max-width: 62ch;
@@ -692,29 +721,11 @@ svg {
 
 .home-placeholder {
   align-self: center;
-  max-width: 42ch;
   margin: 12vh 0;
-  text-align: center;
-  color: var(--ink-muted);
 }
 
 .home-placeholder p {
   margin: 0;
-}
-
-.home-placeholder-icon {
-  display: inline-flex;
-  padding: 12px;
-  margin-bottom: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-l);
-  color: var(--ink-muted);
-}
-
-.home-placeholder p.home-placeholder-title {
-  margin-bottom: 6px;
-  color: var(--ink);
-  font-weight: 500;
 }
 
 /* ---------- home: recents ---------- */
@@ -729,9 +740,7 @@ svg {
 .home-recent-row {
   display: flex;
   flex-direction: column;
-  gap: 3px;
   width: 100%;
-  padding: 9px 10px;
   border: none;
   border-radius: var(--row-radius);
   background: transparent;
@@ -758,14 +767,12 @@ svg {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
 }
 
 .home-recent-date,
 .home-recent-size {
   flex: none;
   color: var(--ink-muted);
-  font-size: var(--fs-md);
   white-space: nowrap;
 }
 
@@ -785,13 +792,13 @@ svg {
 /* ---------- home: settings ---------- */
 .home-setting {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 24px;
+  min-height: var(--row-2);
   width: 100%;
   max-width: 620px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
 }
 
 /* A setting that belongs to the one above it, such as SleepyF's warmth,
@@ -807,13 +814,12 @@ svg {
 .home-setting-text {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   cursor: default;
 }
 
 .home-setting-title {
   color: var(--ink);
-  font-weight: 500;
 }
 
 .home-setting-desc {
@@ -825,7 +831,7 @@ svg {
 .home-library-root {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   width: 100%;
   min-width: 0;
 }
@@ -838,16 +844,10 @@ svg {
   font-size: var(--fs-sm);
 }
 
-.home-library-empty {
-  color: var(--ink-muted);
-  font-size: var(--fs-sm);
-  font-style: italic;
-}
-
 .home-library-scan {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
@@ -928,7 +928,7 @@ svg {
 /* The overflow menu: the folded groups as labelled rows. */
 .tb-menu {
   position: fixed;
-  z-index: 70;
+  z-index: var(--z-popover);
   min-width: 220px;
   max-height: calc(100vh - 64px);
   overflow-y: auto;
@@ -1071,7 +1071,6 @@ svg {
   border: 1px solid transparent;
   border-radius: var(--radius-m);
   background: transparent;
-  color: var(--ink);
   cursor: default;
   font: inherit;
 }
@@ -1082,18 +1081,11 @@ svg {
   cursor: default;
 }
 
-.icon-btn.is-active {
-  background: var(--accent-soft);
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-}
-
 .icon-btn:focus-visible,
 .thumb-btn:focus-visible,
 .primary-btn:focus-visible,
 .secondary-btn:focus-visible,
 .search-result:focus-visible,
-.annot-keyboard-target:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
@@ -1133,6 +1125,11 @@ textarea:focus-visible {
 
 .page-input {
   width: 44px;
+}
+
+/* Printed labels run longer than figures: "xviii", "A-12". */
+.page-input.has-label {
+  width: 60px;
 }
 
 .zoom-input {
@@ -1214,7 +1211,6 @@ textarea:focus-visible {
   box-sizing: content-box;
   height: var(--bar-tabs);
   padding: 0 8px;
-  background: var(--surface-raised);
   border-bottom: 1px solid var(--line);
   min-width: 0;
 }
@@ -1233,7 +1229,6 @@ textarea:focus-visible {
    and keeping the active tab in view are what make it reachable. */
 .tab-strip-tabs {
   display: flex;
-  align-items: stretch;
   gap: 2px;
   min-width: 0;
   flex: 1;
@@ -1257,36 +1252,15 @@ textarea:focus-visible {
   max-width: 200px;
   flex: 0 1 200px;
   padding: 0 4px 0 10px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-m) var(--radius-m) 0 0;
-  background: var(--surface-sunken);
-  color: var(--ink-muted);
   cursor: default;
-}
-
-.tab-pill:hover {
-  background: var(--surface);
-}
-
-.tab-pill.is-active {
-  background: var(--accent);
-  color: var(--on-accent);
-  border-color: var(--accent);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .tab-pill.is-active .tab-pill-close,
 .tab-pill.is-active .tab-pill-dirty {
   color: inherit;
-}
-
-.tab-pill.is-active .tab-pill-close:hover {
-  background: color-mix(in srgb, var(--on-accent) 18%, transparent);
-}
-
-.tab-pill {
-  touch-action: none;
-  -webkit-user-select: none;
-  user-select: none;
 }
 
 /* Override the PDF text layer's explicit selection rule while a tab owns
@@ -1305,7 +1279,7 @@ html.is-dragging-tab * {
 
 .tab-drag-preview {
   position: fixed;
-  z-index: 1001;
+  z-index: calc(var(--z-drag) + 1);
   pointer-events: none;
 }
 
@@ -1332,7 +1306,7 @@ html.is-dragging-tab * {
 .window-transfer-overlay {
   position: fixed;
   inset: 0;
-  z-index: 1000;
+  z-index: var(--z-drag);
   display: grid;
   place-items: center;
   background: color-mix(in srgb, var(--surface) 85%, transparent);
@@ -1359,13 +1333,10 @@ html.is-dragging-tab * {
   height: 6px;
   border-radius: 50%;
   background: currentColor;
-  color: var(--accent);
 }
 
 .tab-pill-close {
   flex-shrink: 0;
-  height: 22px;
-  min-width: 22px;
   padding: 0;
 }
 
@@ -1373,7 +1344,7 @@ html.is-dragging-tab * {
 
 .tab-preview {
   position: fixed;
-  z-index: 60;
+  z-index: var(--z-popover);
   width: 232px;
   padding: 8px;
   border: 1px solid var(--line);
@@ -1433,13 +1404,14 @@ html.is-dragging-tab * {
 
 /* ---------- sidebar ---------- */
 .sidebar {
-  /* Width is set inline from uiStore; this is only the pre-hydration value. */
-  width: 188px;
+  /* Width is set inline from uiStore; this is only the pre-hydration value:
+     the strip holds six built-ins, which need 191px (DEFAULT_SIDEBAR_WIDTH),
+     and this keeps the first frame from wrapping the sixth button. */
+  width: 191px;
   position: relative;
   flex: none;
   display: flex;
   flex-direction: column;
-  background: var(--surface-raised);
   border-right: 1px solid var(--line);
   min-height: 0;
 }
@@ -1448,8 +1420,6 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 6px;
-  border-bottom: 1px solid var(--line);
   /* One row, scrolling sideways when contributed panels overflow it.
      Wrapping left a lone extension button on a second row under six
      built-ins, which read as broken. The active button is scrolled into view
@@ -1484,26 +1454,55 @@ html.is-dragging-tab * {
   flex-direction: column;
 }
 
-.thumb-slot.is-drop-target {
-  outline: 2px dashed var(--accent);
-  outline-offset: 3px;
-  border-radius: var(--radius-s);
+/* A page reorder drag: where the page would go, as a line in the gap. */
+.thumb-slot.is-drop-before::before,
+.thumb-slot.is-drop-after::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.thumb-slot.is-drop-before::before {
+  top: -6px;
+}
+
+.thumb-slot.is-drop-after::after {
+  bottom: -6px;
 }
 
 .thumb-btn {
   position: relative;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-s);
   padding: 0;
   background: var(--page);
   cursor: default;
   overflow: hidden;
-  box-shadow: var(--shadow-page);
 }
 
 .thumb-slot.is-current .thumb-btn {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+/* Selected pages: the shared row selection as a halo round the page and its
+ * number, which the page operations then act on together. */
+.thumb-slot.is-selected {
+  border-radius: var(--row-radius);
+  background: var(--row-selected);
+  box-shadow: 0 0 0 5px var(--row-selected);
+}
+
+.thumb-slot.is-selected .thumb-num {
+  color: var(--accent);
+}
+
+/* The list takes focus for its keys (Select All, Delete); the selection,
+ * not a ring round the whole sidebar, shows what they act on. */
+.sidebar-scroll:focus {
+  outline: none;
 }
 
 .thumb-btn img {
@@ -1600,8 +1599,8 @@ html.is-dragging-tab * {
 }
 
 .thumb-ops .icon-btn {
-  height: 22px;
-  min-width: 22px;
+  height: var(--control-xs);
+  min-width: var(--control-xs);
 }
 
 .sidebar-footer {
@@ -1772,7 +1771,7 @@ html.is-dragging-tab * {
   padding: 7px 9px;
   border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
   border-radius: var(--radius-m);
-  color: var(--warn);
+  color: var(--warn-ink);
   background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
   box-shadow: var(--shadow-popover);
   font-size: var(--fs-sm);
@@ -1936,12 +1935,12 @@ html.is-dragging-tab * {
 
 .citation-hotspot:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 .citation-popover {
   position: fixed;
-  z-index: 45;
+  z-index: var(--z-popover);
   width: min(420px, calc(100vw - 16px));
   max-height: min(320px, calc(100vh - 16px));
   overflow: auto;
@@ -2103,7 +2102,7 @@ html.is-dragging-tab * {
   position: absolute;
   right: 9px;
   bottom: 7px;
-  color: #5c6570;
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   line-height: 1;
   pointer-events: none;
@@ -2139,7 +2138,7 @@ html.is-dragging-tab * {
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   border-radius: var(--radius-m);
 }
 
@@ -2163,7 +2162,7 @@ html.is-dragging-tab * {
 }
 
 .citation-preview-error {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2321,7 +2320,9 @@ html.is-dragging-tab * {
   height: 100%;
   border: 0;
   outline: 1px solid var(--accent);
-  background: rgba(255, 255, 255, 0.92);
+  /* The paper it is typed on, a touch see-through: white, or the inverted
+     page's dark. */
+  background: color-mix(in srgb, var(--page) 92%, transparent);
   color: inherit;
   font: inherit;
   text-decoration: inherit;
@@ -2337,7 +2338,7 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-page);
 }
 
 .annot-note svg {
@@ -2365,7 +2366,7 @@ html.is-dragging-tab * {
   width: 100%;
   height: 84px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
   background: var(--surface-sunken);
   color: var(--ink);
   font: inherit;
@@ -2427,12 +2428,12 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--control-md);
+  height: var(--control-md);
   border-radius: 50%;
   border: 1px solid var(--line);
   background: var(--surface-raised);
-  color: var(--danger);
+  color: var(--danger-ink);
   cursor: default;
   box-shadow: var(--shadow-popover);
 }
@@ -2513,7 +2514,6 @@ html.is-dragging-tab * {
 .outline-row {
   display: block;
   width: 100%;
-  padding: 6px 10px 6px 10px;
   border: none;
   background: transparent;
   color: var(--ink);
@@ -2522,7 +2522,6 @@ html.is-dragging-tab * {
   font-size: var(--fs-md);
   line-height: 1.35;
   cursor: default;
-  border-radius: var(--row-radius);
 }
 
 .outline-row:hover:not(:disabled) {
@@ -2558,7 +2557,7 @@ html.is-dragging-tab * {
   flex: 1;
   min-height: 0;
   align-items: stretch;
-  gap: 14px;
+  gap: 12px;
   padding-bottom: 0;
   overflow: hidden;
 }
@@ -2571,8 +2570,8 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 38px;
-  padding: 0 10px;
+  height: var(--control-lg);
+  padding: 0 var(--space-8);
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
   background: var(--surface-sunken);
@@ -2610,8 +2609,8 @@ html.is-dragging-tab * {
 
 .library-search-clear {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: var(--control-xs);
+  height: var(--control-xs);
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -2632,7 +2631,7 @@ html.is-dragging-tab * {
 .library-search-scope {
   flex: none;
   max-width: 140px;
-  height: 24px;
+  height: var(--control-md);
   padding: 0 22px 0 8px;
   border: none;
   border-left: 1px solid var(--line);
@@ -2666,7 +2665,7 @@ html.is-dragging-tab * {
 }
 
 .library-status {
-  margin: 10px 0 0;
+  margin: 8px 0 0;
   color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
@@ -2683,13 +2682,13 @@ html.is-dragging-tab * {
   margin: 0;
   max-width: 52ch;
   color: var(--ink-muted);
-  font-size: var(--fs-md);
+  font-size: var(--fs-sm);
 }
 
 .library-results {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   padding-bottom: 4px;
 }
 
@@ -2755,7 +2754,7 @@ html.is-dragging-tab * {
 .library-result-hit {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
+  gap: 8px;
   width: 100%;
   padding: 7px 11px;
   border: none;
@@ -2822,7 +2821,7 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
@@ -2839,7 +2838,7 @@ html.is-dragging-tab * {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .library-folder {
@@ -2877,7 +2876,7 @@ html.is-dragging-tab * {
 
 .library-folder-note {
   flex: none;
-  color: var(--warn);
+  color: var(--warn-ink);
   font-size: var(--fs-xs);
 }
 
@@ -2888,8 +2887,8 @@ html.is-dragging-tab * {
 
 .library-folder-remove {
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: var(--control-xs);
+  height: var(--control-xs);
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -2908,12 +2907,12 @@ html.is-dragging-tab * {
 .library-progress {
   width: 100%;
   height: 4px;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .library-error {
   margin: 8px 0 0;
-  color: var(--danger);
+  color: var(--danger-ink);
   font-size: var(--fs-sm);
 }
 
@@ -2958,14 +2957,14 @@ html.is-dragging-tab * {
   flex: none;
   width: 4px;
   align-self: stretch;
-  min-height: 28px;
+  min-height: var(--control-lg);
   border-radius: var(--radius-s);
 }
 
 .note-body {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   flex: 1;
   min-width: 0;
 }
@@ -3016,7 +3015,7 @@ html.is-dragging-tab * {
 .print-preview {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   padding: 20px;
   background: var(--desk);
   border-right: 1px solid var(--line);
@@ -3057,7 +3056,7 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+  gap: 12px;
   color: var(--ink-muted);
   font-size: var(--fs-sm);
   white-space: nowrap;
@@ -3068,7 +3067,7 @@ html.is-dragging-tab * {
   align-items: center;
   justify-content: center;
   width: 26px;
-  height: 24px;
+  height: var(--control-md);
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
@@ -3108,7 +3107,7 @@ html.is-dragging-tab * {
 .print-field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
   color: var(--ink-muted);
   font-size: var(--fs-sm);
@@ -3134,7 +3133,7 @@ html.is-dragging-tab * {
 
 .print-row {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: flex-start;
 }
 
@@ -3175,7 +3174,7 @@ html.is-dragging-tab * {
 
 .print-problem {
   margin: -4px 0 0;
-  color: var(--warn);
+  color: var(--warn-ink);
   font-size: var(--fs-sm);
 }
 
@@ -3210,7 +3209,7 @@ html.is-dragging-tab * {
   justify-content: flex-end;
   gap: 8px;
   margin-top: auto;
-  padding-top: 14px;
+  padding-top: 12px;
 }
 
 @media (max-width: 820px) {
@@ -3304,7 +3303,7 @@ html.is-dragging-tab * {
 }
 
 .search-warning {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 .progress-track {
@@ -3419,7 +3418,7 @@ html.is-dragging-tab * {
 .form-nav-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   cursor: default;
 }
 
@@ -3430,8 +3429,6 @@ html.is-dragging-tab * {
 .form-page-head {
   margin: 8px 10px 2px;
   color: var(--ink-muted);
-  font-size: var(--fs-xs);
-  font-weight: 600;
 }
 
 .form-nav-row {
@@ -3478,7 +3475,7 @@ html.is-dragging-tab * {
 }
 
 .form-nav-row.is-owed .form-nav-value {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .form-nav-foot {
@@ -3509,12 +3506,12 @@ html.is-dragging-tab * {
 
 /* A value that breaks its field's format or range: kept, and said so. */
 .form-nav-row.has-problem .form-nav-value {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .form-nav-problem {
   margin: 0 10px 4px;
-  color: var(--danger);
+  color: var(--danger-ink);
   font-size: var(--fs-xs);
 }
 
@@ -3537,6 +3534,8 @@ html.is-dragging-tab * {
   background: var(--surface-raised);
   border-top: 1px solid var(--line);
   font-size: var(--fs-xs);
+  /* One line always: a long state gives up characters, never a second row. */
+  white-space: nowrap;
 }
 
 .sb-left,
@@ -3554,11 +3553,6 @@ html.is-dragging-tab * {
 
 .sb-right {
   margin-left: auto;
-}
-
-/* One line always: a long state gives up characters, never a second row. */
-.status-bar {
-  white-space: nowrap;
 }
 
 .sb-center > span {
@@ -3583,7 +3577,7 @@ html.is-dragging-tab * {
 }
 
 .sb-warn {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 .sb-dirty {
@@ -3591,21 +3585,18 @@ html.is-dragging-tab * {
 }
 
 .sb-clear {
+  width: 16px;
   padding: 0;
   border: 0;
   background: transparent;
   color: var(--ink-muted);
   font: inherit;
+  font-size: var(--fs-md);
   cursor: default;
 }
 
 .sb-clear:hover {
   color: var(--ink);
-}
-
-.sb-clear {
-  width: 16px;
-  font-size: var(--fs-md);
 }
 
 /* SleepyF's reminder that it is on, and its off switch. */
@@ -3633,17 +3624,18 @@ html.is-dragging-tab * {
 }
 
 .empty-card {
-  text-align: center;
-  color: var(--ink-muted);
   -webkit-user-select: none;
   user-select: none;
 }
 
+/* The empty document window: the one empty state with a larger title. */
 .empty-card h1 {
-  color: var(--ink);
-  font-size: var(--fs-xl);
-  margin: 0 0 6px;
-  font-weight: 600;
+  margin: 0;
+  font-size: var(--fs-lg);
+}
+
+.empty-card p {
+  margin: 0;
 }
 
 /* One button system, used by every sheet and panel. Primary is the default
@@ -3675,10 +3667,6 @@ html.is-dragging-tab * {
   font-weight: 500;
 }
 
-.primary-btn:hover:not(:disabled) {
-  filter: brightness(1.08);
-}
-
 .secondary-btn,
 .destructive-btn {
   background: var(--surface-sunken);
@@ -3689,10 +3677,6 @@ html.is-dragging-tab * {
 .secondary-btn:hover:not(:disabled),
 .destructive-btn:hover:not(:disabled) {
   background: color-mix(in srgb, var(--surface-sunken) 85%, var(--ink));
-}
-
-.destructive-btn {
-  color: var(--danger);
 }
 
 .primary-btn:disabled,
@@ -3707,7 +3691,7 @@ html.is-dragging-tab * {
 }
 
 .empty-card .primary-btn {
-  margin-top: 14px;
+  margin-top: 12px;
 }
 
 .drop-overlay {
@@ -3739,7 +3723,7 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 50;
+  z-index: var(--z-modal);
 }
 
 .modal {
@@ -3747,7 +3731,6 @@ html.is-dragging-tab * {
   background: var(--surface-raised);
   border: 1px solid var(--line);
   border-radius: var(--radius-l);
-  box-shadow: var(--shadow-popover);
   padding: 18px;
 }
 
@@ -3758,13 +3741,14 @@ html.is-dragging-tab * {
 }
 
 .modal p {
-  margin: 0 0 14px;
+  margin: 0 0 12px;
   color: var(--ink-muted);
   -webkit-user-select: text;
   user-select: text;
 }
 
-.modal input[type='password'] {
+.modal input[type='password'],
+.modal input.modal-text-field {
   width: 100%;
   height: var(--control-md);
   border: 1px solid var(--line);
@@ -3773,7 +3757,7 @@ html.is-dragging-tab * {
   color: var(--ink);
   padding: 0 8px;
   font: inherit;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .modal-actions {
@@ -3835,7 +3819,7 @@ html.is-dragging-tab * {
 }
 
 .link-href {
-  margin: 0 0 14px;
+  margin: 0 0 12px;
   max-height: 4.5em;
   overflow-y: auto;
   color: var(--ink-muted);
@@ -3848,7 +3832,7 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   color: var(--ink-muted);
   font-size: var(--fs-md);
   cursor: default;
@@ -3903,12 +3887,12 @@ html.is-dragging-tab * {
 
 .sig-status[data-tone='warn'],
 .sb-signed[data-tone='warn'] {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 .sig-status[data-tone='bad'],
 .sb-signed[data-tone='bad'] {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .sig-signer {
@@ -3933,9 +3917,6 @@ html.is-dragging-tab * {
 
 .sig-changes-head {
   margin: 8px 0 2px;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--ink);
 }
 
 .sig-changes {
@@ -3944,7 +3925,7 @@ html.is-dragging-tab * {
 }
 
 .sig-warn {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 /* ---------- narrow windows ---------- */
@@ -3974,8 +3955,6 @@ html.is-dragging-tab * {
   flex-direction: column;
   background: var(--surface-raised);
   border: 1px solid var(--line);
-  border-radius: var(--radius-l);
-  box-shadow: var(--shadow-popover);
   overflow: hidden;
 }
 
@@ -4013,7 +3992,7 @@ html.is-dragging-tab * {
 .palette-group:not(:first-child) {
   margin-top: 4px;
   border-top: 1px solid var(--line);
-  padding-top: 10px;
+  padding-top: 8px;
 }
 
 .palette-group {
@@ -4023,7 +4002,7 @@ html.is-dragging-tab * {
 .palette-row {
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   padding: 6px 8px;
   border: none;
@@ -4035,13 +4014,10 @@ html.is-dragging-tab * {
   line-height: 1.35;
   border-radius: var(--row-radius);
   cursor: default;
-}
-
-/* A soft tint rather than a filled accent: a solid fill would force
-   --on-accent on the title and crush the dim context and shortcut beside
-   it into something unreadable. The left bar carries the "you are here"
-   signal the tint alone is too quiet to give. */
-.palette-row {
+  /* A soft tint rather than a filled accent: a solid fill would force
+     --on-accent on the title and crush the dim context and shortcut beside
+     it into something unreadable. The left bar carries the "you are here"
+     signal the tint alone is too quiet to give. */
   border-left: 2px solid transparent;
 }
 
@@ -4091,14 +4067,12 @@ html.is-dragging-tab * {
 }
 
 .palette-empty {
-  padding: 18px 10px;
-  text-align: center;
-  color: var(--ink-muted);
+  margin-inline: auto;
 }
 
 .palette-foot {
   display: flex;
-  gap: 14px;
+  gap: 12px;
   flex: none;
   padding: 7px 12px;
   border-top: 1px solid var(--line);
@@ -4194,12 +4168,12 @@ html.is-dragging-tab * {
 .ext-row-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 /* Reads as its own state rather than a bare checkbox nobody can label. */
 .ext-details {
-  margin-top: 10px;
+  margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
   font-size: var(--fs-xs);
@@ -4251,9 +4225,6 @@ html.is-dragging-tab * {
    remove should read as ordinary furniture, not as something flagged. */
 .ext-badge {
   padding: 1px 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-l);
-  color: var(--ink-muted);
   font-size: var(--fs-xs);
   white-space: nowrap;
   flex-shrink: 0;
@@ -4268,10 +4239,8 @@ html.is-dragging-tab * {
   padding: 3px 8px;
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
-  background: var(--surface);
   color: var(--ink-muted);
   font: inherit;
-  font-size: var(--fs-xs);
   cursor: default;
 }
 
@@ -4281,7 +4250,7 @@ html.is-dragging-tab * {
 }
 
 .ext-action.is-danger {
-  color: var(--danger);
+  color: var(--danger-ink);
   border-color: color-mix(in srgb, var(--danger) 45%, var(--line));
 }
 
@@ -4295,7 +4264,7 @@ html.is-dragging-tab * {
 .ext-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 4px 8px;
   margin-top: 6px;
   font-size: var(--fs-xs);
   color: var(--ink-muted);
@@ -4317,14 +4286,14 @@ html.is-dragging-tab * {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .ext-commands li {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   font-size: var(--fs-sm);
 }
 
@@ -4364,7 +4333,7 @@ html.is-dragging-tab * {
 }
 
 .ext-log-line.is-error {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .ext-key {
@@ -4559,7 +4528,7 @@ html.is-dragging-tab * {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
 }
 
 .ext-setting-label {
@@ -4585,7 +4554,7 @@ html.is-dragging-tab * {
    page with a form buried what someone came to look at. */
 .ext-add {
   margin-top: 18px;
-  padding-top: 14px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
 }
 
@@ -5044,13 +5013,6 @@ textarea.form-input {
 
 /* ---------- paper panel ---------- */
 
-/* The strip now holds six built-ins, which need 191px (see
-   DEFAULT_SIDEBAR_WIDTH). The width is set inline from uiStore; this only
-   keeps the pre-hydration frame from wrapping the sixth button. */
-.sidebar {
-  width: 191px;
-}
-
 .paper-panel {
   padding: 6px 0 12px;
   font-size: var(--fs-sm);
@@ -5068,9 +5030,6 @@ textarea.form-input {
 }
 
 .paper-panel-title {
-  font-size: var(--fs-md);
-  font-weight: 600;
-  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
@@ -5109,7 +5068,7 @@ textarea.form-input {
 }
 
 .paper-panel-warn {
-  color: var(--warn);
+  color: var(--warn-ink);
   line-height: 1.35;
 }
 
@@ -5164,7 +5123,7 @@ textarea.form-input {
 
 /* The house buttons at a size that fits a 190px column beside each other. */
 .paper-panel .secondary-btn.paper-panel-btn {
-  height: 24px;
+  height: var(--control-md);
   padding: 0 9px;
   font-size: var(--fs-sm);
 }
@@ -5318,13 +5277,12 @@ textarea.form-input {
 }
 
 .library-setting-actions .secondary-btn {
-  height: 26px;
   padding: 0 10px;
   font-size: var(--fs-sm);
 }
 
 .library-setting-error {
-  color: var(--danger);
+  color: var(--danger-ink);
   font-size: var(--fs-sm);
   text-align: right;
 }
@@ -5338,8 +5296,7 @@ textarea.form-input {
 .settings-backups {
   width: 100%;
   max-width: 620px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
 }
 
 .settings-backups-note {
@@ -5388,7 +5345,6 @@ textarea.form-input {
 /* The small button of the Settings panel, as in .library-setting-actions. */
 .settings-backup .secondary-btn,
 .settings-backup .primary-btn {
-  height: 26px;
   padding: 0 10px;
   font-size: var(--fs-sm);
 }
@@ -5397,6 +5353,9 @@ textarea.form-input {
 .settings-advanced {
   width: 100%;
   max-width: 620px;
+  margin-top: 8px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
 }
 
 .settings-advanced-summary {
@@ -5408,16 +5367,16 @@ textarea.form-input {
 .settings-advanced-body {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 0;
   padding-top: 12px;
 }
 
 .settings-group-title {
-  margin: 0;
+  margin: 0 0 4px;
 }
 
 .settings-group-desc {
-  margin: -10px 0 0;
+  margin: 0 0 4px;
   color: var(--ink-muted);
   font-size: var(--fs-sm);
 }
@@ -5496,28 +5455,12 @@ textarea.form-input {
 .projects-launch-toggle {
   display: inline-flex;
   flex: none;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  background: var(--surface-sunken);
 }
 
 .projects-launch-toggle button {
-  height: 24px;
-  padding: 0 10px;
-  border: none;
-  border-radius: var(--radius-s);
-  background: transparent;
-  color: var(--ink-muted);
   font: inherit;
   font-size: var(--fs-sm);
   cursor: default;
-}
-
-.projects-launch-toggle button.is-active {
-  background: var(--surface-raised);
-  color: var(--ink);
-  box-shadow: 0 0 0 1px var(--line);
 }
 
 .projects-launch-toggle button:focus-visible {
@@ -5544,7 +5487,7 @@ textarea.form-input {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin: 0 28px 10px;
   padding: 6px 10px;
   border-radius: var(--radius-m);
@@ -5568,8 +5511,8 @@ textarea.form-input {
 
 .projects-error-dismiss {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: var(--control-xs);
+  height: var(--control-xs);
   padding: 0;
   border: none;
   border-radius: 50%;
@@ -5684,7 +5627,6 @@ textarea.form-input {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
   padding: 0 8px;
   border-radius: var(--row-radius);
   color: var(--ink);
@@ -5697,7 +5639,6 @@ textarea.form-input {
 
 .projects-row.is-active {
   background: var(--row-selected);
-  color: var(--row-selected-text);
 }
 
 .projects-row.is-drop-target {
@@ -5753,8 +5694,8 @@ textarea.form-input {
 .projects-row-menu {
   flex: none;
   display: none;
-  width: 22px;
-  height: 22px;
+  width: var(--control-xs);
+  height: var(--control-xs);
   padding: 0;
   margin-right: -4px;
   border: none;
@@ -5790,13 +5731,15 @@ textarea.form-input {
 .projects-inline-input {
   flex: 1;
   min-width: 0;
-  height: 24px;
+  height: var(--control-md);
   padding: 0 6px;
   border: 1px solid var(--accent);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
   background: var(--surface-raised);
   color: var(--ink);
   font: inherit;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 /* Delete asks inside the row, which grows to fit the question. */
@@ -5834,7 +5777,7 @@ textarea.form-input {
 
 .projects-confirm-yes {
   border-color: var(--danger);
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .projects-menu {
@@ -5873,7 +5816,7 @@ textarea.form-input {
 }
 
 .projects-menu-item.is-danger {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .projects-new-row {
@@ -5890,7 +5833,7 @@ textarea.form-input {
   gap: 6px;
   flex: 1;
   min-width: 0;
-  min-height: 28px;
+  min-height: var(--row-1);
   padding: 0 8px;
   border: none;
   border-radius: var(--radius-m);
@@ -5919,7 +5862,7 @@ textarea.form-input {
 .paper-list-project {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   color: var(--ink-muted);
   font-size: var(--fs-sm);
@@ -5970,7 +5913,6 @@ textarea.form-input {
 
 .paper-list-project .secondary-btn {
   flex: none;
-  height: 26px;
   padding: 0 10px;
   font-size: var(--fs-sm);
 }
@@ -5989,21 +5931,18 @@ textarea.form-input {
 }
 
 .paper-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 24px 8px;
+  margin-inline: auto;
+  gap: 8px;
 }
 
 .paper-group-head {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: var(--z-sticky);
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
+  height: var(--row-1);
   margin-top: 6px;
   padding: 0 6px;
   border-radius: var(--radius-m);
@@ -6037,7 +5976,6 @@ textarea.form-input {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 5px 8px;
   border-radius: var(--row-radius);
   cursor: default;
 }
@@ -6130,8 +6068,8 @@ textarea.form-input {
 .paper-detail {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 14px 16px 20px;
+  gap: 12px;
+  padding: 12px 16px 20px;
 }
 
 .paper-preview {
@@ -6255,10 +6193,7 @@ textarea.paper-field-input {
 /* Provenance: dim, small, and never in the way of the value. */
 .paper-field-source {
   flex: none;
-  padding: 0 5px;
-  border: 1px solid var(--line);
   border-radius: var(--radius-s);
-  color: var(--ink-muted);
   font-size: var(--fs-xs);
   line-height: 16px;
   white-space: nowrap;
@@ -6267,7 +6202,7 @@ textarea.paper-field-input {
 .paper-inline-error {
   flex: 1 1 100%;
   margin: 0;
-  color: var(--danger);
+  color: var(--danger-ink);
   font-size: var(--fs-sm);
 }
 
@@ -6288,10 +6223,10 @@ textarea.paper-field-input {
 }
 
 .paper-mini-btn {
-  height: 20px;
+  height: var(--control-sm);
   padding: 0 6px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
   background: var(--surface-sunken);
   color: var(--ink-muted);
   font: inherit;
@@ -6306,7 +6241,7 @@ textarea.paper-field-input {
 /* Items the citation graph suggests for the project: a folded section at
    the end of its list, dimmer than the members, never sticky. */
 .paper-suggested {
-  margin-top: 10px;
+  margin-top: 8px;
   padding-top: 4px;
   border-top: 1px solid var(--line);
 }
@@ -6317,8 +6252,6 @@ textarea.paper-field-input {
   margin-top: 0;
   border: 0;
   font: inherit;
-  font-size: var(--fs-sm);
-  font-weight: 500;
   text-align: left;
 }
 
@@ -6335,8 +6268,8 @@ textarea.paper-field-input {
   flex: none;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: var(--control-xs);
+  height: var(--control-xs);
   padding: 0;
   border: 0;
   border-radius: var(--radius-s);
@@ -6672,11 +6605,6 @@ textarea.paper-field-input {
   user-select: none;
 }
 
-.projects-inline-input {
-  -webkit-user-select: text;
-  user-select: text;
-}
-
 body.is-dragging,
 body.is-dragging .projects-col,
 body.is-dragging .projects-col-scroll {
@@ -6729,7 +6657,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   overflow: hidden;
   text-overflow: ellipsis;
   pointer-events: none;
-  z-index: 60;
+  z-index: var(--z-drag);
 }
 
 /* A reorder lands before or after the row under the pointer; the line says
@@ -6802,7 +6730,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .graph-error {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   margin: 0 var(--col-gutter) 8px;
   padding: 6px 10px;
   border-radius: var(--radius-m);
@@ -6812,7 +6740,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-error .secondary-btn {
-  height: 24px;
+  height: var(--control-md);
   padding: 0 8px;
   font-size: var(--fs-sm);
 }
@@ -7028,7 +6956,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   align-items: center;
   justify-content: center;
   min-width: 26px;
-  height: 24px;
+  height: var(--control-md);
   padding: 0;
   border: 0;
   background: transparent;
@@ -7046,15 +6974,16 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 0 8px;
 }
 
-.graph-control:hover:not(:disabled) {
-  background: var(--surface-sunken);
+.graph-control:hover:not(:disabled, .is-on) {
+  background: var(--row-hover);
   color: var(--ink);
 }
 
-/* The View button while its menu is open. */
+/* The View button while its menu is open: pressed, as a toolbar's
+   .icon-btn.is-active is, so colour means pressed here too. */
 .graph-control.is-on {
-  background: var(--surface-sunken);
-  color: var(--ink);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
 }
 
 .graph-control:disabled {
@@ -7080,8 +7009,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   position: absolute;
   top: 8px;
   left: 8px;
-  height: 24px;
-  padding: 0 9px;
+  height: var(--control-md);
+  padding: 0 var(--space-8);
   border: 1px solid var(--line);
   border-radius: var(--radius-m);
   background: var(--surface-raised);
@@ -7174,9 +7103,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
-  font-size: var(--fs-md);
-  font-weight: 600;
-  line-height: 1.3;
 }
 
 .graph-card-authors {
@@ -7239,7 +7165,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-card-missing {
-  color: var(--warn);
+  color: var(--warn-ink);
 }
 
 /* Motion answers the user: a fade where something changed, nothing more,
@@ -7278,7 +7204,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
   .graph-card-abstract,
   .graph-legend {
-    animation: graph-fade-in 160ms ease-out;
+    animation: graph-fade-in 150ms ease-out;
   }
 }
 
@@ -7358,7 +7284,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .merge-confirm-actions .secondary-btn {
-  height: 24px;
+  height: var(--control-md);
   padding: 0 10px;
   font-size: var(--fs-sm);
 }
@@ -7402,11 +7328,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   stroke-width: 1.75;
 }
 
-.graph-control.is-on {
-  background: var(--surface-sunken);
-  color: var(--ink);
-}
-
 /* "- cited by >= 2 +", after a ghost kind's Off | On in the View popover.
    Same outer height and track as .projects-launch-toggle (the segmented
    rule in design-system.css), so the row reads as one control. */
@@ -7414,10 +7335,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   display: inline-flex;
   align-items: center;
   height: var(--control-md);
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-m);
-  background: var(--surface-sunken);
   color: var(--ink);
   cursor: default;
 }
@@ -7426,8 +7343,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-s);
@@ -7467,7 +7382,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .graph-focus-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 0 var(--col-gutter) 8px;
   color: var(--ink-muted);
   font-size: var(--fs-sm);
@@ -7479,14 +7394,14 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-depth button {
-  height: 20px;
+  height: var(--control-sm);
   padding: 0 8px;
   font-size: var(--fs-xs);
 }
 
 .graph-focus-leave {
-  width: 22px;
-  height: 22px;
+  width: var(--control-md);
+  height: var(--control-md);
   margin-left: auto;
   padding: 0;
   border: 0;
@@ -7500,7 +7415,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .graph-focus-leave:hover {
-  background: var(--surface-sunken);
+  background: var(--row-hover);
   color: var(--ink);
 }
 
@@ -7530,7 +7445,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .missing-panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   font-size: var(--fs-md);
 }
 
@@ -7604,9 +7519,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   align-items: center;
   justify-items: start;
   gap: 8px 12px;
-  padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-m);
   background: var(--surface-raised);
   box-shadow: var(--shadow-popover);
   color: var(--ink-muted);
@@ -7714,7 +7627,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   padding: 2px 8px;
   border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
   border-radius: var(--radius-l);
-  color: var(--warn);
+  color: var(--warn-ink);
   font-size: var(--fs-xs);
   overflow-wrap: anywhere;
 }
@@ -7764,7 +7677,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
    small button as an equation's. */
 .selection-actions {
   position: fixed;
-  z-index: 45;
+  z-index: var(--z-popover);
   display: flex;
   gap: 4px;
   user-select: none;
@@ -7800,10 +7713,10 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 /* ---------- math popover (ui.showMath) ---------- */
 .math-popover {
   position: fixed;
-  z-index: 46;
+  z-index: calc(var(--z-popover) + 1);
   max-height: min(360px, calc(100vh - 16px));
   overflow: auto;
-  padding: 10px 12px;
+  padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius-l);
   background: var(--surface-raised);
@@ -7864,7 +7777,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .math-popover-error {
   margin-top: 4px;
-  color: var(--danger);
+  color: var(--danger-ink);
   white-space: pre-wrap;
 }
 
@@ -7946,7 +7859,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .health-merge {
@@ -7978,7 +7891,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .hover-span-target:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 .page-space.is-over-hover-span .text-layer {
@@ -7989,7 +7902,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   position: absolute;
   left: 9px;
   bottom: 7px;
-  color: #5c6570;
+  color: var(--ink-muted);
   font-size: var(--fs-xs);
   line-height: 1;
   pointer-events: none;
@@ -8006,7 +7919,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   flex-direction: column;
   gap: 4px;
   width: 100%;
-  padding: 12px 14px;
+  padding: 12px;
   border: 0;
   border-radius: var(--radius-m);
   background: var(--surface-sunken);
@@ -8036,7 +7949,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   align-items: center;
   justify-content: center;
   width: 28px;
-  min-height: 28px;
+  min-height: var(--row-1);
   padding: 0;
   border: none;
   border-radius: var(--radius-m);
@@ -8093,8 +8006,8 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: var(--control-xs);
+  height: var(--control-xs);
   padding: 0;
   border: none;
   border-radius: var(--radius-s);
@@ -8113,7 +8026,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
-  padding: 14px;
+  padding: 12px;
   color: var(--ink-muted);
 }
 
@@ -8182,7 +8095,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   gap: 6px;
   min-width: 0;
   overflow: hidden;
-  color: var(--warn);
+  color: var(--warn-ink);
   font-size: var(--fs-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -8193,15 +8106,11 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  cursor: text;
 }
 
 .note-editor-empty {
-  padding: 18px;
-  color: var(--ink-muted);
-}
-
-.note-editor-scroll {
-  cursor: text;
+  margin-inline: auto;
 }
 
 /* A page: a reading measure, top-aligned, room to write below. */
@@ -8531,7 +8440,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   flex-direction: column;
   gap: 4px;
   min-height: 0;
-  padding: 12px 14px;
+  padding: 12px;
   border-radius: var(--radius-m);
   white-space: normal;
 }
@@ -8611,7 +8520,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .project-question {
   position: fixed;
   inset: 0;
-  z-index: 60;
+  z-index: var(--z-menu);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -8987,7 +8896,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4px 14px;
+  gap: 4px 12px;
 }
 
 .np-refs-head.is-section {
@@ -9141,7 +9050,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   align-items: center;
   gap: 8px;
   min-height: 40px;
-  padding: 6px 8px 6px 14px;
+  padding: 6px 8px 6px 12px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -9162,7 +9071,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 10px 14px 18px;
+  padding: 8px 12px 16px;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
@@ -9171,7 +9080,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px;
+  padding: 8px 12px;
   border-top: 1px solid var(--line);
 }
 
@@ -9387,15 +9296,15 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 .mk-card-actions .icon-btn {
-  height: 22px;
-  min-width: 22px;
-  padding: 0 3px;
+  height: var(--control-xs);
+  min-width: var(--control-xs);
+  padding: 0 var(--space-4);
   color: var(--ink-muted);
 }
 
 .mk-card-actions .icon-btn svg {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
 }
 
 .mk-kind-chip {
@@ -9673,10 +9582,6 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   cursor: default;
 }
 
-.mk-menu-row:hover {
-  background: var(--row-hover);
-}
-
 .mk-menu-row.is-current {
   background: var(--row-selected);
 }
@@ -9720,18 +9625,18 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 /* Empty state */
 
 .mk-empty {
-  padding: 10px 2px;
-  color: var(--ink);
-  font-size: var(--fs-sm);
-  line-height: 1.5;
+  margin-inline: auto;
 }
 
 .mk-empty p {
-  margin: 0 0 6px;
+  margin: 0 0 4px;
+  color: var(--ink);
+  font-size: var(--fs-md);
+  font-weight: 500;
 }
 
 .mk-empty ul {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
   padding: 0;
   list-style: none;
 }
@@ -9759,7 +9664,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 /* Suggestions */
 
 .mk-suggest {
-  margin-top: 14px;
+  margin-top: 12px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
 }
@@ -10103,16 +10008,16 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 .prepare-hint {
   margin: 0;
   color: var(--ink-muted);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
 }
 
 .prepare-input {
   box-sizing: border-box;
   width: 100%;
-  height: 24px;
+  height: var(--control-md);
   padding: 0 6px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
   background-color: var(--surface-sunken);
   color: var(--ink);
   font: inherit;
@@ -10132,7 +10037,7 @@ select.prepare-input {
 }
 
 .prepare-field-row:has(.has-problem) .prepare-hint {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .prepare-checks {
@@ -10144,7 +10049,7 @@ select.prepare-input {
 .prepare-check {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   font-size: var(--fs-sm);
   color: var(--ink);
 }
@@ -10152,28 +10057,13 @@ select.prepare-input {
 .prepare-segmented {
   display: inline-flex;
   align-self: flex-start;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-s);
   overflow: hidden;
 }
 
 .prepare-segmented button {
-  height: 22px;
-  padding: 0 8px;
-  border: 0;
-  background: var(--surface-sunken);
-  color: var(--ink);
   font: inherit;
   font-size: var(--fs-xs);
   cursor: default;
-}
-
-.prepare-segmented button + button {
-  border-left: 1px solid var(--line);
-}
-
-.prepare-segmented button.is-active {
-  background: var(--accent-soft);
 }
 
 .prepare-options {
@@ -10185,7 +10075,7 @@ select.prepare-input {
 .prepare-option {
   display: grid;
   grid-template-columns: 1fr 1fr auto auto auto;
-  gap: 3px;
+  gap: 4px;
 }
 
 .prepare-mini {
@@ -10193,7 +10083,7 @@ select.prepare-input {
   align-items: center;
   justify-content: center;
   width: 20px;
-  height: 24px;
+  height: var(--control-md);
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-s);
@@ -10217,7 +10107,7 @@ select.prepare-input {
 }
 
 .prepare-danger {
-  color: var(--danger);
+  color: var(--danger-ink);
 }
 
 .prepare-tab-list {

@@ -79,3 +79,20 @@ describe('restoredZoom', () => {
     expect(restoredZoom({ zoom: 1.5 })).toBeNull();
   });
 });
+
+describe('resumeView page layout', () => {
+  it('brings back the layout the file was read in', () => {
+    const vp = createViewportStore();
+    resumeView(vp, { page: 1, fraction: 0, pageLayout: 'two-cover' }, 10, 'single');
+    expect(vp.state.pageLayout).toBe('two-cover');
+  });
+
+  it('opens a file with none remembered in the default layout', () => {
+    const vp = createViewportStore();
+    resumeView(vp, { page: 1, fraction: 0 }, 10, 'two');
+    expect(vp.state.pageLayout).toBe('two');
+    const fresh = createViewportStore();
+    resumeView(fresh, null, 10, 'two-cover');
+    expect(fresh.state.pageLayout).toBe('two-cover');
+  });
+});

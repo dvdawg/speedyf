@@ -10,7 +10,7 @@
  */
 import type { PdfPoint, PdfRect, Rotation } from '../../types/model';
 import type { Layout } from './layout';
-import { pageIndexAt, shownHeight } from './layout';
+import { pageIndexAtPoint, rowIndexAt, rowsOf } from './layout';
 
 export interface PageGeom {
   widthPt: number;
@@ -192,12 +192,19 @@ export function anchorScroll(
   if (oldLayout.tops.length === 0) return { top: 0, left: 0 };
   const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
+  // Vertically against the row (in single-page layout, the page itself): a
+  // spread's row scales as a whole, so this stays exact even over the blank
+  // band beside a shorter page. Horizontally against the page under the
+  // anchor.
   const cy = oldScroll.top + anchor.y;
-  const i = pageIndexAt(oldLayout, cy);
-  const fracY = clamp01((cy - oldLayout.tops[i]!) / shownHeight(oldLayout, i));
-  const newCy = newLayout.tops[i]! + fracY * shownHeight(newLayout, i);
-
   const cx = oldScroll.left + anchor.x;
+  const r = rowIndexAt(oldLayout, cy);
+  const oldRow = rowsOf(oldLayout)[r]!;
+  const newRow = rowsOf(newLayout)[r] ?? oldRow;
+  const fracY = clamp01((cy - oldRow.top) / oldRow.height);
+  const newCy = newRow.top + fracY * newRow.height;
+
+  const i = pageIndexAtPoint(oldLayout, cx, cy);
   const fracX = clamp01((cx - oldLayout.lefts[i]!) / oldLayout.widths[i]!);
   const newCx = newLayout.lefts[i]! + fracX * newLayout.widths[i]!;
 

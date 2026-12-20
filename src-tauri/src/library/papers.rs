@@ -217,13 +217,101 @@ impl<'a> OutsideWork<'a> {
     }
 }
 
-/// Whether `path` is on a volume under `/Volumes` that is not mounted now.
+/// Whether `path` is on a drive that is not reachable now: a macOS volume
+/// under `/Volumes` that is not mounted, a Windows drive letter or network
+/// share that is not there, or a Linux removable mount (`/media`,
+/// `/run/media`, `/mnt`) with nothing mounted on it. A file there is away,
+/// not deleted.
 pub(crate) fn on_unmounted_volume(path: &str) -> bool {
-    let Some(rest) = path.strip_prefix("/Volumes/") else {
+    unreachable_with(path, &|dir| dir.is_dir(), &is_mount_point)
+}
+
+/// `on_unmounted_volume` with the filesystem probes passed in, for tests.
+fn unreachable_with(
+    path: &str,
+    is_dir: &dyn Fn(&Path) -> bool,
+    is_mount: &dyn Fn(&Path) -> bool,
+) -> bool {
+    if let Some(root) = windows_root(path) {
+        return !is_dir(Path::new(&root));
+    }
+    if let Some(rest) = path.strip_prefix("/Volumes/") {
+        let volume = rest.split('/').next().unwrap_or_default();
+        return !volume.is_empty() && !is_dir(&Path::new("/Volumes").join(volume));
+    }
+    // udisks mounts at /media/USER/LABEL or /run/media/USER/LABEL, older
+    // setups at /media/LABEL; /mnt/X by hand. An unmounted /mnt/X usually
+    // stays behind as an empty folder, so the test is "something mounted at
+    // one of the first two levels", not "the folder exists".
+    for base in ["/run/media/", "/media/", "/mnt/"] {
+        let Some(rest) = path.strip_prefix(base) else {
+            continue;
+        };
+        let mut parts = rest.split('/').filter(|part| !part.is_empty());
+        let Some(first) = parts.next() else {
+            return false;
+        };
+        let first = Path::new(base).join(first);
+        if is_mount(&first) {
+            return false;
+        }
+        return match parts.next() {
+            // A file right under the base: its own folder, not a mount.
+            None => false,
+            Some(_) if !is_dir(&first) => true,
+            Some(second) => !is_mount(&first.join(second)),
+        };
+    }
+    false
+}
+
+/// The drive or share root of a Windows path, `E:\` or `\\server\share\`,
+/// parsed by hand so the rule is the same (and testable) on every platform.
+fn windows_root(path: &str) -> Option<String> {
+    let path = match path.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => path.strip_prefix(r"\\?\").unwrap_or(path).to_owned(),
+    };
+    let bytes = path.as_bytes();
+    if bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/')
+    {
+        return Some(format!("{}:\\", bytes[0] as char));
+    }
+    let rest = path
+        .strip_prefix(r"\\")
+        .or_else(|| path.strip_prefix("//"))?;
+    let mut parts = rest.split(['\\', '/']).filter(|part| !part.is_empty());
+    let server = parts.next()?;
+    let share = parts.next()?;
+    Some(format!(r"\\{server}\{share}\"))
+}
+
+/// Whether something is mounted at `dir`: it is a folder on a different
+/// device from its parent.
+#[cfg(unix)]
+fn is_mount_point(dir: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Ok(own), Some(Ok(parent))) = (std::fs::metadata(dir), dir.parent().map(std::fs::metadata))
+    else {
         return false;
     };
-    let volume = rest.split('/').next().unwrap_or_default();
-    !volume.is_empty() && !Path::new("/Volumes").join(volume).is_dir()
+    own.is_dir() && own.dev() != parent.dev()
+}
+
+#[cfg(not(unix))]
+fn is_mount_point(dir: &Path) -> bool {
+    dir.is_dir()
+}
+
+/// Whether `path` lies under one of the library folders in `lost`: a
+/// folder the user added that is gone as a whole. Its files are away with
+/// it, not deleted one by one.
+fn under_lost_root(path: &str, lost: &[PathBuf]) -> bool {
+    let path = Path::new(path);
+    lost.iter().any(|root| path.starts_with(root))
 }
 
 /// How long a lookup stands before a batch asks about the paper again.
@@ -1683,12 +1771,20 @@ impl PaperStore {
             .iter()
             .flat_map(|project| project.paper_ids.iter().cloned())
             .collect();
+        // A library folder that is gone as a whole (renamed, or on a drive
+        // the volume rules do not recognise) takes its files with it; that
+        // is not a week of deletions.
+        let lost: Vec<PathBuf> = super::configured_roots(self.app_data_dir())
+            .into_iter()
+            .filter(|root| !root.is_dir())
+            .collect();
         let before = self.papers.len();
         self.papers.retain(|paper| {
             let gone_long = !paper.files.is_empty()
                 && paper.files.iter().all(|file| {
                     file.missing
                         && !on_unmounted_volume(&file.path)
+                        && !under_lost_root(&file.path, &lost)
                         && file
                             .missing_since
                             .as_deref()
@@ -6411,6 +6507,58 @@ mod tests {
         let mut store = missing_store(now, 30);
         store.block_writes_for_tests();
         assert!(!store.remove_long_missing(now));
+    }
+
+    #[test]
+    fn drives_that_are_away_on_every_platform_are_not_deletions() {
+        let dirs = [
+            "/Volumes/Here",
+            "C:\\",
+            "\\\\nas\\papers\\",
+            "/media/me",
+            "/mnt/stale",
+        ];
+        let mounts = ["/media/me/USB", "/mnt/disk"];
+        let is_dir = |p: &Path| dirs.iter().chain(&mounts).any(|d| Path::new(d) == p);
+        let is_mount = |p: &Path| mounts.iter().any(|d| Path::new(d) == p);
+        let away = |path: &str| unreachable_with(path, &is_dir, &is_mount);
+        assert!(away("/Volumes/Gone/a.pdf"));
+        assert!(!away("/Volumes/Here/a.pdf"));
+        assert!(away("E:\\papers\\a.pdf"));
+        assert!(away("e:/papers/a.pdf"));
+        assert!(!away("C:\\papers\\a.pdf"));
+        assert!(!away("\\\\?\\C:\\papers\\a.pdf"));
+        assert!(away("\\\\other\\share\\a.pdf"));
+        assert!(!away("\\\\nas\\papers\\x\\a.pdf"));
+        assert!(!away("\\\\?\\UNC\\nas\\papers\\a.pdf"));
+        // udisks: /media/USER/LABEL, mounted or not.
+        assert!(!away("/media/me/USB/a.pdf"));
+        assert!(away("/media/me/OTHER/a.pdf"));
+        assert!(away("/run/media/me/USB/a.pdf"));
+        // An unmounted /mnt point left behind as an empty folder.
+        assert!(away("/mnt/stale/a.pdf"));
+        assert!(!away("/mnt/disk/sub/a.pdf"));
+        // Ordinary paths are judged by the file alone.
+        assert!(!away("/home/me/papers/a.pdf"));
+        assert!(!away("/l/gone.pdf"));
+    }
+
+    #[test]
+    fn a_library_folder_gone_as_a_whole_keeps_its_items() {
+        let now = 1_800_000_000;
+        let mut store = missing_store(now, 30);
+        let root = store.app_data_dir().join("speedyf-lost-root");
+        store.papers[0].files[0].path = root.join("gone.pdf").to_string_lossy().into_owned();
+        let config = serde_json::json!({ "version": 2, "roots": [root] });
+        std::fs::write(
+            store.app_data_dir().join("library-root.json"),
+            serde_json::to_vec(&config).unwrap(),
+        )
+        .unwrap();
+        assert!(!store.remove_long_missing(now));
+        // The folder back, the file still gone: now it counts.
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(store.remove_long_missing(now));
     }
 
     fn now_secs_for_tests() -> u64 {
