@@ -3254,7 +3254,8 @@ fn do_sign_source(state: &mut WorkerState, doc: DocId, path: &Path) -> AppResult
 }
 
 /// The open documents `plan` inserts pages from, as the save reads them:
-/// each one's file and the password it was opened with.
+/// the bytes held of each, or else its file, and the password it was opened
+/// with.
 fn aux_sources(state: &WorkerState, plan: &EditPlan) -> AppResult<save::AuxSources> {
     let mut aux = save::AuxSources::new();
     for id in plan.pages.iter().filter_map(|page| page.source) {
@@ -3264,21 +3265,65 @@ fn aux_sources(state: &WorkerState, plan: &EditPlan) -> AppResult<save::AuxSourc
         let d = state.docs.get(&id).ok_or_else(|| {
             AppError::Unsupported("a document pages were inserted from is no longer open".into())
         })?;
-        // Its pages are read from the file: another version's would go in.
-        if d.file_changed() {
-            return Err(AppError::Unsupported(
-                "a document pages were inserted from has changed on disk".into(),
-            ));
-        }
+        source_unchanged(d)?;
         aux.insert(
             id,
             save::AuxSource {
                 path: d.path.clone(),
                 password: d.password.clone(),
+                held: d._held.clone(),
             },
         );
     }
     Ok(aux)
+}
+
+/// Refuses a document pages were inserted from when they are read from its
+/// file and that is another version, or gone: not its pages would go in.
+fn source_unchanged(d: &DocState) -> AppResult<()> {
+    if d._held.is_some() {
+        return Ok(());
+    }
+    let what = if !Path::new(&d.path).is_file() {
+        "is gone"
+    } else if d.file_changed() {
+        "has changed on disk"
+    } else {
+        return Ok(());
+    };
+    Err(AppError::Unsupported(format!(
+        "{}, which pages were inserted from, {what}",
+        d.path
+    )))
+}
+
+/// Whether the two name one file, however each is spelled. Either may be
+/// gone; its folder then says.
+fn names_same_file(a: &Path, b: &Path) -> bool {
+    let real = |path: &Path| {
+        path.canonicalize().ok().or_else(|| {
+            let folder = path.parent()?.canonicalize().ok()?;
+            Some(folder.join(path.file_name()?))
+        })
+    };
+    a == b || real(a).is_some_and(|a| real(b) == Some(a))
+}
+
+/// The version of `d` that is open, written out to build a copy from, when
+/// its file is now another, or gone. None when the file will do.
+fn held_copy(d: &DocState) -> AppResult<Option<tempfile::TempPath>> {
+    let Some(held) = &d._held else {
+        return Ok(None);
+    };
+    if !d.file_changed() && std::fs::File::open(&d.path).is_ok() {
+        return Ok(None);
+    }
+    let mut copy = tempfile::Builder::new()
+        .prefix(".speedyf-held-")
+        .suffix(".pdf")
+        .tempfile()?;
+    std::io::Write::write_all(&mut copy, held)?;
+    Ok(Some(copy.into_temp_path()))
 }
 
 /// Put a signed file in place: written to a sibling, opened once to check
@@ -3382,11 +3427,27 @@ fn do_save(
             protect::read(b, d.raw, false),
         )
     };
+    // A copy can still be made of the version that is open once its file is
+    // another. Over that file it would undo what something else wrote.
+    let copy = if names_same_file(Path::new(&src_path), &dest) {
+        None
+    } else {
+        held_copy(state.doc(doc)?)?
+    };
+    let read_path = match &copy {
+        Some(copy) => copy
+            .to_str()
+            .ok_or_else(|| AppError::Io("bad temp path".into()))?
+            .to_owned(),
+        None => src_path.clone(),
+    };
     // The output is built from the file on disk. Once something else has
     // rewritten it, edits made on the old pages would land on the new ones.
     let source_changed = || {
-        mark.as_ref()
-            .is_some_and(|mark| mark.changed(Path::new(&src_path)))
+        copy.is_none()
+            && mark
+                .as_ref()
+                .is_some_and(|mark| mark.changed(Path::new(&src_path)))
     };
     if source_changed() {
         return Err(AppError::Changed);
@@ -3405,7 +3466,7 @@ fn do_save(
         && protection.restricted()
         && !password
             .as_deref()
-            .is_some_and(|pw| protect::is_owner_password(state.bindings, &src_path, pw))
+            .is_some_and(|pw| protect::is_owner_password(state.bindings, &read_path, pw))
     {
         return Err(AppError::Unsupported(
             "changing this document's protection needs its permissions password".into(),
@@ -3413,7 +3474,7 @@ fn do_save(
     }
     let target = protect::plan(
         &protect_request,
-        Path::new(&src_path),
+        Path::new(&read_path),
         password.as_deref(),
         protection.encrypted,
     )?;
@@ -3426,7 +3487,7 @@ fn do_save(
     // break any signature the incremental save just preserved.
     if target.encrypts()
         && !allow_signed_rewrite
-        && crate::engine::signing::file_has_signatures(Path::new(&src_path))
+        && crate::engine::signing::file_has_signatures(Path::new(&read_path))
     {
         return Err(AppError::Signed(
             "password protection rewrites the file, which would break its signatures".into(),
@@ -3453,7 +3514,7 @@ fn do_save(
             };
             save::build_output_from(
                 pdfium,
-                &src_path,
+                &read_path,
                 password.as_deref(),
                 &plan,
                 temp_path,
@@ -3489,6 +3550,9 @@ fn do_save(
             // while it was being read.
             if source_changed() {
                 return Err(AppError::Changed);
+            }
+            for id in aux.keys() {
+                docs.get(id).map_or(Ok(()), source_unchanged)?;
             }
             // Windows cannot rename over an open mapping. The frontend
             // immediately reopens the persisted file after a successful save.

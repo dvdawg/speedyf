@@ -265,21 +265,17 @@ fn a_save_refuses_a_file_rewritten_since_it_was_opened() {
     newer.extend_from_slice(b"\n% recompiled\n");
     std::fs::write(&src, &newer).unwrap();
 
-    let copy = dir.path().join("copy.pdf");
-    for dest in [&src, &copy] {
-        let refused = do_save(
-            &mut state,
-            doc,
-            highlight_plan(),
-            dest.clone(),
-            ProtectRequest::Keep,
-            false,
-            false,
-        );
-        assert!(matches!(refused, Err(AppError::Changed)), "{refused:?}");
-    }
+    let refused = do_save(
+        &mut state,
+        doc,
+        highlight_plan(),
+        src.clone(),
+        ProtectRequest::Keep,
+        false,
+        false,
+    );
+    assert!(matches!(refused, Err(AppError::Changed)), "{refused:?}");
     assert_eq!(std::fs::read(&src).unwrap(), newer, "left as it was");
-    assert!(!copy.exists());
     assert!(state.docs.contains_key(&doc), "the edits stay open");
 
     // Opened again, the new version saves.
@@ -589,7 +585,7 @@ fn a_patch_in_the_middle_of_a_large_file_is_a_change() {
         &mut state,
         doc,
         highlight_plan(),
-        dir.path().join("copy.pdf"),
+        src.clone(),
         ProtectRequest::Keep,
         false,
         false,
@@ -681,4 +677,109 @@ fn what_is_found_in_an_old_version_is_not_kept_for_the_new_one() {
     assert!(kept(&old_print) && !kept(&new_print));
     start_hover_index(&mut state, &shared, old, 1);
     assert_eq!(state.hovers[&old].fingerprint.as_ref(), Some(&old_print));
+}
+
+fn save_as(state: &mut WorkerState, doc: DocId, plan: EditPlan, dest: &Path) -> AppResult<()> {
+    let keep = ProtectRequest::Keep;
+    do_save(state, doc, plan, dest.to_path_buf(), keep, false, false).map(|_| ())
+}
+
+#[test]
+fn a_copy_is_saved_of_the_version_that_is_open() {
+    let _guard = pdfium_init::test_guard();
+    let pdfium = test_pdfium();
+    let mut state = quiet(&pdfium);
+    let dir = tempfile::tempdir().unwrap();
+    let src = protected_fixture(&mut state, dir.path());
+    let opened = std::fs::read(&src).unwrap();
+    let copy = dir.path().join("copy.pdf");
+    let mut open = |limit| {
+        std::fs::write(&src, &opened).unwrap();
+        state.hold_limit = limit;
+        let path = src.to_str().unwrap().to_owned();
+        do_open(&mut state, path, Some("owner".into()))
+            .unwrap()
+            .doc_id
+    };
+    let (held, also_held, not_held) = (open(u64::MAX / 8), open(u64::MAX / 8), open(0));
+
+    // Another document altogether is at the path, then none.
+    write_pages(&pdfium, &src, &[&[("Something else", 350.0)]]);
+    set_later(&src);
+    let other = std::fs::read(&src).unwrap();
+    save_as(&mut state, held, highlight_plan(), &copy).expect("saves a copy");
+    assert_eq!(
+        page_texts(&pdfium, &copy, Some("owner")).unwrap(),
+        PAGE_TEXT
+    );
+    assert_eq!(annotation_count(&pdfium, &copy, Some("owner")), 2);
+    assert!(page_texts(&pdfium, &copy, None).is_err(), "still protected");
+    let refused = save_as(&mut state, held, highlight_plan(), &src);
+    assert!(matches!(refused, Err(AppError::Changed)), "{refused:?}");
+    #[cfg(unix)]
+    {
+        // Nor by another name.
+        let folder = dir.path().join("link");
+        std::os::unix::fs::symlink(dir.path(), &folder).unwrap();
+        let by_link = folder.join("protected.pdf");
+        let refused = save_as(&mut state, held, highlight_plan(), &by_link);
+        assert!(matches!(refused, Err(AppError::Changed)), "{refused:?}");
+    }
+    assert_eq!(std::fs::read(&src).unwrap(), other, "left as it is");
+    std::fs::remove_file(&copy).unwrap();
+    let refused = save_as(&mut state, not_held, highlight_plan(), &copy);
+    assert!(matches!(refused, Err(AppError::Changed)), "{refused:?}");
+    assert!(!copy.exists());
+
+    std::fs::remove_file(&src).unwrap();
+    save_as(&mut state, also_held, highlight_plan(), &copy).expect("saves a copy");
+    assert_eq!(
+        page_texts(&pdfium, &copy, Some("owner")).unwrap(),
+        PAGE_TEXT
+    );
+}
+
+#[test]
+fn inserted_pages_outlive_the_file_they_came_from() {
+    let _guard = pdfium_init::test_guard();
+    let pdfium = test_pdfium();
+    let dir = tempfile::tempdir().unwrap();
+    for (limit, gone) in [
+        (u64::MAX / 8, true),
+        (u64::MAX / 8, false),
+        (0, true),
+        (0, false),
+    ] {
+        let mut state = quiet(&pdfium);
+        state.hold_limit = limit;
+        let (src, other) = (dir.path().join("paper.pdf"), dir.path().join("cover.pdf"));
+        let copy = dir.path().join("copy.pdf");
+        let _ = std::fs::remove_file(&copy);
+        fixture(&pdfium, &src);
+        write_pages(&pdfium, &other, &[&[("The cover", 350.0)]]);
+        let mut open = |path: &Path| {
+            let path = path.to_str().unwrap().to_owned();
+            do_open(&mut state, path, None).unwrap().doc_id
+        };
+        let (doc, cover) = (open(&src), open(&other));
+        let mut plan = highlight_plan();
+        plan.pages[1].src_index = Some(0);
+        plan.pages[1].source = Some(cover);
+        if gone {
+            std::fs::remove_file(&other).unwrap();
+        } else {
+            write_pages(&pdfium, &other, &[&[("Another cover", 350.0)]]);
+            set_later(&other);
+        }
+        let saved = save_as(&mut state, doc, plan, &copy);
+        if limit == 0 {
+            let why = saved.expect_err("not its pages any more").to_string();
+            assert!(why.contains("cover.pdf"), "{why}");
+            assert!(!copy.exists());
+        } else {
+            saved.expect("saves");
+            let texts = page_texts(&pdfium, &copy, None).unwrap();
+            assert_eq!(texts, [PAGE_TEXT[0], "The cover"]);
+        }
+    }
 }

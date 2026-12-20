@@ -1077,11 +1077,13 @@ fn preserves_source_pages(plan: &EditPlan, src_page_count: u16) -> bool {
 }
 
 /// Another open PDF that plan pages were inserted from, as the save reads it:
-/// its own file, opened afresh with its own password.
+/// the bytes held of it, or else its own file, opened afresh with its own
+/// password.
 #[derive(Clone, Debug)]
 pub struct AuxSource {
     pub path: String,
     pub password: Option<String>,
+    pub held: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 /// The documents a plan's inserted pages come from, by `PlanPage::source`.
@@ -1191,8 +1193,12 @@ pub fn build_output_from(
         let other = aux.get(&id).ok_or_else(|| {
             AppError::Unsupported("a document pages were inserted from is no longer open".into())
         })?;
-        let document = pdfium
-            .load_pdf_from_file(&other.path, other.password.as_deref())
+        let password = other.password.as_deref();
+        let document = match &other.held {
+            Some(bytes) => pdfium.load_pdf_from_byte_slice(bytes, password),
+            None => pdfium.load_pdf_from_file(&other.path, password),
+        };
+        let document = document
             .map_err(|e| AppError::Malformed(format!("cannot reopen {}: {e:?}", other.path)))?;
         others.insert(id, document);
     }
@@ -1542,6 +1548,7 @@ mod tests {
             AuxSource {
                 path: other.to_string_lossy().into_owned(),
                 password: None,
+                held: None,
             },
         )])
     }
