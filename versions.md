@@ -1,8 +1,9 @@
 # SpeedyF Versions - design plan
 
 **Status:** planned 2026-12-19; all six steps of sec. 5 are built as of
-2026-12-20. The synthetic gate of sec. 4.4 passes. The real arXiv pairs have
-not been run, so accuracy on real two-column, math-heavy papers is unknown.
+2026-12-20. The synthetic gate of sec. 4.4 passes. On 21 real arXiv pairs most
+papers meet the gate; two full of drawings and equations do not (sec. 4.5).
+Nobody has looked at it in the running app yet.
 
 **What it is:** SpeedyF noticing that a document changed, keeping your place and
 your comments when it does, and showing what is different. The first user is
@@ -265,6 +266,35 @@ diff with a test harness in the style of the existing `*_eval.rs` files:
 
 Gate for starting the UI: every known edit found in the synthetic set, and on
 the real pairs no more than about one false change per ten reported.
+
+### 4.5 How good it is
+
+Measured 2026-12-20. Synthetic: 78 of 78 planted edits and 72 of 72 random ones
+found, with nothing false beside them. Every real file against itself: zero.
+
+21 arXiv pairs, 1626 changes reported. The false ones were counted by reading
+the list, in full for the short papers and by sample for the long ones, so
+these are estimates:
+
+| Papers                                                | False      |
+| ----------------------------------------------------- | ---------- |
+| Most: plain prose, tables, some math                  | under 1/10 |
+| SimCLR, WRN, GCN, BERT, DenseNet, YOLO, Maldacena     | about 1/10 |
+| Mask R-CNN (4 of 21, captions of side-by-side tables) | about 1/5  |
+| Surface codes (diagrams, matrices, stabilizer tables) | about 1/5  |
+| Diphoton (axis labels, a font that drops letters)     | about 2/5  |
+
+The rules were tuned on these papers, so a fair number needs new ones.
+
+Not reported, on purpose:
+
+- A passage that only passed eight words or fewer, or went between the body and
+  a footnote or float. Words and results that trade places are reported.
+- One-letter labels that only stand elsewhere in a drawing.
+- Entries in the list of references that only changed order.
+
+Known to be wrong at times: labels in figures, matrices, captions beside each
+other, footnote numbers that shifted, and citation numbers in table cells.
 
 ## 5. Build order
 
