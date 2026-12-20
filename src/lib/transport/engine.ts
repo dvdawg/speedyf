@@ -6,31 +6,34 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
-  DocMeta,
-  CitationId,
-  Figure,
-  LibrarySearchResult,
-  Printer,
-  PrintJob,
-  PrintOption,
-  FormalEntry,
-  FormInfo,
-  FormDataField,
-  ProposedField,
-  GeneratedOutline,
-  LibraryStatus,
-  OutlineNode,
+  AnchorPlace,
   Blank,
   Bubble,
+  CitationId,
+  Comparison,
+  DocMeta,
+  Figure,
+  FormDataField,
+  FormInfo,
+  FormalEntry,
+  GeneratedOutline,
+  LibrarySearchResult,
+  LibraryStatus,
+  OutlineNode,
   PageAnnotations,
   PageBlanks,
   PageBubbles,
   PageLinks,
   PageTextLayout,
+  PlacedAnchor,
   PreviewSpec,
-  ResolvedCitation,
+  PrintJob,
+  PrintOption,
+  Printer,
+  ProposedField,
   ProtectRequest,
   ProtectionInfo,
+  ResolvedCitation,
   SaveResult,
   SearchQueryResult,
 } from '../../types/engine';
@@ -116,6 +119,14 @@ export interface EngineApi {
     docId: number,
     place: [number, number] | null
   ): Promise<{ meta: DocMeta; place: [number, number] | null }>;
+  /** What changed from one open document to another. */
+  compareDocuments(oldDocId: number, newDocId: number): Promise<Comparison>;
+  /** What each anchor is known by in the document it was made on; null when
+   * there is no text to know it by. */
+  describeAnchors(docId: number, anchors: PlacedAnchor[]): Promise<(AnchorPlace | null)[]>;
+  /** Each anchor's place in another version of its document, or null when
+   * that is not clear. */
+  placeAnchors(docId: number, anchors: PlacedAnchor[]): Promise<(PlacedAnchor | null)[]>;
   close(docId: number): Promise<void>;
   /** Marks which doc is foreground for citation-hover bookkeeping; opening a
    * background tab does not implicitly change this. */
@@ -367,6 +378,9 @@ export interface EngineApi {
 export const engine: EngineApi = {
   open: (path, password) => invoke('open_document', { path, password: password ?? null }),
   reopenDocument: (docId, place) => invoke('reopen_document', { docId, place }),
+  compareDocuments: (oldDocId, newDocId) => invoke('compare_documents', { oldDocId, newDocId }),
+  describeAnchors: (docId, anchors) => invoke('describe_anchors', { docId, anchors }),
+  placeAnchors: (docId, anchors) => invoke('place_anchors', { docId, anchors }),
   close: (docId) => invoke('close_document', { docId }),
   setActiveDocument: (docId) => invoke('set_active_document', { docId }),
   fileMetadata: (path) => invoke('file_metadata', { path }),

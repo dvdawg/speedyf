@@ -7,6 +7,7 @@
 //! The message-based boundary is deliberate: a future crash-isolated helper
 //! process pool can replace the thread without changing any caller.
 
+pub mod anchors;
 pub mod annots;
 pub mod blanks;
 #[cfg(test)]
@@ -16,6 +17,7 @@ pub mod carry;
 pub mod citation;
 #[cfg(test)]
 mod display_eval;
+pub mod doctext;
 pub mod figures;
 pub mod floats;
 pub mod formal;

@@ -917,3 +917,64 @@ export interface HealthGroup {
   label: string;
   findings: HealthFinding[];
 }
+
+/* ---- versions (versions.md) ---- */
+
+/** `[x0, y0, x1, y1]` in points from the top-left corner of the page as the
+ * file displays it, y down. */
+export type TopBox = [number, number, number, number];
+
+/** A line of text on one side of a change: the strip to cut from the page. */
+export interface ChangeLine {
+  /** page in the file */
+  page: number;
+  /** The line's whole column across; its own height down. */
+  at: TopBox;
+  /** the words on it that differ */
+  words: TopBox[];
+}
+
+export interface DocChange {
+  kind: 'changed' | 'added' | 'removed' | 'moved';
+  /** Where it is in the new version: its first line, or for a removal the
+   * line the text stood before (or after, at the document's end). */
+  page: number;
+  at: TopBox;
+  /** Lines of the new version it is on; empty for a removal. */
+  newLines: ChangeLine[];
+  /** Lines of the old version it replaced; empty for an addition. */
+  oldLines: ChangeLine[];
+  newText: string;
+  oldText: string;
+  /** Now holds an unresolved reference ("??"). */
+  broken: boolean;
+}
+
+export interface Comparison {
+  /** In reading order of the new version. */
+  changes: DocChange[];
+  /** References and numbers that only moved up or down, left out above. */
+  renumbered: number;
+  /** Sides with no text to compare; `changes` is then empty. */
+  noText: ('old' | 'new')[];
+}
+
+/** What a comment's place is known by (engine/anchors.rs), kept with it. */
+export interface AnchorPlace {
+  text: string;
+  before: string;
+  after: string;
+  above: string;
+  aboveDy: number;
+  below: string;
+  belowDy: number;
+}
+
+/** A comment's anchor for the engine. Boxes are `[x0, y0, x1, y1]`, y up. */
+export interface PlacedAnchor {
+  page: number;
+  quads: TopBox[];
+  rect: TopBox | null;
+  quote: string;
+  place: AnchorPlace | null;
+}

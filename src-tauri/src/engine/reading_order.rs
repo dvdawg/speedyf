@@ -77,6 +77,46 @@ pub fn in_reading_order(runs: Vec<TextRun>, page_w: f32, page_h: f32) -> Vec<Tex
         .collect()
 }
 
+/// What part of a page a run belongs to, for a reader of the whole document.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Part {
+    Body,
+    /// Set apart at the very top or bottom, as a running head or a page
+    /// number is. The last lines of a short page are too: whether it is one
+    /// shows only across pages.
+    Edge,
+    /// Beside the text: line numbers, an arXiv stamp, a margin note.
+    Side,
+}
+
+/// `in_reading_order`, each run with the part of the page it is in, and the
+/// page's columns.
+pub fn parts_in_order(
+    runs: Vec<TextRun>,
+    page_w: f32,
+    page_h: f32,
+) -> (Vec<(TextRun, Part)>, Vec<Interval>) {
+    let columns = page_columns(&runs, page_w);
+    let (rows, member) = rows_with_members(&runs, &columns, true);
+    let all: Vec<&TextRun> = rows.iter().collect();
+    let mut margin = running_matter(&runs, page_h, median_height(&all));
+    side_matter(&runs, &columns, &rows, &member, &mut margin);
+    let order = reading_order(&runs, page_w, page_h);
+    let mut slots: Vec<Option<TextRun>> = runs.into_iter().map(Some).collect();
+    let parts = order
+        .into_iter()
+        .filter_map(|i| {
+            let part = match margin[i] {
+                Margin::Body => Part::Body,
+                Margin::Head | Margin::Foot => Part::Edge,
+                Margin::Side => Part::Side,
+            };
+            Some((slots[i].take()?, part))
+        })
+        .collect();
+    (parts, columns)
+}
+
 /// Where each run goes: the indices of `runs` in reading order.
 pub fn reading_order(runs: &[TextRun], page_w: f32, page_h: f32) -> Vec<usize> {
     let n = runs.len();

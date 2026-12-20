@@ -205,12 +205,13 @@ Settled on 2026-12-19 over three rounds of a clickable mock. The new version
 stays the reading surface; the old one appears only where it is asked for.
 
 **On the page.** Changed words get a quiet green tint and a thin bar in the
-left margin, as in `latexdiff`. A bar with no tint means something was removed
+right margin. A bar with no tint means something was removed
 there; it is red. A broken reference ("??") is amber and explained in the
 status bar.
 
 **Opening a change.** Click the tint or the bar and the page opens at that
-line. The old lines are set above the new ones, cut from the old page at the
+line. For a removal the whole line it stood at takes the click, so the bar
+does not have to be hit exactly. The old lines are set above the new ones, cut from the old page at the
 same size and margins, on a faint red ground. Click again to close. One change
 is open at a time.
 
