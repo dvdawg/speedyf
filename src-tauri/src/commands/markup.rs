@@ -49,31 +49,34 @@ pub(crate) fn storage_key(id: Option<(String, usize)>, canonical: &Path) -> Stri
     }
 }
 
-/// Keys already read, by canonical path, valid while the file's size and
-/// modification time are unchanged.
-/// (size, modified, key)
-type KeyEntry = (u64, Option<SystemTime>, String);
+/// Keys and fingerprints already read, by canonical path, valid while the
+/// file's size and modification time are unchanged.
+/// (size, modified, key, fingerprint)
+type KeyEntry = (u64, Option<SystemTime>, String, Option<String>);
 
 #[derive(Default)]
 pub struct MarkupKeys(Mutex<HashMap<PathBuf, KeyEntry>>);
 
-async fn key_for(app: &tauri::AppHandle, path: &str) -> AppResult<String> {
+/// The key of the file at `path`, and the fingerprint of its bytes: a file
+/// compiled again without a new identifier has the same key.
+async fn key_for(app: &tauri::AppHandle, path: &str) -> AppResult<(String, Option<String>)> {
     let canonical = Path::new(path)
         .canonicalize()
         .map_err(|e| AppError::Io(format!("cannot read {path}: {e}")))?;
     let meta = std::fs::metadata(&canonical)?;
     let stamp = (meta.len(), meta.modified().ok());
     let keys = app.state::<MarkupKeys>();
-    if let Some((len, modified, key)) = keys
+    if let Some((len, modified, key, content)) = keys
         .0
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .get(&canonical)
     {
         if (*len, *modified) == stamp {
-            return Ok(key.clone());
+            return Ok((key.clone(), content.clone()));
         }
     }
+    let content = crate::library::content_fingerprint(&canonical);
     let engine = &app.state::<EngineState>().0;
     let target = canonical.to_string_lossy().into_owned();
     let id = engine
@@ -86,8 +89,8 @@ async fn key_for(app: &tauri::AppHandle, path: &str) -> AppResult<String> {
     keys.0
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .insert(canonical, (stamp.0, stamp.1, key.clone()));
-    Ok(key)
+        .insert(canonical, (stamp.0, stamp.1, key.clone(), content.clone()));
+    Ok((key, content))
 }
 
 fn store_dir(app: &tauri::AppHandle) -> AppResult<PathBuf> {
@@ -188,9 +191,17 @@ pub struct StoredMarkup {
     pub json: Option<String>,
     /// With no markup of its own: that of the file last reviewed at its path.
     pub earlier: Option<String>,
+    /// The fingerprint of the file's bytes, to tell whether the places in
+    /// `json` are this file's.
+    pub content: Option<String>,
 }
 
-fn load_from(dir: &Path, canonical: &Path, key: String) -> AppResult<StoredMarkup> {
+fn load_from(
+    dir: &Path,
+    canonical: &Path,
+    key: String,
+    content: Option<String>,
+) -> AppResult<StoredMarkup> {
     let json = read_stored(dir, &key)?;
     let mut earlier = None;
     if json.is_some() {
@@ -205,7 +216,12 @@ fn load_from(dir: &Path, canonical: &Path, key: String) -> AppResult<StoredMarku
             None
         });
     }
-    Ok(StoredMarkup { key, json, earlier })
+    Ok(StoredMarkup {
+        key,
+        json,
+        earlier,
+        content,
+    })
 }
 
 /// The markup of the file last reviewed at this path, when that was another.
@@ -219,8 +235,8 @@ fn read_earlier(dir: &Path, canonical: &Path, key: &str) -> AppResult<Option<Str
 /// The markup stored for the PDF at `path`, and the key it goes by.
 #[tauri::command]
 pub async fn markup_load(app: tauri::AppHandle, path: String) -> AppResult<StoredMarkup> {
-    let key = key_for(&app, &path).await?;
-    load_from(&store_dir(&app)?, &canonical_or_parent(&path), key)
+    let (key, content) = key_for(&app, &path).await?;
+    load_from(&store_dir(&app)?, &canonical_or_parent(&path), key, content)
 }
 
 /// Store `json` for the PDF that was at `path` when `key` was given out. The
@@ -294,7 +310,7 @@ mod tests {
         let store = dir.path().join("markup");
         let (draft, other) = (Path::new("/a/draft.pdf"), Path::new("/a/other.pdf"));
         let review = r#"{"version":1,"summary":"x"}"#;
-        let load = |path: &Path, key: &str| load_from(&store, path, key.into()).unwrap();
+        let load = |path: &Path, key: &str| load_from(&store, path, key.into(), None).unwrap();
 
         let none = load(draft, "id-aa-3");
         assert_eq!((none.json, none.earlier), (None, None));
@@ -316,6 +332,22 @@ mod tests {
     }
 
     #[test]
+    fn says_which_bytes_a_key_was_read_from() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("draft.pdf");
+        let store = dir.path().join("markup");
+        let load = |bytes: &str| {
+            std::fs::write(&file, bytes).unwrap();
+            let content = crate::library::content_fingerprint(&file);
+            load_from(&store, &file, "id-aa-3".into(), content).unwrap()
+        };
+        let (one, two) = (load("one build"), load("two build"));
+        assert_eq!(one.key, two.key);
+        assert!(one.content.is_some() && one.content != two.content);
+        assert_eq!(load("one build").content, one.content);
+    }
+
+    #[test]
     fn a_damaged_index_is_started_again() {
         let dir = tempfile::tempdir().unwrap();
         let store = dir.path();
@@ -328,7 +360,9 @@ mod tests {
         // A key that is no file name of ours is never followed.
         std::fs::write(store.join(INDEX), r#"{"/a/draft.pdf":"../secret"}"#).unwrap();
         assert_eq!(
-            load_from(store, draft, "id-bb-3".into()).unwrap().earlier,
+            load_from(store, draft, "id-bb-3".into(), None)
+                .unwrap()
+                .earlier,
             None
         );
         assert!(is_key(&storage_key(None, draft)) && is_key("id-00ff-12"));
@@ -346,7 +380,7 @@ mod tests {
         assert!(remember_key(store, draft, "id-aa-3").is_err());
         assert!(store.join(INDEX).is_dir());
         // The document still opens, without its earlier review.
-        let loaded = load_from(store, draft, "id-aa-3".into()).unwrap();
+        let loaded = load_from(store, draft, "id-aa-3".into(), None).unwrap();
         assert_eq!((loaded.json, loaded.earlier), (None, None));
     }
 
