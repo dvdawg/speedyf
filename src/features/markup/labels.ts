@@ -56,6 +56,8 @@ export interface CommentLabel {
   statement: string | null;
   /** "eq. (12)". */
   equation: string | null;
+  /** It has no place in this version; `page` is where it last was. */
+  unplaced?: boolean;
 }
 
 /** Is a (page, y) point at or after another in reading order? */
@@ -176,7 +178,7 @@ export function labelFor(anchor: Anchor, ctx: LabelContext): CommentLabel {
 /** The parts of a label line, in order: "p. 5", "Sec. 2.1", "Lemma 2.3",
  * "eq. (4)". Shown with a quiet separator between them. */
 export function labelParts(label: CommentLabel, withSection = true): string[] {
-  const parts = [`p. ${label.page}`];
+  const parts = [`${label.unplaced ? 'was on ' : ''}p. ${label.page}`];
   if (withSection && label.section) parts.push(label.section.short);
   if (label.statement) parts.push(label.statement);
   if (label.equation) parts.push(label.equation);

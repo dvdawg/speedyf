@@ -159,7 +159,12 @@ export async function exportMarkupPdf(): Promise<string | null> {
     flushSaves();
     const result = await exportReview(review.path, review.doc, dest);
     const name = result.path.split(/[\\/]/).pop() ?? result.path;
-    flashStatus(`Saved ${name}`, {
+    const lost = review.doc.comments.filter((c) => c.unplaced).length;
+    const left =
+      lost === 0
+        ? ''
+        : `; ${lost} unplaced ${lost === 1 ? 'comment is' : 'comments are'} only in Copy as text`;
+    flashStatus(`Saved ${name}${left}`, {
       action: { label: 'Open', run: () => void openInNewTabOrFocus(result.path) },
     });
     return result.path;

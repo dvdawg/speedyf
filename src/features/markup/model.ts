@@ -1,9 +1,10 @@
 /** The comment list as a review reads it: read from storage, numbered,
  * grouped by section, repeats folded together, counted, and written out as
  * a plain-text letter. Pure. */
+import type { AnchorPlace } from '../../types/engine';
 import { numberComments } from './geometry';
 import { plausibleQuoteTex } from './quoteTexCheck';
-import { labelText, type CommentLabel } from './labels';
+import { labelParts, labelText, type CommentLabel } from './labels';
 import { quickmarkById } from './quickmarks';
 import {
   COMMENT_KINDS,
@@ -61,6 +62,20 @@ function quoteBasis(o: Record<string, unknown>): string {
   return /^Equation( \([^)]*\))?$/.test(quote) ? '' : quote;
 }
 
+function readPlace(v: unknown): AnchorPlace | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  return {
+    text: str(o.text),
+    before: str(o.before),
+    after: str(o.after),
+    above: str(o.above),
+    aboveDy: num(o.aboveDy) ?? 0,
+    below: str(o.below),
+    belowDy: num(o.belowDy) ?? 0,
+  };
+}
+
 function readAnchor(v: unknown): Anchor | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
@@ -71,6 +86,7 @@ function readAnchor(v: unknown): Anchor | null {
     : null;
   const rect = readRect(o.rect);
   if ((!quads || quads.length === 0) && !rect) return null;
+  const place = readPlace(o.place);
   return {
     page: Math.floor(page),
     quads: quads && quads.length > 0 ? quads : null,
@@ -81,6 +97,7 @@ function readAnchor(v: unknown): Anchor | null {
     ...(typeof o.quoteTex === 'string' && plausibleQuoteTex(o.quoteTex, quoteBasis(o))
       ? { quoteTex: o.quoteTex }
       : {}),
+    ...(place ? { place } : {}),
   };
 }
 
@@ -100,6 +117,7 @@ function readComment(v: unknown): MarkupComment | null {
     replacement: typeof o.replacement === 'string' ? o.replacement : null,
     quickmark: typeof o.quickmark === 'string' ? o.quickmark : null,
     created: num(o.created) ?? 0,
+    ...(o.unplaced === true ? { unplaced: true as const } : {}),
   };
 }
 
@@ -142,7 +160,15 @@ export function buildEntries(
   return numberComments(comments).map(({ comment, number }) => ({
     comment,
     number,
-    label: labelOf(comment.anchor),
+    label: comment.unplaced
+      ? {
+          page: comment.anchor.page + 1,
+          section: null,
+          statement: null,
+          equation: null,
+          unplaced: true,
+        }
+      : labelOf(comment.anchor),
   }));
 }
 
@@ -154,17 +180,21 @@ export interface Group {
 }
 
 export const FRONT_MATTER = 'Front matter';
+export const UNPLACED = 'Unplaced';
 
 /** Entries grouped by their section, in paper order. Entries are already in
- * reading order, so a section's are consecutive. */
+ * reading order, so a section's are consecutive; those with no place in this
+ * version come last. */
 export function groupBySection(entries: readonly Entry[]): Group[] {
   const groups: Group[] = [];
   for (const entry of entries) {
+    const lost = entry.label.unplaced;
     const s = entry.label.section;
-    const key = s ? `${s.page}:${s.y}:${s.title}` : 'front';
+    const key = lost ? 'unplaced' : s ? `${s.page}:${s.y}:${s.title}` : 'front';
     const last = groups.at(-1);
     if (last && last.key === key) last.entries.push(entry);
-    else groups.push({ key, title: s ? s.title : FRONT_MATTER, entries: [entry] });
+    else
+      groups.push({ key, title: lost ? UNPLACED : s ? s.title : FRONT_MATTER, entries: [entry] });
   }
   return groups;
 }
@@ -204,7 +234,10 @@ export function mergeRepeats(entries: readonly Entry[]): Merged[] {
   for (const entry of entries) {
     const c = entry.comment;
     const quote = norm(c.anchor.quote);
-    const key = c.quickmark && quote ? `${c.quickmark}\u0000${quote}\u0000${norm(c.body)}` : null;
+    const key =
+      c.quickmark && quote && !c.unplaced
+        ? `${c.quickmark}\u0000${quote}\u0000${norm(c.body)}`
+        : null;
     const first = key ? byKey.get(key) : undefined;
     if (first) {
       first.also.push(entry);
@@ -356,6 +389,13 @@ export function plainLetter(input: LetterInput): string {
   const mergedEntries = merged.map((m) => m.entry);
   for (const group of groupBySection(mergedEntries)) {
     out.push(group.title, '');
+    if (group.key === 'unplaced') {
+      const n = group.entries.length;
+      out.push(
+        `  ${n === 1 ? '1 comment' : `${n} comments`} on an earlier version, not found in this one.`,
+        ''
+      );
+    }
     for (const entry of group.entries) {
       const m = merged.find((x) => x.entry === entry)!;
       const c = entry.comment;
@@ -383,7 +423,7 @@ export function plainLetter(input: LetterInput): string {
       const fix = typoSuggestion(e.comment);
       const original = shortQuote(e.comment.anchor.quote, 80);
       out.push(
-        `  ${e.number}. p. ${e.label.page}: "${original}"${fix ? ` -> "${fix}"` : ''}` +
+        `  ${e.number}. ${labelParts(e.label, false)[0]}: "${original}"${fix ? ` -> "${fix}"` : ''}` +
           (e.comment.replacement !== null && e.comment.body.trim()
             ? ` (${citationsAsText(e.comment.body.trim(), input.label)})`
             : '')

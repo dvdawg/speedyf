@@ -285,3 +285,16 @@ describe('continuation, the last resort', () => {
     expect(Math.max(...tops)).toBeLessThan(PAGE.h - MARGIN.bottom);
   });
 });
+
+it('puts a comment without a place on no page', async () => {
+  const request = await buildExportRequest(
+    input([
+      comment({ anchor: anchor(0, 100, 'lost'), body: 'nowhere', unplaced: true }),
+      comment({ anchor: anchor(1, 100, 'kept'), body: 'here' }),
+    ])
+  );
+  expect(request.sheets.map((s) => s.page)).toEqual([1]);
+  expect(new Set(request.marks.map((m) => m.page))).toEqual(new Set([1]));
+  expect(request.marks.find((m) => m.kind === 'highlight')!.contents).toBe('1. here');
+  expect(JSON.stringify(request)).not.toContain('nowhere');
+});

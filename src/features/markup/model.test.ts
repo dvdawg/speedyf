@@ -313,3 +313,56 @@ describe('quotes with their math as LaTeX', () => {
     expect(anchorQuote({ page: 0, quads: null, rect: null, quote: 'x2' })).toBe('x2');
   });
 });
+
+describe('comments without a place', () => {
+  const place = {
+    text: 'thewords',
+    before: 'a',
+    after: 'b',
+    above: '',
+    aboveDy: 0,
+    below: '',
+    belowDy: 2,
+  };
+  const lost = () =>
+    comment({
+      anchor: { ...anchor(0, 10, 'gone words'), place },
+      body: 'Still true.',
+      unplaced: true,
+    });
+
+  it('are stored as such, with what they are known by', () => {
+    const doc = { version: 1, summary: '', comments: [lost(), comment({ anchor: anchor(1, 10) })] };
+    const read = parseMarkup(serializeMarkup(doc)).comments;
+    expect(read[0]).toMatchObject({ unplaced: true, anchor: { place } });
+    expect('unplaced' in read[1]! || 'place' in read[1]!.anchor).toBe(false);
+  });
+
+  it('come after the rest, and have a part of the letter', () => {
+    const typo = comment({
+      anchor: anchor(0, 5, 'teh'),
+      kind: 'typo',
+      replacement: 'the',
+      unplaced: true,
+    });
+    const entries = buildEntries([lost(), typo, comment({ anchor: anchor(4, 10) })], label);
+    expect(entries.map((e) => [e.number, !!e.comment.unplaced])).toEqual([
+      [1, false],
+      [2, true],
+      [3, true],
+    ]);
+    const letter = plainLetter({
+      title: 'T',
+      date: 'D',
+      summary: '',
+      entries,
+      label: labelOf,
+      reference: () => null,
+    });
+    expect(letter).toContain(
+      'Unplaced\n\n  1 comment on an earlier version, not found in this one.\n\n' +
+        '  3. was on p. 1 [Comment]\n     "gone words"\n     Still true.'
+    );
+    expect(letter).toContain('  2. was on p. 1: "teh" -> "the"');
+  });
+});

@@ -310,7 +310,9 @@ async function planPage(
 
 /* ---- the whole request ---- */
 
-export async function buildExportRequest(opts: BuildInput): Promise<MarkupExportRequest> {
+export async function buildExportRequest(input: BuildInput): Promise<MarkupExportRequest> {
+  // One that has no place in this version belongs to no page.
+  const opts = { ...input, entries: input.entries.filter((e) => !e.comment.unplaced) };
   const marginPt = opts.marginPt ?? DEFAULT_MARGIN_PT;
   const noteWidth = marginPt - MARGIN.left - MARGIN.right;
 

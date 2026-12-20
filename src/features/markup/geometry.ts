@@ -118,12 +118,18 @@ export function compareReading(a: Anchor, b: Anchor): number {
   return sa.x - sb.x;
 }
 
-/** Comments in reading order (ties by creation), each with its number. */
+/** Comments in reading order (ties by creation), each with its number.
+ * Those with no place in this version are counted after the rest. */
 export function numberComments(
   comments: readonly MarkupComment[]
 ): { comment: MarkupComment; number: number }[] {
   return [...comments]
-    .sort((a, b) => compareReading(a.anchor, b.anchor) || a.created - b.created)
+    .sort(
+      (a, b) =>
+        Number(!!a.unplaced) - Number(!!b.unplaced) ||
+        compareReading(a.anchor, b.anchor) ||
+        a.created - b.created
+    )
     .map((comment, i) => ({ comment, number: i + 1 }));
 }
 

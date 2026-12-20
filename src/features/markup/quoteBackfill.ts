@@ -26,7 +26,8 @@ const running = new Set<string>();
  * and no trustworthy reading of their math yet. */
 export function wantsReading(comment: MarkupComment): boolean {
   const a = comment.anchor;
-  if (comment.kind === 'typo' || !a.quads?.length || a.rect || !a.quote.trim()) return false;
+  if (comment.unplaced || comment.kind === 'typo' || !a.quads?.length || a.rect || !a.quote.trim())
+    return false;
   return !(a.quoteTex && plausibleQuoteTex(a.quoteTex, a.quote));
 }
 

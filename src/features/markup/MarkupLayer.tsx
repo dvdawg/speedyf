@@ -47,7 +47,7 @@ function Marks(props: Props) {
     const out: Mark[] = [];
     if (review) {
       for (const { comment, number } of numberComments(review.doc.comments)) {
-        if (comment.anchor.page !== props.src) continue;
+        if (comment.unplaced || comment.anchor.page !== props.src) continue;
         out.push({
           id: comment.id,
           number,
@@ -59,7 +59,7 @@ function Marks(props: Props) {
       }
     }
     const d = draft();
-    if (d && d.path === path() && d.anchor.page === props.src) {
+    if (d && !d.unplaced && d.path === path() && d.anchor.page === props.src) {
       out.push({
         id: 'draft',
         number: null,

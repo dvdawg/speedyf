@@ -7,6 +7,8 @@
  * the page of the FILE (`page` is the source page index), so a comment
  * stays put when pages are reordered on screen. */
 
+import type { AnchorPlace } from '../../types/engine';
+
 export const MARKUP_VERSION = 1;
 
 /** The built-in extension whose switch turns all of this on. */
@@ -58,6 +60,9 @@ export interface Anchor {
    * drawer shows and the letter quotes. Absent in reviews written before
    * it, and when there was no math or no converter. */
   quoteTex?: string;
+  /** What the engine finds it by in another version of the document. Absent
+   * until it has been read. */
+  place?: AnchorPlace;
 }
 
 export interface MarkupComment {
@@ -71,6 +76,9 @@ export interface MarkupComment {
   quickmark: string | null;
   /** Unix milliseconds. */
   created: number;
+  /** Not found in this version of the document: the anchor is where it last
+   * was, and nothing is drawn on the page. */
+  unplaced?: true;
 }
 
 export interface MarkupDoc {
