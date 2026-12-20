@@ -15,6 +15,7 @@ import {
   onCleanup,
   onMount,
   Show,
+  untrack,
   useContext,
 } from 'solid-js';
 import { VIEW_PADDING } from '../../stores/viewportStore';
@@ -23,7 +24,7 @@ import { bucketForScale, wheelZoomFactor } from '../../lib/coordinates/coords';
 import { pageIndexAt, visibleRange } from '../../lib/coordinates/layout';
 import { squeezed, stretched } from '../../lib/coordinates/openings';
 import CompareLayer, { CompareBacking } from '../compare/CompareLayer';
-import { comparing } from '../compare/compareStore';
+import { changesOnly, comparing, setChangesOnly } from '../compare/compareStore';
 import { clickChangeAt } from '../compare/reveal';
 import PageView from './PageView';
 import { openFromDialog } from '../document/tabsController';
@@ -423,6 +424,8 @@ function ViewerContent(props: { tab: TabRecord }) {
     // 0), overriding the zoom controller's anchored scroll correction.
     const req = vp.takeScrollRequest();
     if (!req) return;
+    // Someone is going somewhere, and it is on the pages.
+    if (!(req.kind === 'page' && req.replaced)) untrack(() => setChangesOnly(props.tab, false));
 
     if (scrollRequestRaf) cancelAnimationFrame(scrollRequestRaf);
 
@@ -469,6 +472,8 @@ function ViewerContent(props: { tab: TabRecord }) {
     <div
       class="viewer"
       ref={scroller}
+      // The sheet of changes lies over it.
+      inert={changesOnly(props.tab)}
       onScroll={onScroll}
       // The mouse's own Back/Forward buttons step the reading history. Both
       // halves are swallowed so the webview never treats them as navigating

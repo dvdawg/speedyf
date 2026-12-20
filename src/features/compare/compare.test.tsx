@@ -29,12 +29,14 @@ import {
   holdVersion,
   pickedFile,
   resetCompareForTest,
+  setChangesOnly,
   showChanges,
   startCompare,
 } from './compareStore';
 import { closeCompare, goToChange, stepChange, toggleChange } from './reveal';
-import { canGoBack, goBack, resetNavHistory } from '../viewer/navHistory';
+import { canGoBack, goBack, jumpToPage, resetNavHistory } from '../viewer/navHistory';
 import { adoptDocument } from '../document/controller';
+import { smartCopyForSelection } from '../../lib/text/copySelection';
 
 const dialog = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: dialog.open, save: vi.fn() }));
@@ -74,6 +76,7 @@ const meta = (docId: number, pages = 4, path = '/tmp/draft.pdf') => ({
     number,
   ][],
   estimatedSize: [W, 792] as [number, number],
+  held: true,
 });
 
 let nextDoc = 500;
@@ -122,7 +125,6 @@ beforeEach(() => {
   close = vi.spyOn(engine, 'close').mockResolvedValue();
   vi.spyOn(engine, 'compareDocuments').mockResolvedValue(RESULT);
   vi.spyOn(engine, 'bumpGeneration').mockResolvedValue(7);
-  vi.spyOn(engine, 'fileMetadata').mockResolvedValue({ sizeBytes: 1000, modifiedMs: 0 });
   vi.spyOn(engine, 'getTextLayout').mockResolvedValue({
     runs: [
       { text: 'above', start: 0, x: 100, y: 600, w: 400, h: 10 },
@@ -156,9 +158,10 @@ it('keeps one earlier version, and closes it with the next reload and the tab', 
   expect(closed()).toEqual([first.old, second.old]);
 });
 
-it('keeps none whose file was too large to be held in memory', async () => {
-  vi.mocked(engine.fileMetadata).mockResolvedValue({ sizeBytes: 1e9, modifiedMs: 0 });
+it('keeps none that the engine reads from its file, whatever size the new one is', async () => {
   const tab = openTab();
+  void adoptDocument(tab, { ...meta(nextDoc++), held: false });
+  close.mockClear();
   const { old, held } = await reload(tab);
   expect(held).toBe(false);
   expect(heldVersion(tab)).toBeNull();
@@ -378,4 +381,204 @@ it('lists only the changes on one sheet, each leading to its page', async () => 
   fireEvent.click(hunks[1]!);
   expect(changesOnly(tab)).toBe(false);
   expect(opening(tab)).toMatchObject([{ at: 498.5 }]);
+});
+
+/* ---- text on an opened page ---- */
+
+/** Nine lines a page, in reading order, named by page and line. */
+function linesOfText(at: (i: number) => [x: number, top: number, w: number]) {
+  trueSelection();
+  vi.mocked(engine.getTextLayout).mockImplementation(
+    async (_doc, src) =>
+      ({
+        runs: Array.from({ length: 9 }, (_, i) => {
+          const [x, top, w] = at(i);
+          return { text: `p${src}L${i}`, start: i * 10, x, y: 792 - top - 10, w, h: 10 };
+        }),
+      }) as never
+  );
+}
+/** happy-dom counts nodes on either side of a selection as partly in it. */
+const trueSelection = () =>
+  vi.spyOn(Selection.prototype, 'containsNode').mockImplementation(function (
+    this: Selection,
+    node: Node
+  ) {
+    return this.rangeCount > 0 && this.getRangeAt(0).intersectsNode(node);
+  });
+/** happy-dom lays nothing out: pages are where their styles put them. */
+function layOut(viewer: Element) {
+  const px = (v: string) => parseFloat(v) || 0;
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const page = this.closest<HTMLElement>('section.page');
+    if (!page) return new DOMRect(0, 0, 800, 600);
+    const { left, top, width, height } = page.style;
+    return new DOMRect(px(left), px(top) - viewer.scrollTop, px(width), px(height));
+  });
+}
+const copied = (viewer: Element) =>
+  smartCopyForSelection(document.getSelection()!, viewer)?.split(/\s+/).join(' ');
+const names = (page: number, ...lines: number[]) => lines.map((i) => `p${page}L${i}`).join(' ');
+type Spot = [x: number, top: number];
+const cutOver = (tab: TabRecord, [x, top]: Spot) =>
+  opening(tab).find((o) => x >= o.x0 && x <= o.x1 && top >= o.at);
+/** Where a spot of page 0 is in the window, as the page is opened. */
+const seenAt = (tab: TabRecord, viewer: Element, spot: Spot) => {
+  const cut = cutOver(tab, spot);
+  const shift = cut ? cut.size * cut.open : 0;
+  return { clientX: 94 + spot[0], clientY: 24 + spot[1] + shift + 5 - viewer.scrollTop };
+};
+function drag(tab: TabRecord, viewer: Element, from: Spot, to: Spot) {
+  const cut = cutOver(tab, from);
+  // The part of the page that shows the spot is what the press lands on.
+  const part = cut ? `[data-opening="${cut.id}"]` : '.viewer-canvas > [data-page-index="0"]';
+  fireEvent.mouseDown(viewer.querySelector(`${part} .text-layer`)!, {
+    button: 0,
+    detail: 1,
+    ...seenAt(tab, viewer, from),
+  });
+  fireEvent.mouseMove(window, seenAt(tab, viewer, to));
+  fireEvent.mouseUp(window);
+}
+const rendered = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+it('selects across an open change only what is between, down and up', async () => {
+  linesOfText((i) => [100, 100 + 60 * i, 400]);
+  const tab = openTab();
+  await reload(tab);
+  const viewer = mount(tab).container.querySelector('.viewer')!;
+  await showChanges(tab, 'held');
+  await rendered();
+  layOut(viewer);
+  expect(opening(tab)).toMatchObject([{ at: 298.5, open: 1, whole: true }]);
+  drag(tab, viewer, [90, 220], [510, 400]);
+  expect(copied(viewer)).toBe(names(0, 2, 3, 4, 5));
+  // Painted in the part that shows it.
+  expect(viewer.querySelectorAll('[data-opening] .text-selection div').length).toBeGreaterThan(0);
+  drag(tab, viewer, [510, 400], [90, 220]);
+  expect(copied(viewer)).toBe(names(0, 2, 3, 4, 5));
+  // Wholly in what moved.
+  drag(tab, viewer, [90, 400], [510, 520]);
+  expect(copied(viewer)).toBe(names(0, 5, 6, 7));
+});
+
+it('selects across a change opened in one column, then into the other', async () => {
+  // L0-L4 down the left column, L5-L8 down the right.
+  linesOfText((i) => (i < 5 ? [50, 100 + 100 * i, 230] : [330, 100 + 100 * (i - 5), 230]));
+  const line: TopBox = [50, 300, 280, 310];
+  const lines = [{ page: 0, at: line, words: [] }];
+  vi.mocked(engine.compareDocuments).mockResolvedValue({
+    ...RESULT,
+    changes: [change(0, 300, { at: line, newLines: lines, oldLines: lines })],
+  });
+  const tab = openTab();
+  await reload(tab);
+  const viewer = mount(tab).container.querySelector('.viewer')!;
+  await showChanges(tab, 'held');
+  await rendered();
+  layOut(viewer);
+  expect(opening(tab)).toMatchObject([{ open: 1, whole: false }]);
+  drag(tab, viewer, [45, 200], [290, 400]);
+  expect(copied(viewer)).toBe(names(0, 1, 2, 3));
+  drag(tab, viewer, [45, 400], [570, 200]);
+  expect(copied(viewer)).toBe(names(0, 3, 4, 5, 6));
+});
+
+it('copies a page in order while stepping through its changes, and after', async () => {
+  linesOfText((i) => [100, 100 + 60 * i, 400]);
+  const tab = openTab();
+  await reload(tab);
+  const viewer = mount(tab).container.querySelector('.viewer')!;
+  await rendered();
+  const all = () => {
+    const spans = [...viewer.querySelectorAll('.text-layer span')].filter((s) =>
+      s.textContent!.startsWith('p0')
+    );
+    expect(spans).toHaveLength(9);
+    const range = document.createRange();
+    range.setStart(spans[0]!.firstChild!, 0);
+    range.setEnd(spans[8]!.firstChild!, 4);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    return copied(viewer);
+  };
+  const whole = names(0, 0, 1, 2, 3, 4, 5, 6, 7, 8);
+  expect(all()).toBe(whole);
+  await showChanges(tab, 'held');
+  stepChange(tab, 1);
+  await rendered();
+  expect(all()).toBe(whole);
+  closeCompare(tab);
+  await rendered();
+  expect(all()).toBe(whole);
+});
+
+it('shows nothing of one comparison over another old version', async () => {
+  const tab = openTab();
+  await reload(tab);
+  const view = mount(tab);
+  await showChanges(tab, 'held');
+  dialog.open.mockResolvedValue('/tmp/older.pdf');
+  vi.spyOn(engine, 'open').mockResolvedValue(meta(900, 4, '/tmp/older.pdf'));
+  let answer!: (r: Comparison) => void;
+  vi.mocked(engine.compareDocuments).mockReturnValue(new Promise((r) => (answer = r)));
+  const comparingWith = compareWithFile(tab);
+  await vi.waitFor(() => expect(pickedFile(tab)).not.toBeNull());
+  expect(view.container.querySelector('.cmp-bar')).toBeNull();
+  stepChange(tab, 1);
+  expect(opening(tab)).toEqual([]);
+  answer({ ...RESULT, changes: [change(0, 400)] });
+  await comparingWith;
+  expect(view.getByText('1 of 1')).toBeTruthy();
+  expect(opening(tab)).toMatchObject([{ at: 398.5, open: 1 }]);
+});
+
+it('drops an opening still on its way when the comparison changes', async () => {
+  const tab = openTab();
+  await reload(tab);
+  mount(tab);
+  await showChanges(tab, 'held');
+  vi.mocked(window.matchMedia).mockReturnValue({
+    matches: false,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  } as unknown as MediaQueryList);
+  const frames: FrameRequestCallback[] = [];
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((fn) => frames.push(fn));
+  vi.spyOn(HTMLImageElement.prototype, 'decode').mockResolvedValue();
+  toggleChange(tab, 1);
+  await rendered();
+  for (const fn of frames.splice(0)) fn(0);
+  expect(opening(tab)).toHaveLength(2);
+  dialog.open.mockResolvedValue('/tmp/older.pdf');
+  vi.spyOn(engine, 'open').mockResolvedValue(meta(900, 4, '/tmp/older.pdf'));
+  vi.mocked(engine.compareDocuments).mockReturnValue(new Promise(() => undefined));
+  void compareWithFile(tab);
+  await vi.waitFor(() => expect(pickedFile(tab)).not.toBeNull());
+  expect(opening(tab)).toEqual([]);
+  for (const fn of frames.splice(0)) fn(60);
+  expect(opening(tab)).toEqual([]);
+});
+
+it('leaves "Changes only" on any jump, but not when the file is reloaded', async () => {
+  const tab = openTab();
+  await reload(tab);
+  const viewer = mount(tab).container.querySelector('.viewer')!;
+  await showChanges(tab, 'held');
+  const jumps: (() => void)[] = [
+    () => jumpToPage(tab, 3), // outline, thumbnails, search
+    () => tab.viewport.requestScrollToPage(1), // next page
+    () => goBack(tab),
+    () => tab.viewport.requestScrollToPosition(900, 0), // the box on a thumbnail
+  ];
+  for (const jump of jumps) {
+    setChangesOnly(tab, true);
+    expect(viewer.hasAttribute('inert')).toBe(true);
+    jump();
+    expect(changesOnly(tab)).toBe(false);
+    expect(viewer.hasAttribute('inert')).toBe(false);
+  }
+  setChangesOnly(tab, true);
+  tab.viewport.requestRestoreView(1, 0, 0, { replaced: true });
+  expect(changesOnly(tab)).toBe(true);
 });
