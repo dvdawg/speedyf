@@ -155,6 +155,8 @@ struct WorkerState<'a> {
     /// The largest file opened into memory (`render::open_held`).
     hold_limit: u64,
     docs: HashMap<DocId, DocState>,
+    /// Pages of a saved copy about to be signed, by the document it is of.
+    sign_pages: HashMap<DocId, usize>,
     /// The pages read so far for a document's whole text.
     doc_pages: HashMap<DocId, Vec<PageText>>,
     next_id: DocId,
@@ -215,6 +217,7 @@ impl<'a> WorkerState<'a> {
             pdfium,
             hold_limit: super::CacheBudgets::normal().held_file,
             docs: HashMap::new(),
+            sign_pages: HashMap::new(),
             doc_pages: HashMap::new(),
             next_id: 1,
             active_main: None,
@@ -291,6 +294,7 @@ impl<'a> WorkerState<'a> {
         shared.search.lock().remove_doc(id);
         shared.text_layouts.lock().remove_doc(id);
         self.doc_pages.remove(&id);
+        self.sign_pages.remove(&id);
         shared.close_doc_text(id);
         shared.link_cache.lock().remove_doc(id);
         if let Some(hovers) = self.hovers.remove(&id) {
@@ -3235,9 +3239,19 @@ fn do_build_print_pdf(
 /// is open, never one written since: nobody has seen that one. Any other
 /// `path` is a copy just saved from the document.
 fn do_sign_source(state: &mut WorkerState, doc: DocId, path: &Path) -> AppResult<Vec<u8>> {
+    let b = state.bindings;
+    state.sign_pages.remove(&doc);
     let d = state.doc(doc)?;
     if Path::new(&d.path) != path {
-        return Ok(std::fs::read(path)?);
+        let bytes = std::fs::read(path)?;
+        // Saved with the pages as they are now, not as they were opened.
+        let copy = b.FPDF_LoadMemDocument64(&bytes, None);
+        if !copy.is_null() {
+            let pages = b.FPDF_GetPageCount(copy).max(0) as usize;
+            b.FPDF_CloseDocument(copy);
+            state.sign_pages.insert(doc, pages);
+        }
+        return Ok(bytes);
     }
     if d.file_changed() {
         return Err(AppError::Changed);
@@ -3337,11 +3351,12 @@ fn do_write_signed(
     bytes: Vec<u8>,
     dest: PathBuf,
 ) -> AppResult<u64> {
+    let copied = state.sign_pages.remove(&doc);
     let (same_file, page_count) = {
         let d = state.doc(doc)?;
         (
             std::path::Path::new(&d.path) == dest.as_path(),
-            d.page_count as usize,
+            copied.unwrap_or(d.page_count as usize),
         )
     };
     let bindings = state.bindings;

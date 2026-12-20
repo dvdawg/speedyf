@@ -783,3 +783,29 @@ fn inserted_pages_outlive_the_file_they_came_from() {
         }
     }
 }
+
+#[test]
+fn a_copy_with_other_pages_is_signed() {
+    let _guard = pdfium_init::test_guard();
+    let pdfium = test_pdfium();
+    let mut state = quiet(&pdfium);
+    let dir = tempfile::tempdir().unwrap();
+    let (src, copy) = (
+        dir.path().join("contract.pdf"),
+        dir.path().join("signed.pdf"),
+    );
+    fixture(&pdfium, &src);
+    let doc = do_open(&mut state, src.to_str().unwrap().into(), None)
+        .unwrap()
+        .doc_id;
+    let mut plan = highlight_plan();
+    plan.pages.truncate(1);
+    save_as(&mut state, doc, plan, &copy).unwrap();
+    let bytes = do_sign_source(&mut state, doc, &copy).unwrap();
+    do_write_signed(&mut state, doc, bytes, copy.clone()).expect("one page, as saved");
+
+    // A file with other pages than were signed is still not let through.
+    do_sign_source(&mut state, doc, &copy).unwrap();
+    let whole = std::fs::read(&src).unwrap();
+    assert!(do_write_signed(&mut state, doc, whole, copy).is_err());
+}
