@@ -4,6 +4,7 @@
  * the factory, with a temporary module-level singleton kept below until the
  * tab-registry wiring lands. */
 import { createStore, type SetStoreFunction } from 'solid-js/store';
+import type { Opening } from '../lib/coordinates/openings';
 import type { FitMode, PageId, Rotation } from '../types/model';
 
 export interface ViewportState {
@@ -30,6 +31,8 @@ export interface ViewportState {
    * what is being read rather than what is merely on screen. Null when there
    * is no selection inside the document. */
   selectionAnchor: { page: number; y: number } | null;
+  /** Lines the pages are opened at (lib/coordinates/openings.ts). */
+  openings: readonly Opening[];
 }
 
 export type ScrollRequest =
@@ -90,6 +93,7 @@ function emptyState(): ViewportState {
     editingText: null,
     scrollRequest: null,
     selectionAnchor: null,
+    openings: [],
   };
 }
 

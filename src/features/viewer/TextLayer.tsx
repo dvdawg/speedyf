@@ -60,6 +60,11 @@ interface Props {
   page: number;
   /** the page's display equations, boxes from its top-left */
   equations?: readonly EquationBlock[];
+  /** When the page is opened at a line, its text is in more than one layer:
+   * which of them this is, down the page, what of the page it covers (page
+   * points from the top-left), and each run's place among all of them. */
+  part?: { order: number; covers: (x: number, y: number) => boolean } | undefined;
+  orderOf?: ((run: TextRunDto) => number) | undefined;
 }
 
 const measureChar = (text: string) => measureAt100px(text);
@@ -113,6 +118,7 @@ export default function TextLayer(props: Props) {
         rotation: props.rotation,
       }),
       zoom: () => props.zoom,
+      part: () => props.part,
     };
     const unregister = registerTextLayer(entry);
     document.addEventListener('selectionchange', repaint);
@@ -155,7 +161,13 @@ export default function TextLayer(props: Props) {
             };
             return (
               <span
-                ref={(el) => registerCopyRun(el, { ...run, page: props.page, order: index() })}
+                ref={(el) =>
+                  registerCopyRun(el, {
+                    ...run,
+                    page: props.page,
+                    order: props.orderOf?.(run) ?? index(),
+                  })
+                }
                 style={{
                   left: `${run.x * props.zoom}px`,
                   top: `${(props.pageHeightPt - run.y - run.h) * props.zoom}px`,
