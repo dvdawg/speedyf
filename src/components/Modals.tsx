@@ -173,7 +173,7 @@ export default function Modals() {
                   class="destructive-btn modal-actions-lead"
                   onClick={() => resolveUnsaved('discard')}
                 >
-                  Discard changes
+                  {modal.discardLabel ?? 'Discard changes'}
                 </button>
                 <button
                   type="button"
@@ -183,7 +183,7 @@ export default function Modals() {
                   Cancel
                 </button>
                 <button type="button" class="primary-btn" onClick={() => resolveUnsaved('save')}>
-                  Save
+                  {modal.confirmLabel ?? 'Save'}
                 </button>
               </div>
             </Show>

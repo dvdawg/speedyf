@@ -19,6 +19,8 @@ interface ModalState {
   fieldLabel?: string | undefined;
   value?: string | undefined;
   confirmLabel?: string | undefined;
+  /** An unsaved prompt's way out without the changes. */
+  discardLabel?: string | undefined;
   /** The confirmed action cannot be taken back: it is drawn destructive and
    * Cancel, not it, answers Return. */
   destructive?: boolean | undefined;
@@ -42,6 +44,7 @@ const EMPTY: ModalState = {
   kind: null,
   message: '',
   confirmLabel: undefined,
+  discardLabel: undefined,
   destructive: undefined,
   link: undefined,
   title: undefined,
@@ -100,8 +103,16 @@ export function resolveText(value: string | null) {
   answer('text', value);
 }
 
-export function askUnsaved(message: string): Promise<UnsavedChoice> {
-  return show({ kind: 'unsaved', message });
+export function askUnsaved(
+  message: string,
+  labels: { save?: string; discard?: string } = {}
+): Promise<UnsavedChoice> {
+  return show({
+    kind: 'unsaved',
+    message,
+    confirmLabel: labels.save,
+    discardLabel: labels.discard,
+  });
 }
 
 export function resolveUnsaved(choice: UnsavedChoice) {
