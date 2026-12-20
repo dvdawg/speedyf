@@ -125,10 +125,92 @@ fn source(layout: Layout) -> String {
     out + "\\end{thebibliography}\n\\end{document}\n"
 }
 
-/// Compiled twice, for its references.
+/// Another paper, with what the first has none of: contents, lists, aligned
+/// displays, figures, subsections.
+fn second_source(layout: Layout) -> String {
+    let class = match layout {
+        Layout::One => r"\documentclass[12pt]{article}",
+        Layout::Two => {
+            r"\documentclass[9pt,twocolumn]{extarticle}\usepackage[margin=0.75in]{geometry}"
+        }
+    };
+    format!("{class}{SECOND}")
+}
+
+const SECOND: &str = r"
+\usepackage{amsmath,amssymb,amsthm,graphicx}
+\newtheorem{proposition}{Proposition}
+\title{Caching Pages in Two Levels}\author{C. Writer}\date{}
+\begin{document}\maketitle\tableofcontents
+\section{Setting}\label{s:set}
+A small fast memory sits in front of a large slow one. Each request names a page; a request for a page that is not in the fast memory is a miss and costs one unit, and the policy decides which page to give up in return. We ask how much a second, middle level helps when its size is limited and its speed lies between the two.
+
+The following are fixed throughout:
+\begin{enumerate}
+\item the number of pages the first level holds, written $h$;
+\item the number of pages the second level holds, written $m$, with $m>h$;
+\item the price of a miss in both levels, which we take as one.
+\end{enumerate}
+\subsection{Requests}\label{s:req}
+Requests arrive one at a time and are not known ahead. We write $r_t$ for the request at time $t$ and assume nothing about how the sequence was made, so every guarantee below holds for the worst sequence there is.
+\subsection{Policies}
+A policy is lazy when it moves a page only on a miss. Any policy can be made lazy without raising its cost, as Section~\ref{s:req} allows us to delay each move until it is needed. Figure~\ref{f:levels} shows the three places a page can be in.
+\begin{figure}[t]\centering\setlength{\unitlength}{1mm}\begin{picture}(60,22)\put(0,5){\framebox(16,10){first}}\put(22,5){\framebox(16,10){second}}\put(44,5){\framebox(16,10){slow}}\end{picture}\caption{A page is in one of three places. Arrows between them are the moves a policy can make, each paid for once.}\label{f:levels}\end{figure}
+\section{Bounds}\label{s:bounds}
+Let $C_A(\sigma)$ be the cost of policy $A$ on the sequence $\sigma$. Splitting the sequence into phases of $h$ distinct pages gives
+\begin{align}
+C_A(\sigma) &\le h\,P(\sigma) + m, \label{e:up}\\
+C_B(\sigma) &\ge P(\sigma) - 1, \label{e:low}
+\end{align}
+where $P(\sigma)$ counts the phases and $B$ is any policy that knows the future.
+\begin{proposition}\label{p:main} Every lazy policy that evicts the least recent page satisfies $C_A(\sigma)\le h\,C_B(\sigma)+h+m$.\end{proposition}
+\begin{proof} Combine \eqref{e:up} with \eqref{e:low}: the first bounds what we pay in a phase, and the second says that nobody pays less than once for each. The leftover phase accounts for the constant.\end{proof}
+The middle level enters only through the constant, which is a little disappointing. Proposition~\ref{p:main} cannot be improved for lazy policies, because a sequence that cycles over one page more than fits defeats all of them at once.
+\begin{figure}[t]\centering\rule{50mm}{22mm}\caption{Misses against the size of the second level. The curve flattens once the working set fits.}\label{f:curve}\end{figure}
+\section{Measurements}\label{s:meas}
+We replayed the traces of four machines over a week. Figure~\ref{f:curve} plots the misses: doubling the middle level removes about a third of them until the working set fits, and nothing after that. The policy's own bookkeeping took under 2\% of the running time on every trace.
+
+Three things stood out:
+\begin{itemize}
+\item long scans empty the first level and are best sent around it;
+\item the price of a move matters less than its timing;
+\item the order in which equal pages are given up hardly matters.
+\end{itemize}
+Two of the traces came from database servers, whose request streams are far from the worst case of Section~\ref{s:bounds}. Their miss rates stayed below a tenth of what the bound in \eqref{e:up} allows, and a simpler policy would have served them equally well.
+\section{Conclusion}
+A middle level is worth having for what it does in practice rather than for what can be proved about it. Whether randomness helps here, as it does with a single level, is open. So is the question of sharing the middle level between several first levels, which modern machines do as a matter of course.
+\end{document}
+";
+
+/// Edits of the second paper. One that lengthens the contents is seen there
+/// too, which is right.
+fn second_cases() -> Vec<Case> {
+    use ChangeKind::{Added, Changed, Removed};
+    let conclusion = &SECOND
+        [SECOND.find(r"\section{Conclusion}").unwrap()..SECOND.find(r"\end{document}").unwrap()];
+    vec![
+        case("unchanged recompile", &[], &[]),
+        case("a paragraph split in two", &[("Whether randomness", "\n\nWhether randomness")], &[]),
+        case("a subsection before another", &[(r"\subsection{Requests}", "\\subsection{Units}\nCosts are counted in misses and times in requests, which makes both whole numbers.\n\\subsection{Requests}")], &[(Added, "", "Units"), (Added, "", "Costs are counted in misses")]),
+        case("a section before all", &[(r"\section{Setting}", &format!("\\section{{Notation}}\n{FILLER}\n\\section{{Setting}}"))], &[(Added, "", "Notation"), (Added, "", "Throughout we write logarithms")]),
+        case("a list item more", &[(r"\item the number of pages the second", "\\item the length of a block, the same at all levels;\n\\item the number of pages the second")], &[(Added, "", "the length of a block, the same at all levels;")]),
+        case("a list item less", &[("\\item the price of a move matters less than its timing;\n", "")], &[(Removed, "the price of a move matters less than its timing;", "")]),
+        case("an equation before the others", &[("Splitting the sequence", r"The plain cost is \begin{equation} C_0(\sigma) = |\sigma|. \end{equation} Splitting the sequence")], &[(Added, "", "The plain cost is")]),
+        case("one row of an aligned display", &[(r"P(\sigma) - 1,", r"P(\sigma) - 2,")], &[(Changed, "1", "2")]),
+        case("a caption", &[("The curve flattens once", "The curve stays flat once")], &[(Changed, "flattens", "stays flat")]),
+        case("a figure more", &[(r"\section{Measurements}", "\\begin{figure}[t]\\centering\\rule{40mm}{30mm}\\caption{A phase ends when one page more is asked for than fits.}\\end{figure}\n\\section{Measurements}")], &[(Added, "", "A phase ends when one page more")]),
+        case("a percentage", &[(r"under 2\%", r"under 3\%")], &[(Changed, "2", "3")]),
+        case("two words far apart in one sentence", &[("removes about a third", "removes nearly a third"), ("nothing after that", "little after that")], &[(Changed, "about", "nearly"), (Changed, "nothing", "little")]),
+        case("a word less", &[("a little disappointing", "disappointing")], &[(Removed, "a little", "")]),
+        case("a reference to another thing", &[(r"worst case of Section~\ref{s:bounds}", r"worst case of Section~\ref{s:set}")], &[(Changed, "2", "1")]),
+        case("a section less", &[(conclusion, "")], &[(Removed, "Conclusion", ""), (Removed, "A middle level is worth having", "")]),
+    ]
+}
+
+/// Compiled until its references and contents settle.
 fn compile(dir: &Path, name: &str, tex: &str) -> PathBuf {
     std::fs::write(dir.join(format!("{name}.tex")), tex).expect("source");
-    for _ in 0..2 {
+    for _ in 0..3 {
         let out = Command::new("pdflatex")
             .args(["-interaction=nonstopmode", name])
             .current_dir(dir)
@@ -141,6 +223,10 @@ fn compile(dir: &Path, name: &str, tex: &str) -> PathBuf {
         );
     }
     dir.join(format!("{name}.pdf"))
+}
+
+fn file_name(paper: &str) -> String {
+    paper.replace(" column, ", "-")
 }
 
 struct Case {
@@ -260,52 +346,54 @@ fn compare_synthetic() {
         println!("{}", dir.path().display());
     }
     // Compiled side by side; PDFium is asked about them one at a time.
-    let compiled: Vec<(String, Case, PathBuf, PathBuf)> =
-        [("one", Layout::One), ("two", Layout::Two)]
-            .into_iter()
-            .flat_map(|(name, layout)| {
-                let tex = source(layout);
-                let base = compile(dir.path(), &format!("{name}-base"), &tex);
-                let cases = cases(&tex);
-                let dir = dir.path();
-                let mut out = Vec::new();
-                let mut cases = cases.into_iter().enumerate().peekable();
-                while cases.peek().is_some() {
-                    let batch: Vec<(usize, Case)> = cases.by_ref().take(4).collect();
-                    out.extend(std::thread::scope(|scope| {
-                        let running: Vec<_> = batch
-                            .into_iter()
-                            .map(|(k, case)| {
-                                let (tex, base) = (&tex, &base);
-                                scope.spawn(move || {
-                                    let mut edited = tex.clone();
-                                    for (from, to) in &case.edits {
-                                        assert_eq!(
-                                            edited.matches(from.as_str()).count(),
-                                            1,
-                                            "{from}"
-                                        );
-                                        edited = edited.replace(from.as_str(), to);
-                                    }
-                                    let new = compile(dir, &format!("{name}-{k}"), &edited);
-                                    (
-                                        format!("{name} column: {}", case.name),
-                                        case,
-                                        base.clone(),
-                                        new,
-                                    )
-                                })
+    let papers = [("one", Layout::One), ("two", Layout::Two)]
+        .into_iter()
+        .flat_map(|(columns, layout)| {
+            let first = source(layout);
+            let of_first = cases(&first);
+            [
+                (format!("{columns} column, first"), first, of_first),
+                (
+                    format!("{columns} column, second"),
+                    second_source(layout),
+                    second_cases(),
+                ),
+            ]
+        });
+    let compiled: Vec<(String, Case, PathBuf, PathBuf)> = papers
+        .flat_map(|(name, tex, cases)| {
+            let base = compile(dir.path(), &format!("{}-base", file_name(&name)), &tex);
+            let dir = dir.path();
+            let mut out = Vec::new();
+            let mut cases = cases.into_iter().enumerate().peekable();
+            while cases.peek().is_some() {
+                let batch: Vec<(usize, Case)> = cases.by_ref().take(4).collect();
+                out.extend(std::thread::scope(|scope| {
+                    let running: Vec<_> = batch
+                        .into_iter()
+                        .map(|(k, case)| {
+                            let (name, tex, base) = (&name, &tex, &base);
+                            scope.spawn(move || {
+                                let mut edited = tex.clone();
+                                for (from, to) in &case.edits {
+                                    assert_eq!(edited.matches(from.as_str()).count(), 1, "{from}");
+                                    edited = edited.replace(from.as_str(), to);
+                                }
+                                let new =
+                                    compile(dir, &format!("{}-{k}", file_name(name)), &edited);
+                                (format!("{name}: {}", case.name), case, base.clone(), new)
                             })
-                            .collect();
-                        running
-                            .into_iter()
-                            .map(|thread| thread.join().expect("compiled"))
-                            .collect::<Vec<_>>()
-                    }));
-                }
-                out
-            })
-            .collect();
+                        })
+                        .collect();
+                    running
+                        .into_iter()
+                        .map(|thread| thread.join().expect("compiled"))
+                        .collect::<Vec<_>>()
+                }));
+            }
+            out
+        })
+        .collect();
 
     let _guard = pdfium_init::test_guard();
     let pdfium = Pdfium::new(pdfium_init::init_bindings(&[]).expect("pdfium"));

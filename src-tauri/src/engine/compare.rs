@@ -71,6 +71,8 @@ const MOVED: usize = 8;
 /// The most agreeing words between two edits that are still one edit.
 const BETWEEN: usize = 6;
 const TEXT_CAP: usize = 600;
+/// Dots in a row that are not an ellipsis.
+const LEADERS: usize = 5;
 
 /// A word as it is compared: the parts of a hyphenated one are together.
 struct Token {
@@ -127,6 +129,12 @@ impl<'a> Text<'a> {
         let mut tokens = Vec::with_capacity(words.len());
         let mut i = 0;
         while i < words.len() {
+            // The dots that lead to a page number are as many as fit.
+            let dots = words[i..].iter().take_while(|w| w.text == ".").count();
+            if dots >= LEADERS {
+                i += dots;
+                continue;
+            }
             let mut end = i + 1;
             let says = words[i].text.chars().any(char::is_alphanumeric);
             // "well-known", or a word broken at the end of its line.
@@ -413,7 +421,28 @@ impl Match {
                 None => here.push(Edit { at, a, b: at..at }),
             }
         }
-        out.into_values().flatten().collect()
+        let mut out: Vec<Edit> = out.into_values().flatten().collect();
+        // Where a float is met between them on one side only, the two halves
+        // of an edit have the text after them in common and not that before.
+        let next = |matched: &[Option<usize>], end: usize| {
+            (end..matched.len()).find(|&k| matched[k].is_some())
+        };
+        for k in 0..out.len() {
+            if out[k].a.is_empty() || !out[k].b.is_empty() {
+                continue;
+            }
+            let Some(after) = next(&self.a, out[k].a.end).and_then(|i| self.a[i]) else {
+                continue;
+            };
+            let other = out.iter().position(|e| {
+                e.a.is_empty() && !e.b.is_empty() && next(&self.b, e.b.end) == Some(after)
+            });
+            if let Some(other) = other {
+                out[other].a = std::mem::replace(&mut out[k].a, 0..0);
+            }
+        }
+        out.retain(|e| !e.a.is_empty() || !e.b.is_empty());
+        out
     }
 }
 
@@ -560,7 +589,12 @@ fn word_by_word(
     let mut ends = vec![0_u32; (n + 1) * w];
     for i in 1..=n {
         let token = &x.tokens[ra.start + i - 1];
-        let worth = if token.says { 4 } else { 1 };
+        // Numbers often agree by chance.
+        let worth = match (token.says, x.numeric(ra.start + i - 1)) {
+            (false, _) => 1,
+            (_, true) => 3,
+            _ => 4,
+        };
         for j in 1..w {
             let at = i * w + j;
             if token.key == b[rb.start + j - 1] {
@@ -1006,7 +1040,8 @@ fn counts(t: &Text, i: usize) -> Option<(String, bool)> {
     if t.ends_row(i) && !t.starts_row(i) {
         let before = t.doc.words[t.tokens[i - 1].words.start].at;
         let far = t.doc.words[t.tokens[i].words.start].at[0] - before[2] > 1.5 * t.body;
-        let leaders = i >= 3 && (1..=3).all(|k| t.is(i - k, "."));
+        let start = t.tokens[i].words.start;
+        let leaders = start - t.tokens[i - 1].words.end >= LEADERS;
         if leaders || (far && in_contents(t, i)) {
             return Some(("page".into(), true));
         }
@@ -1071,11 +1106,23 @@ fn renumber(x: &Text, y: &Text, m: &mut Match) {
         }
     }
     for edit in m.edits() {
-        if edit.a.len() != edit.b.len() || edit.a.len() > 9 {
-            continue;
-        }
+        let (n, k) = (edit.a.len(), edit.b.len());
+        // Of one as long as the other, every word; else the ends, where a
+        // number is next to something put in or taken out.
+        let pairs: Vec<(usize, usize)> = match n.min(k) {
+            0 => continue,
+            least if n == k && least <= 9 => edit.a.zip(edit.b).collect(),
+            1 if edit.a.len() == 1 && !x.starts_row(edit.a.start) => {
+                vec![(edit.a.start, edit.b.start)]
+            }
+            1 => vec![(edit.a.end - 1, edit.b.end - 1)],
+            _ => vec![
+                (edit.a.start, edit.b.start),
+                (edit.a.end - 1, edit.b.end - 1),
+            ],
+        };
         // "[3, 4]" may change whole, with the comma the same.
-        for (i, j) in edit.a.zip(edit.b) {
+        for (i, j) in pairs {
             if x.tokens[i].key == y.tokens[j].key {
                 continue;
             }
@@ -1317,6 +1364,12 @@ pub fn compare(old: &DocText, new: &DocText) -> Comparison {
     slide(y, &b, &mut m.b, &mut m.a);
     let mut moved = find_moved(x, y, &a, &b, m);
     hush_small_notes(x, &a, y, &b, m);
+    // With what moved out of the way, some halves have met.
+    for edit in m.edits() {
+        if !edit.a.is_empty() && !edit.b.is_empty() && edit.a.len() * edit.b.len() <= GAP {
+            word_by_word(x, y, &a, &b, edit.a, edit.b, m);
+        }
+    }
     renumber(x, y, m);
     hush_spelling(x, m, y);
     slide(x, &a, &mut m.a, &mut m.b);

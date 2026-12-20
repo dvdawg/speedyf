@@ -148,6 +148,43 @@ impl PageText {
 }
 
 impl PageText {
+    /// The lines at the page's edges: their runs, and their text without
+    /// its numbers.
+    fn edge_lines(&self) -> Vec<(Vec<usize>, String)> {
+        let mut out: Vec<(Vec<usize>, String)> = Vec::new();
+        for (i, (run, part)) in self.runs.iter().enumerate() {
+            if *part != Part::Edge {
+                continue;
+            }
+            let key = key_without_digits(&run.text);
+            let level = out.iter_mut().find(|(runs, _)| {
+                let other = &self.runs[runs[0]].0;
+                let overlap = (run.y + run.h).min(other.y + other.h) - run.y.max(other.y);
+                overlap > 0.4 * run.h.min(other.h)
+            });
+            match level {
+                Some((runs, text)) => {
+                    runs.push(i);
+                    text.push_str(&key);
+                }
+                None => out.push((vec![i], key)),
+            }
+        }
+        out
+    }
+
+    /// The runs as they are read. Those at the top of the page were put last,
+    /// as a running head is; one that turns out to be a heading goes first.
+    fn read_order(&self) -> Vec<usize> {
+        let at_top = |i: &usize| {
+            let (run, part) = &self.runs[*i];
+            *part == Part::Edge && run.y > 0.5 * self.size[1]
+        };
+        let (mut order, rest): (Vec<usize>, Vec<usize>) = (0..self.runs.len()).partition(at_top);
+        order.extend(rest);
+        order
+    }
+
     /// The column `at` lies in, when the page has several.
     fn column_of(&self, at: Box4) -> Option<usize> {
         if self.columns.len() < 2 {
@@ -333,34 +370,35 @@ impl DocText {
     /// The document from its pages, in order.
     pub fn build(pages: &[PageText]) -> Self {
         // What stands at the edge of more than one page is running matter.
-        let mut seen: HashMap<String, HashSet<u32>> = HashMap::new();
-        for page in pages {
-            for (run, part) in &page.runs {
-                if *part == Part::Edge {
-                    seen.entry(key_without_digits(&run.text))
-                        .or_default()
-                        .insert(page.page);
-                }
+        let edges: Vec<_> = pages.iter().map(PageText::edge_lines).collect();
+        let mut seen: HashMap<&str, HashSet<u32>> = HashMap::new();
+        for (page, lines) in pages.iter().zip(&edges) {
+            for (_, key) in lines {
+                seen.entry(key).or_default().insert(page.page);
             }
         }
-        let running = |run: &TextRun| {
-            let key = key_without_digits(&run.text);
-            is_page_number(&key) || seen.get(&key).is_some_and(|pages| pages.len() > 1)
-        };
+        let running =
+            |key: &str| is_page_number(key) || seen.get(key).is_some_and(|pages| pages.len() > 1);
 
         let mut out = DocText::default();
-        for page in pages {
+        for (page, edges) in pages.iter().zip(&edges) {
             let number = lone_page_number(page);
+            let left_out: HashSet<usize> = edges
+                .iter()
+                .filter(|(_, key)| running(key))
+                .flat_map(|(runs, _)| runs.iter().copied())
+                .collect();
             let at = page.page as usize;
             if out.sizes.len() <= at {
                 out.sizes.resize(at + 1, page.size);
             }
             out.sizes[at] = page.size;
             let mut lines: Vec<(Line, Vec<Word>)> = Vec::new();
-            for (index, (run, part)) in page.runs.iter().enumerate() {
+            for index in page.read_order() {
+                let (run, part) = &page.runs[index];
                 let dropped = match part {
                     Part::Body => number == Some(index),
-                    Part::Edge => running(run),
+                    Part::Edge => left_out.contains(&index),
                     Part::Side => {
                         let key = compact(&run.text);
                         key.starts_with("arxiv:") || key.chars().all(|c| c.is_numeric())
@@ -533,5 +571,17 @@ pub(crate) mod tests {
         assert_eq!(doc.lines.len(), 3);
         assert_eq!(doc.text(0..3), "text of one");
         assert_eq!(doc.page_of(doc.words.len() - 1), 2);
+        // A heading that comes to stand at the top of a page is read there,
+        // its number with it.
+        let mut last = page(3, &["4", "the text under it"]);
+        let mut title = page(3, &["      Conclusion"]).runs.remove(0);
+        title.0.x = 90.0;
+        last.runs.push(title);
+        last.runs[0].1 = Part::Edge;
+        last.runs[2].1 = Part::Edge;
+        pages.push(last);
+        let doc = DocText::build(&pages);
+        let from = doc.lines[3].words.start;
+        assert_eq!(doc.text(from..from + 4), "4 Conclusion the text");
     }
 }
