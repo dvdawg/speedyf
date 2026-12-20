@@ -1767,6 +1767,106 @@ fn settle_lists(x: &Text, y: &Text, m: &mut Match) {
     }
 }
 
+/// How far on either side of a word its place among others is looked at.
+const BESIDE: usize = 40;
+
+/// Take apart what was paired for being the same words when it is not in the
+/// same place among the words around it: two that traded places ("red beat
+/// blue"), or a result now in another row. `sure` is what was matched in the
+/// order it is read.
+fn tell_traded(
+    x: &Text,
+    y: &Text,
+    sure: &[Option<usize>],
+    moved: &[(Range<usize>, Range<usize>)],
+    m: &mut Match,
+) {
+    let trusted = |m: &Match, i: usize| m.a[i].filter(|_| m.a[i] == sure[i] && x.tokens[i].says);
+    let at = |t: &Text, i: usize| t.doc.words[t.tokens[i].words.start].at;
+    let level = |t: &Text, i: usize, k: usize| {
+        let (a, b) = (at(t, i), at(t, k));
+        t.rows[t.row[i]].page == t.rows[t.row[k]].page
+            && a[3].min(b[3]) - a[1].max(b[1]) > 0.5 * (a[3] - a[1]).min(b[3] - b[1])
+    };
+    // Which is first on the page, when that is also how they are read.
+    let first = |t: &Text, i: usize, k: usize| -> Option<bool> {
+        let (a, b) = (&t.rows[t.row[i]], &t.rows[t.row[k]]);
+        if a.floating || b.floating || a.page != b.page || a.column != b.column {
+            return None;
+        }
+        let drawn = if t.row[i] == t.row[k] {
+            at(t, i)[0] < at(t, k)[0]
+        } else {
+            a.at[1] < b.at[1]
+        };
+        (drawn == (i < k)).then_some(drawn)
+    };
+    let beside = |t: &Text, i: usize| -> Vec<usize> {
+        let page = t.rows[t.row[i]].page;
+        let rows = t.on_page.get(&page).into_iter().flatten();
+        rows.filter(|&&k| {
+            let (a, b) = (at(t, i), t.rows[k].at);
+            a[3].min(b[3]) > a[1].max(b[1])
+        })
+        .flat_map(|&k| t.rows[k].tokens.clone())
+        .filter(|&k| k != i && level(t, i, k))
+        .collect()
+    };
+    let mut apart = Vec::new();
+    for (i, &was) in sure.iter().enumerate() {
+        let Some(j) = m.a[i].filter(|_| m.a[i] != was && x.tokens[i].says) else {
+            continue;
+        };
+        if moved
+            .iter()
+            .any(|(ra, rb)| ra.contains(&i) || rb.contains(&j))
+        {
+            continue;
+        }
+        // The list of references is in the order they are cited in.
+        if x.works.contains(&i) && y.works.contains(&j) {
+            continue;
+        }
+        let near = i.saturating_sub(BESIDE)..(i + BESIDE).min(sure.len());
+        let passed = near
+            .filter_map(|k| Some((k, trusted(m, k)?)))
+            .filter(|(_, l)| l.abs_diff(j) <= BESIDE)
+            .any(|(k, l)| matches!((first(x, i, k), first(y, j, l)), (Some(a), Some(b)) if a != b));
+        let cells = !x.prose(x.row[i]) && !y.prose(y.row[j]);
+        let elsewhere = || {
+            let old: Vec<(usize, usize)> = (beside(x, i).into_iter())
+                .filter_map(|k| Some((k, trusted(m, k)?)))
+                .collect();
+            let new: Vec<usize> = (beside(y, j).into_iter())
+                .filter_map(|l| m.b[l].filter(|&k| trusted(m, k).is_some()))
+                .collect();
+            let another_row = !old.is_empty()
+                && !new.is_empty()
+                && !old.iter().any(|&(_, l)| level(y, j, l))
+                && !new.iter().any(|&k| level(x, i, k));
+            let other_side = old
+                .iter()
+                .filter(|&&(_, l)| level(y, j, l))
+                .any(|&(k, l)| (at(x, i)[0] < at(x, k)[0]) != (at(y, j)[0] < at(y, l)[0]));
+            // The letters in a drawing stand anywhere. One figure is a result
+            // when its row has a name.
+            let named = |k: usize| x.word(k).chars().filter(|c| c.is_alphabetic()).count() >= 3;
+            let a_result =
+                x.word(i).chars().count() > 1 || x.numeric(i) && old.iter().any(|&(k, _)| named(k));
+            a_result && (another_row || other_side)
+        };
+        if passed || cells && elsewhere() {
+            apart.push((i, j));
+        }
+    }
+    for (i, j) in apart {
+        m.a[i] = None;
+        m.b[j] = None;
+        m.quiet_a[i] = false;
+        m.quiet_b[j] = false;
+    }
+}
+
 /// A figure's labels and a table's cells have no order to be read in: of one
 /// figure, what is on both sides is the same.
 fn match_labels(x: &Text, y: &Text, m: &mut Match) {
@@ -2490,6 +2590,7 @@ pub fn compare(old: &DocText, new: &DocText) -> Comparison {
     slide(x, &a, &mut m.a, &mut m.b);
     slide(y, &b, &mut m.b, &mut m.a);
     let seen: HashSet<Edit> = m.edits().into_iter().collect();
+    let sure = m.a.clone();
     let mut moved = find_moved(x, y, &a, &b, m);
     hush_small_notes(x, &a, y, &b, m);
     // With what moved out of the way, some halves have met.
@@ -2510,6 +2611,9 @@ pub fn compare(old: &DocText, new: &DocText) -> Comparison {
     whole_displays(x, y, m);
     hush_spelling(x, m, y);
     moved.retain(|(ra, rb)| !kept_its_place(x, ra, y, rb, m));
+    tell_traded(x, y, &sure, &moved, m);
+    // The same words in the same place after all.
+    hush_spelling(x, m, y);
 
     let mut found: Vec<((usize, usize), DocChange)> = Vec::new();
     let groups = group(x, y, m.edits());
@@ -3072,6 +3176,47 @@ mod tests {
         let (moved, rest) = moves(&old, &[lines("field"), kept, lines("meadow")].concat());
         assert_eq!(moved, vec![]);
         assert!(rest.iter().any(|c| c.2.contains("thunder")), "{rest:?}");
+    }
+
+    #[test]
+    fn words_and_results_that_trade_places_are_told() {
+        let swaps = [
+            (
+                "In every trial the red team beat the blue team by a point.",
+                "In every trial the blue team beat the red team by a point.",
+            ),
+            (
+                "Precision was 0.91 and recall was 0.85 on the held out set.",
+                "Precision was 0.85 and recall was 0.91 on the held out set.",
+            ),
+            (
+                "The error went from 12 to 47 when the noise was turned up.",
+                "The error went from 47 to 12 when the noise was turned up.",
+            ),
+        ];
+        for (was, is) in swaps {
+            let mut lines = ONE.to_vec();
+            lines.insert(2, was);
+            let old = doc(&[&lines]);
+            lines[2] = is;
+            assert!(!told(&old, &doc(&[&lines])).is_empty(), "{was}");
+        }
+        let table = |one: &'static str, two: &'static str| {
+            let mut lines = ONE.to_vec();
+            lines.extend(["", "Table 1: The error of each method on the test set."]);
+            lines.extend(["Method Error Time", one, two, "Third 9.1 33"]);
+            doc(&[&lines])
+        };
+        let old = table("First 4.2 18", "Second 7.5 26");
+        for (one, two) in [
+            ("First 7.5 18", "Second 4.2 26"),
+            ("First 18 4.2", "Second 7.5 26"),
+            ("Second 4.2 18", "First 7.5 26"),
+        ] {
+            assert!(!told(&old, &table(one, two)).is_empty(), "{one} / {two}");
+        }
+        let old = table("First 4 18", "Second 7 26");
+        assert!(!told(&old, &table("First 7 18", "Second 4 26")).is_empty());
     }
 
     #[test]
