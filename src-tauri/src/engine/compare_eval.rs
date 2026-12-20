@@ -29,11 +29,33 @@ fn read(b: &dyn PdfiumLibraryBindings, path: &Path) -> DocText {
             let page = b.FPDF_LoadPage(raw, i);
             let runs = text::extract_page(b, page, size[0], size[1]).runs;
             b.FPDF_ClosePage(page);
-            PageText::new(i as u32, size, runs)
+            let page = PageText::new(i as u32, size, runs);
+            if std::env::var("SPEEDYF_COMPARE_RUNS").is_ok() {
+                print_runs(&page);
+            }
+            page
         })
         .collect();
     b.FPDF_CloseDocument(raw);
     DocText::build(&pages)
+}
+
+/// A page's runs as they were extracted, for tracing one.
+fn print_runs(page: &PageText) {
+    println!("page {} columns {:?}", page.page + 1, page.columns);
+    for (r, part) in &page.runs {
+        println!(
+            "r{} {part:?} @{} {:.0},{:.0} {:.0}x{:.1} {:?} {:?}",
+            page.page + 1,
+            r.start,
+            r.x,
+            page.size[1] - r.y - r.h,
+            r.w,
+            r.h,
+            r.text,
+            r.math
+        );
+    }
 }
 
 /// Everything it says, for reading.
@@ -538,6 +560,12 @@ fn compare_random() {
         if here < marks.len() || over > 0 {
             println!("FAIL {name} {marks:?}");
             print(&out);
+            // SPEEDYF_COMPARE_KEEP is a folder to look into those from.
+            if let Ok(keep) = std::env::var("SPEEDYF_COMPARE_KEEP") {
+                let keep = Path::new(&keep);
+                std::fs::copy(old, keep.join("old.pdf")).expect("kept");
+                std::fs::copy(new, keep.join("new.pdf")).expect("kept");
+            }
         }
     }
     println!("{found} of {wanted} random edits found, {extra} reported beside them");
