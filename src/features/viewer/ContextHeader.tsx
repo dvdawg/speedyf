@@ -23,6 +23,9 @@ import {
   type StructureAnchors,
 } from '../../lib/structure/context';
 import { pageIndexAt } from '../../lib/coordinates/layout';
+import { squeezed } from '../../lib/coordinates/openings';
+import CompareTools from '../compare/CompareTools';
+import { comparing } from '../compare/compareStore';
 import { TabContext } from '../../app/TabContext';
 import { jumpToAnchor } from '../outline/jumpToAnchor';
 import ScriptText from '../../components/ScriptText';
@@ -72,7 +75,12 @@ export default function ContextHeader() {
     const rotation = (geom.baseRotation + geom.userRotation + vp.state.viewRotation) % 360;
     const heightPt = rotation % 180 === 0 ? geom.heightPt : geom.widthPt;
     const focus = vp.state.scrollTop + vp.state.containerH * READING_FOCUS;
-    return anchorsForPosition(list, src, pageSpaceY(focus, pageTop, vp.state.zoom, heightPt));
+    const down = squeezed(vp.state.openings, page, (focus - pageTop) / vp.state.zoom);
+    return anchorsForPosition(
+      list,
+      src,
+      pageSpaceY(pageTop + down * vp.state.zoom, pageTop, vp.state.zoom, heightPt)
+    );
   });
 
   /** Home-relative and elided in the middle, since the useful part of a path
@@ -109,7 +117,7 @@ export default function ContextHeader() {
   );
 
   return (
-    <Show when={here().section || here().subsection || shownPath()}>
+    <Show when={here().section || here().subsection || shownPath() || comparing(tab)}>
       <div class="context-header">
         <div class="context-trail">
           <Show when={here().section}>
@@ -125,12 +133,21 @@ export default function ContextHeader() {
           </Show>
           <Show when={here().subsection}>{(subsection) => crumb(subsection, () => true)}</Show>
         </div>
-        <Show when={shownPath()}>
-          {(path) => (
-            <span class="context-path" title={doc.path ?? undefined}>
-              {path()}
-            </span>
-          )}
+        <Show
+          when={!comparing(tab)}
+          fallback={
+            <Show when={doc.loaded}>
+              <CompareTools tab={tab} />
+            </Show>
+          }
+        >
+          <Show when={shownPath()}>
+            {(path) => (
+              <span class="context-path" title={doc.path ?? undefined}>
+                {path()}
+              </span>
+            )}
+          </Show>
         </Show>
       </div>
     </Show>

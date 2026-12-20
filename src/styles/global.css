@@ -1688,6 +1688,15 @@ html.is-dragging-tab * {
 }
 
 /* ---------- viewer ---------- */
+/* The pages, and the sheet of changes that can lie over them. */
+.viewer-area {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .viewer {
   flex: 1;
   overflow: auto;
@@ -10304,4 +10313,197 @@ select.prepare-input {
   .prepare-proposal-actions {
     transition: none;
   }
+}
+
+/* ---------- comparing versions ----------
+   What is new is tinted green on the page, with a thin bar in the right
+   margin; a red bar alone is text that was taken out; amber is a reference
+   that broke. The old lines are set into the page on a faint red ground. */
+:root {
+  --cmp-new: #17704a;
+  --cmp-gone: #c62828;
+  --cmp-broken: #a15c00;
+}
+
+/* Over dark paper the same inks are lighter. */
+:root[data-invert-pages='on'] {
+  --cmp-new: #58b98c;
+  --cmp-gone: #ef6f6c;
+  --cmp-broken: #e0a24a;
+}
+
+:is(.cmp-tint, .cmp-bar) {
+  --cmp: var(--cmp-new);
+  position: absolute;
+}
+
+:is(.cmp-tint, .cmp-bar)[data-tone='gone'] {
+  --cmp: var(--cmp-gone);
+}
+
+:is(.cmp-tint, .cmp-bar)[data-tone='broken'] {
+  --cmp: var(--cmp-broken);
+}
+
+.cmp-tint {
+  background: color-mix(in srgb, var(--cmp) 14%, transparent);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.cmp-tint.is-current {
+  background: color-mix(in srgb, var(--cmp) 26%, transparent);
+}
+
+:root[data-invert-pages='on'] .cmp-tint {
+  mix-blend-mode: screen;
+}
+
+/* Two pixels to see, and a little more either side to hit. The box given is
+   the bar's place; it is as wide as the bar. */
+.cmp-bar {
+  min-width: 2px;
+  padding: 0;
+  border: 0;
+  background: color-mix(in srgb, var(--cmp) 50%, transparent);
+  cursor: default;
+}
+
+.cmp-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0 -8px;
+}
+
+.cmp-bar:is(:hover, .is-current) {
+  background: var(--cmp);
+}
+
+.cmp-bar:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.cmp-old {
+  position: absolute;
+  overflow: hidden;
+  background: var(--page);
+}
+
+/* Against the line they were replaced by, so they come out from under it. */
+.cmp-old-lines {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+}
+
+:is(.cmp-old, .cmp-hunk-old)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--cmp-gone) 6%, transparent);
+  pointer-events: none;
+}
+
+.cmp-tag {
+  position: absolute;
+  left: 8px;
+  top: 2px;
+  color: var(--cmp-gone);
+  font-size: var(--fs-xs);
+  opacity: 0.75;
+}
+
+.cmp-strip {
+  position: relative;
+  overflow: hidden;
+  background: var(--page);
+}
+
+.cmp-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cmp-tools label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cmp-tools select {
+  min-width: 60px;
+  max-width: 220px;
+  height: 22px;
+  font-size: var(--fs-xs);
+}
+
+.cmp-tools .prepare-segmented {
+  flex: none;
+  align-self: center;
+}
+
+.cmp-count {
+  min-width: 44px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.cmp-steps {
+  display: flex;
+  flex: none;
+}
+
+.cmp-sheet-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: 24px 0 40px;
+  background: var(--desk);
+}
+
+.cmp-sheet-scroll:focus-visible {
+  outline: none;
+}
+
+.cmp-sheet {
+  margin: 0 auto;
+  padding-bottom: 20px;
+  background: var(--page);
+  box-shadow: var(--shadow-page);
+}
+
+.cmp-sheet :is(.cmp-sheet-page, .cmp-sheet-note) {
+  margin: 0;
+  padding: 16px 24px 6px;
+  color: #7a838d;
+  font-size: var(--fs-xs);
+}
+
+.cmp-hunk {
+  position: relative;
+  display: block;
+  width: 100%;
+  margin-top: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: default;
+}
+
+.cmp-hunk.is-current {
+  box-shadow: -3px 0 0 var(--accent);
+}
+
+.cmp-hunk:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.cmp-hunk-old {
+  position: relative;
 }

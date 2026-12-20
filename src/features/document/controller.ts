@@ -251,13 +251,17 @@ export async function reloadTabFromDisk(
 }
 
 /** Puts a freshly opened document in `tab` in place of the one it has, which
- * is closed. The view is the caller's to restore; the swap itself is done
+ * is closed unless the caller keeps it. The view is the caller's to restore; the swap itself is done
  * when this returns, and the promise settles once the rest is read. */
-export function adoptDocument(tab: TabRecord, meta: DocMeta): Promise<void> {
+export function adoptDocument(
+  tab: TabRecord,
+  meta: DocMeta,
+  opts: { keepPrevious?: boolean } = {}
+): Promise<void> {
   const previousDocId = tab.documentStore.state.docId;
   clearSignatures(meta.docId);
   tab.documentStore.initFromMeta(meta);
-  if (previousDocId >= 0) void engine.close(previousDocId);
+  if (previousDocId >= 0 && !opts.keepPrevious) void engine.close(previousDocId);
   tab.searchStore.resetForDocument(meta.docId, meta.pageCount);
   tab.citationStore.syncDocument(meta.docId);
   tab.structureStore.syncDocument(meta.docId);
