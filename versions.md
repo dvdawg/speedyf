@@ -1,7 +1,8 @@
 # SpeedyF Versions - design plan
 
-**Status:** planned 2026-12-19. Steps 1 and 2 of sec. 5 are built: the stamp
-check in `do_save`, and holding open files in memory. Nothing else is.
+**Status:** planned 2026-12-19. Steps 1 to 3 of sec. 5 are built: the stamp
+check in `do_save`, holding open files in memory, and live reload. Until step 4
+carries comments, a document with comments asks before it reloads.
 
 **What it is:** SpeedyF noticing that a document changed, keeping your place and
 your comments when it does, and showing what is different. The first user is
@@ -54,6 +55,12 @@ made against the old pages could be applied to the new ones.
 
 ### 3.1 Noticing
 
+Built as `engine/open_watch.rs`, at 300 and 200 ms. With pdfLaTeX on a short
+paper the change is noticed about 0.5 s after the compile ends, once. The
+engine compares the file with what it opened, so SpeedyF's own saves need no
+special case. A file that does not end like a finished PDF is not opened:
+PDFium would repair it and show the pages it found.
+
 - Watch the parent folder of each open document, not the file, so a replace by
   rename is seen as well as a write in place. Reuse `notify` and the
   `Debouncer` from `library/watch.rs` (quiet, then two equal stats).
@@ -80,6 +87,9 @@ path. Saving and printing do too, and refuse a changed file.
 
 ### 3.3 Swapping
 
+Built: `do_reopen` and `engine/place.rs`, and `liveReload.ts` in the window. A
+save still returns to the page only.
+
 Extend `reloadTabFromDisk` rather than adding a second path:
 
 - Open the new document, then swap, then close the old one (already its order).
@@ -94,9 +104,10 @@ Extend `reloadTabFromDisk` rather than adding a second path:
 
 ### 3.4 Unsaved edits
 
-If the tab is dirty, do not reload. Show a quiet line in the status area:
-"Changed on disk", with _Reload_ and _Keep mine_. _Reload_ asks before it
-discards the edits.
+If the tab is dirty, do not reload. Show a quiet line in the status bar:
+"draft.pdf changed on disk", with _Reload_, which asks before it discards the
+edits. Ignoring it keeps them. A reload also waits while a dialog is open, or
+while printing, presenting, signing or preparing a form.
 
 Separately, and already built: the file's stamp and fingerprint are taken at
 open and checked before a save builds its output, and again before it replaces
