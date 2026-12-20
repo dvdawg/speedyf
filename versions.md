@@ -2,7 +2,8 @@
 
 **Status:** planned 2026-12-19; all six steps of sec. 5 are built as of
 2026-12-20. The synthetic gate of sec. 4.4 passes. On 21 real arXiv pairs most
-papers meet the gate; two full of drawings and equations do not (sec. 4.5).
+papers meet the gate; those full of drawings and equations do not (sec. 4.5).
+12 more, not looked at while the rules were made, hold up.
 Nobody has looked at it in the running app yet.
 
 **What it is:** SpeedyF noticing that a document changed, keeping your place and
@@ -225,7 +226,8 @@ is open at a time.
 above it, so the earlier text slides up and the line under the pointer stays.
 Opening one change and closing another is a single motion, about 170 ms, or
 none under reduced motion. At the top of the document there may be no room to
-scroll, and the line moves by what is missing. Next and previous bring each
+scroll, and the line moves by what is missing. It also moves when the old lines
+would otherwise open out of sight. Next and previous bring each
 change to the same height on screen, about 260 ms.
 
 **Sidebar.** No list and no new button. The Pages view marks the changes on its
@@ -284,12 +286,28 @@ these are estimates:
 | Surface codes (diagrams, matrices, stabilizer tables) | about 1/5  |
 | Diphoton (axis labels, a font that drops letters)     | about 2/5  |
 
-The rules were tuned on these papers, so a fair number needs new ones.
+The rules were tuned on these papers. 12 others (ResNeXt, PPO, WGAN,
+Transformer-XL, neural ODEs, LoRA, DDPM, XLNet, two physics papers, Green-Tao,
+a quantum one) were compared afterwards: nearly every change read was real. PPO
+was the worst, where plots were drawn again with other numbers on their axes.
+
+**What is missed.** `compare_planted` makes single edits in the text of all 33
+papers, 1675 of each kind, and asks for each to be reported:
+
+| Edit                          | Missed | Which                               |
+| ----------------------------- | ------ | ----------------------------------- |
+| a word, or a deletion         | 0      |                                     |
+| a number                      | 75     | numbers of sections, figures, notes |
+| two words or results swapped  | 79     | mostly in references and floats     |
+| a minus sign or a hyphen lost | 170    | hyphens in names, as in "CIFAR-10"  |
 
 Not reported, on purpose:
 
+- A number that only counts sections, figures, equations or notes, and a hyphen
+  lost from a name.
 - A passage that only passed eight words or fewer, or went between the body and
-  a footnote or float. Words and results that trade places are reported.
+  a footnote or float. Words and results that trade places are reported, but
+  for about one in twenty.
 - One-letter labels that only stand elsewhere in a drawing.
 - Entries in the list of references that only changed order.
 
@@ -310,7 +328,12 @@ Steps 1 to 4 are phase 1 and ship without 5 and 6.
 
 Measured by `compare_eval.rs` (needs pdflatex, so its tests are ignored):
 `compare_synthetic` and `compare_random` for the diff, `anchors_synthetic` for
-where comments go.
+where comments go. `compare_planted` needs no pdflatex, but a folder of PDFs in
+`SPEEDYF_COMPARE_DIR`; `SPEEDYF_COMPARE_EACH` is the number of edits per file.
+
+Scans are compared by their recognized text. While some pages are still to be
+read, Compare waits for them. A scan replaced before all of it was read cannot
+be compared with.
 
 Tests that matter most in phase 1: a recompile keeps every comment whose text
 survived; a half-written PDF never replaces a good view; a dirty tab is never
