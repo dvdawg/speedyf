@@ -70,6 +70,9 @@ const GAP: usize = 4_000_000;
 /// A passage of fewer words than this has not moved: it was cut in one place
 /// and written in another.
 const MOVED: usize = 8;
+
+/// How many unchanged words it has to have passed, at the least.
+const PASSED: usize = 8;
 /// The most agreeing words between two edits that are still one edit.
 const BETWEEN: usize = 6;
 const TEXT_CAP: usize = 600;
@@ -200,6 +203,22 @@ impl<'a> Text<'a> {
     /// Where the row was read.
     fn place(&self, row: usize) -> usize {
         self.read_at[self.doc.words[self.tokens[self.rows[row].tokens.start].words.start].line]
+    }
+
+    /// Whether the token is before the other: higher on the page where one is
+    /// over the other, whatever the order they were read in.
+    fn above(&self, token: usize, other: usize) -> bool {
+        let (k, l) = (self.row[token], self.row[other]);
+        let (a, b) = (&self.rows[k], &self.rows[l]);
+        if a.page != b.page {
+            return a.page < b.page;
+        }
+        let across = a.at[2].min(b.at[2]) - a.at[0].max(b.at[0]);
+        let apart = a.at[3] <= b.at[1] + 2.0 || b.at[3] <= a.at[1] + 2.0;
+        if apart && across > 0.3 * (a.at[2] - a.at[0]).min(b.at[2] - b.at[0]) {
+            return a.at[1] < b.at[1];
+        }
+        (self.place(k), token) < (self.place(l), other)
     }
 
     /// `settled` once the floats are out of the way: only then is a line's
@@ -495,9 +514,12 @@ impl<'a> Text<'a> {
     /// The number of the caption the row begins.
     fn caption_number(&self, row: usize) -> Option<usize> {
         let r = &self.rows[row].tokens;
-        let named = r.len() > 2
-            && ["figure", "fig", "table", "algorithm", "listing"]
-                .contains(&self.word(r.start).to_lowercase().as_str());
+        let named = r.len() > 2 && {
+            let word = self.word(r.start).to_lowercase();
+            // "SuppFigure 1"
+            ["figure", "table"].iter().any(|kind| word.ends_with(kind))
+                || ["fig", "algorithm", "listing"].contains(&word.as_str())
+        };
         if !named {
             return None;
         }
@@ -1344,34 +1366,53 @@ fn same_lines(x: &Text, ra: &Range<usize>, y: &Text, rb: &Range<usize>) -> bool 
     says(x, ra) && matches!((cut(x, ra), cut(y, rb)), (Some(a), Some(b)) if a == b)
 }
 
+/// Put where there is room for it: the rows of a table, the steps of an
+/// algorithm, a footnote that was not told from the text.
+fn laid_out(t: &Text, r: &Range<usize>) -> bool {
+    let rows = t.row[r.start]..t.row[r.end - 1] + 1;
+    if t.rows[rows.clone()].iter().all(|row| row.display) {
+        return false;
+    }
+    let number = |k: usize| {
+        let word = t.word(t.rows[k].tokens.start);
+        word.len() <= 2 && word.chars().all(|c| c.is_ascii_digit())
+    };
+    let steps = rows
+        .clone()
+        .filter(|&k| number(k) && t.is(t.rows[k].tokens.start + 1, ":"))
+        .count();
+    let foot = |k: usize| {
+        let row = &t.rows[k];
+        row.at[1] > 0.7 * t.doc.sizes[row.page as usize][1]
+    };
+    !rows.clone().any(|k| t.prose(k))
+        || 2 * steps >= rows.len()
+        || number(rows.start) && rows.clone().all(foot)
+}
+
 /// Whether `rb`, met elsewhere than `ra` was, has kept its place in the
 /// body's text: only floats passed it, or it them.
 fn kept_its_place(x: &Text, ra: &Range<usize>, y: &Text, rb: &Range<usize>, m: &Match) -> bool {
     let listed = |t: &Text, r: &Range<usize>| r.start >= t.works.start && r.end <= t.works.end;
-    let says = |t: &Text, r: &Range<usize>| (t.row[r.start]..=t.row[r.end - 1]).any(|k| t.prose(k));
     // The list of references is in the order they are cited in.
     if listed(x, ra) && listed(y, rb)
-        || floats(x, ra) && floats(y, rb)
-        // Rows of a table, taken for text on one side.
-        || (floats(x, ra) || floats(y, rb)) && !says(x, ra) && !says(y, rb)
+        || floats(x, ra)
+        || floats(y, rb)
         || same_neighbour(x, ra, y, rb, m)
         || same_lines(x, ra, y, rb)
+        || laid_out(x, ra) && laid_out(y, rb)
     {
         return true;
     }
-    let (was, is) = (x.place(x.row[ra.start]), y.place(y.row[rb.start]));
     let passed = (0..m.b.len())
         .filter(|j| !rb.contains(j) && y.tokens[*j].says)
         .filter_map(|j| Some((m.b[j]?, j)))
         .filter(|&(i, j)| {
             !ra.contains(&i) && !x.rows[x.row[i]].floating && !y.rows[y.row[j]].floating
         })
-        .filter(|&(i, j)| {
-            let before = (x.place(x.row[i]), i) < (was, ra.start);
-            let after = (y.place(y.row[j]), j) < (is, rb.start);
-            before != after
-        });
-    let few = y.says(rb.clone()) / 10;
+        .filter(|&(i, j)| x.above(i, ra.start) != y.above(j, rb.start));
+    // A few words that were matched across it are no evidence.
+    let few = PASSED.max(y.says(rb.clone()) / 3);
     passed.take(few + 1).count() <= few
 }
 
@@ -2988,6 +3029,49 @@ mod tests {
         );
         assert_eq!(out.len(), 1, "{out:?}");
         assert!(out[0].2.contains("Moss"), "{out:?}");
+    }
+
+    #[test]
+    fn only_what_passed_other_text_has_moved() {
+        let moves = |old: &[String], new: &[String]| {
+            let page = |lines: &[String]| {
+                let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+                doc(&[&lines])
+            };
+            told(&page(old), &page(new))
+                .into_iter()
+                .partition::<Vec<_>, _>(|c| c.0 == ChangeKind::Moved)
+        };
+        let lines = |names: &str| -> Vec<String> {
+            (0..6)
+                .map(|k| {
+                    (0..9)
+                        .map(|i| {
+                            format!(
+                                "{names}{}",
+                                ["ab", "cd", "ef", "gh", "ij", "kl", "mn"]
+                                    [(k * 3 + i * (k + 1)) % 7]
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        + "."
+                })
+                .collect()
+        };
+        let (a, b, c) = (lines("stone"), lines("cloud"), lines("river"));
+        // A paragraph put after the next two.
+        let old = [a.clone(), b.clone(), c.clone()].concat();
+        let (moved, _) = moves(&old, &[b.clone(), c.clone(), a.clone()].concat());
+        assert!(!moved.is_empty());
+        // One in its place whose neighbours were rewritten has not moved,
+        // and a word edited in it is told.
+        let mut kept = b.clone();
+        kept[2] = kept[2].replacen("cloudef", "thunder", 1);
+        assert_ne!(kept, b);
+        let (moved, rest) = moves(&old, &[lines("field"), kept, lines("meadow")].concat());
+        assert_eq!(moved, vec![]);
+        assert!(rest.iter().any(|c| c.2.contains("thunder")), "{rest:?}");
     }
 
     #[test]
