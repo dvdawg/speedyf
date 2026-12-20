@@ -22,16 +22,19 @@ import type { FitMode, Rotation } from '../../types/model';
 export interface ZoomController {
   registerScroller(el: HTMLElement | null): void;
   pagesGeom(): PageGeom[];
-  layoutFor(zoom: number, geoms?: PageGeom[]): Layout;
+  /** `openings`: as the pages would be opened, when not as they are. */
+  layoutFor(zoom: number, geoms?: PageGeom[], openings?: readonly Opening[]): Layout;
   setZoomAnchored(zoom: number, anchor?: AnchorPoint, fitMode?: FitMode): void;
   zoomStep(direction: 1 | -1): void;
   applyFit(mode: 'fit-page' | 'fit-width'): void;
   refreshFit(): void;
-  /** Opens the pages as given and scrolls to where `top` says, in the one
-   * frame: a step of a motion that keeps a line still on screen. */
-  setOpenings(openings: readonly Opening[], top: (layout: Layout) => number): void;
+  /** Opens the pages as given and scrolls to where `top` says, and to `left`
+   * when given, in the one frame: a step of a motion that keeps a line still
+   * on screen. */
+  setOpenings(openings: readonly Opening[], top: (layout: Layout) => number, left?: number): void;
   /** Where the view really is (the store lags the DOM by up to a frame). */
   scrollTop(): number;
+  scrollLeft(): number;
   /** Switches between single pages and spreads, keeping the page being read
    * in view and re-fitting when a fit mode is in effect. */
   setPageLayout(mode: PageLayoutMode): void;
@@ -48,8 +51,11 @@ export function createZoomController(doc: DocumentStore, vp: ViewportStore): Zoo
     }));
   }
 
-  function layoutFor(zoom: number, geoms: PageGeom[] = pagesGeom()): Layout {
-    const { openings } = vp.state;
+  function layoutFor(
+    zoom: number,
+    geoms: PageGeom[] = pagesGeom(),
+    openings: readonly Opening[] = vp.state.openings
+  ): Layout {
     const grown =
       openings.length > 0
         ? new Map(openings.map((o) => [o.page, grownBy(openings, o.page) * zoom]))
@@ -167,12 +173,19 @@ export function createZoomController(doc: DocumentStore, vp: ViewportStore): Zoo
     }
   }
 
-  function setOpenings(openings: readonly Opening[], top: (layout: Layout) => number) {
+  function setOpenings(
+    openings: readonly Opening[],
+    top: (layout: Layout) => number,
+    left?: number
+  ) {
     vp.setState('openings', openings);
     const next = Math.max(0, top(layoutFor(vp.state.zoom)));
     // Both in one frame, outside any batch: see setZoomAnchored.
     if (scroller) scroller.scrollTop = next;
     vp.setState('scrollTop', scroller ? scroller.scrollTop : next);
+    if (left === undefined) return;
+    if (scroller) scroller.scrollLeft = left;
+    vp.setState('scrollLeft', scroller ? scroller.scrollLeft : left);
   }
 
   return {
@@ -187,6 +200,7 @@ export function createZoomController(doc: DocumentStore, vp: ViewportStore): Zoo
     refreshFit,
     setOpenings,
     scrollTop: () => scroller?.scrollTop ?? vp.state.scrollTop,
+    scrollLeft: () => scroller?.scrollLeft ?? vp.state.scrollLeft,
     setPageLayout,
   };
 }
