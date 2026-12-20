@@ -26,7 +26,7 @@ import {
   tabsStore,
   type TabRecord,
 } from '../../stores/tabsStore';
-import { askPassword, showError } from '../../stores/modalStore';
+import { askConfirm, askPassword, showError } from '../../stores/modalStore';
 import { clearImagePreviews } from '../editor/editorActions';
 import { clearSignatures } from '../signatures/signatureStore';
 import { clearFormFields } from '../forms/formStore';
@@ -54,7 +54,7 @@ import { resumeView } from './resumeView';
 import { abandonPrintFor } from '../print/printStore';
 import { captureView, forgetTab, noteTabSwitch, setNavTabActivator } from '../viewer/navHistory';
 import { popClosedTab, pushClosedTab, type ClosedTab } from './closedTabs';
-import { forgetOcr } from '../ocr/ocrStore';
+import { forgetOcr, refreshOcrStatus } from '../ocr/ocrStore';
 
 const MAX_TABS = 30;
 
@@ -316,6 +316,11 @@ export async function closeTab(id: string): Promise<boolean> {
     const ok = await guardUnsaved(tab);
     if (!ok) return false;
   }
+  const { path, historyDepth } = tab.documentStore.state;
+  if (path && !(await reviewsWritten(path))) return false;
+  // Closed, or edited, while that was going on.
+  if (!tabsStore.state.tabs.some((t) => t.id === id) || windowTransferPending()) return false;
+  if (tab.documentStore.state.historyDepth !== historyDepth) return closeTab(id);
   rememberClosed(tab);
   const closedIndex = tabsStore.state.tabs.findIndex((t) => t.id === id);
   if (tab.documentStore.state.loaded) {
@@ -340,6 +345,17 @@ export async function closeTab(id: string): Promise<boolean> {
   }
   scheduleSave();
   return true;
+}
+
+/** Writes down the comments on `path`, or all of them. Where that fails the
+ * reader decides: false keeps the tab or window open. */
+async function reviewsWritten(path?: string): Promise<boolean> {
+  if (await flushReviews(path)) return true;
+  return askConfirm(
+    'Your latest comments could not be saved. Close anyway and lose them?',
+    'Close Anyway',
+    { destructive: true }
+  );
 }
 
 /** The tab that takes over from one just removed at `index`: the one that
@@ -435,7 +451,7 @@ export async function closeAllWithGuard(): Promise<boolean> {
       if (!ok) return false;
     }
   }
-  return true;
+  return reviewsWritten();
 }
 
 /** Reopens the windows that were open at last quit: this (main) window takes
@@ -566,7 +582,10 @@ async function handOffTab(id: string, target: HandOffTarget): Promise<void> {
       },
     };
     // The other window reads the review from the disk.
-    await flushReviews();
+    if (!(await flushReviews(snapshot.document.state.path ?? undefined))) {
+      showError('Could not move the tab: its latest comments could not be saved.');
+      return;
+    }
     const docId = snapshot.document.state.docId;
     if (target.kind === 'new') {
       await invoke('detach_tab', { docId, snapshot, position: target.position ?? null });
@@ -620,6 +639,8 @@ async function adoptSnapshot(snapshot: TabSnapshot): Promise<void> {
   addTab(tab);
   activateTab(tab.id);
   void engine.startIndexing(docId);
+  // Its pages may have been recognized before it came here.
+  void refreshOcrStatus(docId);
   saveCurrentSession();
 }
 

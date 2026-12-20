@@ -81,7 +81,16 @@ export function addTab(record: TabRecord): void {
   setState('tabs', (tabs) => [...tabs, record]);
 }
 
+/** Tabs that were closed, or handed to another window. Ids are not reused. */
+const removed = new Set<string>();
+
+/** Whether `tab` is gone: what was still on its way to it has nowhere to go. */
+export function tabRemoved(tab: TabRecord): boolean {
+  return removed.has(tab.id);
+}
+
 export function removeTab(id: string): void {
+  removed.add(id);
   setState('tabs', (tabs) => tabs.filter((t) => t.id !== id));
 }
 
@@ -91,6 +100,11 @@ export function setActiveId(id: string | null): void {
 
 export function setTabOpening(id: string, opening: boolean): void {
   setState('tabs', (t) => t.id === id, 'opening', opening);
+}
+
+/** A record read from the store cannot be written to directly. */
+export function setTabReady(id: string, ready: Promise<void>): void {
+  setState('tabs', (t) => t.id === id, 'ready', ready);
 }
 
 export function reorderTabs(fromIndex: number, toIndex: number): void {

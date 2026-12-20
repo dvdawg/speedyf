@@ -5,9 +5,10 @@
  * tab's own stores. */
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { engine, isEngineError } from '../../lib/transport/engine';
-import { activeTab, type TabRecord } from '../../stores/tabsStore';
+import { activeTab, setTabReady, tabRemoved, type TabRecord } from '../../stores/tabsStore';
 import { askConfirm, askPassword, askUnsaved, showError } from '../../stores/modalStore';
 import { recentStore } from '../../stores/recentStore';
+import { flashStatus } from '../../stores/statusMessage';
 import type { Annotation, DocMeta, MarkKind } from '../../types/model';
 import { clearSignatures } from '../signatures/signatureStore';
 import { withFormDisplay } from '../forms/formBehaviour';
@@ -94,6 +95,13 @@ export async function guardUnsaved(tab: TabRecord): Promise<boolean> {
   return true; // discard
 }
 
+/** A field being typed in commits its value when it is left. */
+function commitTyping(): void {
+  if (typeof HTMLElement === 'undefined') return;
+  const typing = document.activeElement;
+  if (typing instanceof HTMLElement && typing.closest('.app-main, .form-panel')) typing.blur();
+}
+
 /** Save (or Save As). Returns true on success.
  *
  * `breakSignatures` is the confirmed "Save a copy" of a signed document whose
@@ -103,16 +111,21 @@ export async function guardUnsaved(tab: TabRecord): Promise<boolean> {
  * `recognizedText` is "Save with Recognized Text": the OCR'd pages' text
  * written in as invisible text, so other apps can search and select it.
  * Always through the save dialog; picking the document's own file replaces
- * it the way Save does (a signed one only ever goes to a copy). */
+ * it the way Save does (a signed one only ever goes to a copy).
+ *
+ * `changedCopy` is "Save a Copy..." of a document whose file something else
+ * has rewritten: always to a new file. */
 export async function saveDocument(
   tab: TabRecord,
   saveAs: boolean,
-  opts: { breakSignatures?: boolean; recognizedText?: boolean } = {}
+  opts: { breakSignatures?: boolean; recognizedText?: boolean; changedCopy?: boolean } = {}
 ): Promise<boolean> {
   const breakSignatures = opts.breakSignatures ?? false;
   const recognizedText = opts.recognizedText ?? false;
+  const changedCopy = opts.changedCopy ?? false;
   const state = tab.documentStore.state;
   if (!state.loaded || state.saving) return false;
+  commitTyping();
   if (!saveAs && !state.dirty) return true;
   if (state.pages.length > 65_535) {
     showError(
@@ -128,11 +141,16 @@ export async function saveDocument(
     const picked = await saveDialog({
       defaultPath: recognizedText
         ? searchableCopyName(state.path ?? state.name ?? 'document.pdf')
-        : (state.path ?? state.name ?? 'document.pdf'),
+        : changedCopy
+          ? (state.path ?? state.name).replace(/(\.pdf)?$/i, ' copy.pdf')
+          : (state.path ?? state.name ?? 'document.pdf'),
       filters: [{ name: 'PDF documents', extensions: ['pdf'] }],
     });
     if (!picked) return false;
-    if (!state.loaded || state.docId !== docId) return false;
+    if (!state.loaded || state.docId !== docId) {
+      flashStatus('The document was reloaded meanwhile, so nothing was saved; try again');
+      return false;
+    }
     dest = picked.toLowerCase().endsWith('.pdf') ? picked : `${picked}.pdf`;
     if (breakSignatures && dest === state.path) {
       showError(
@@ -140,9 +158,16 @@ export async function saveDocument(
       );
       return false;
     }
+    if (changedCopy && dest === state.path) {
+      showError('Choose a new name for the copy. The new version of the file stays as it is.');
+      return false;
+    }
   }
 
-  if (!state.loaded || state.docId !== docId) return false;
+  // The comments are moved with the pages, so they must have been read.
+  await readReview(state.path);
+  commitTyping();
+  if (!state.loaded || state.docId !== docId || state.saving) return false;
   tab.documentStore.setSaving(true);
   const rememberPage = tab.viewport.state.currentPage;
   const settle = () => {
@@ -165,8 +190,7 @@ export async function saveDocument(
       return offerSignedCopy(tab, recognizedText);
     }
     if (isEngineError(e) && e.code === 'changed') {
-      await offerReload(tab);
-      return false;
+      return offerReload(tab, recognizedText);
     }
     showError(
       isEngineError(e)
@@ -185,7 +209,7 @@ export async function saveDocument(
   // baked in; undo history restarts clean). A failure here is not a failed
   // save, and must not be reported as one.
   try {
-    await reloadTabFromDisk(tab, dest, saved.reopenPassword ?? undefined);
+    await reloadTabFromDisk(tab, dest, saved.reopenPassword ?? undefined, true, rememberPage);
   } catch (e) {
     showError(
       `The document was saved to ${dest}, but could not be reopened: ` +
@@ -195,51 +219,54 @@ export async function saveDocument(
   } finally {
     settle();
   }
-  tab.viewport.requestScrollToPage(
-    Math.min(rememberPage, tab.documentStore.state.pages.length - 1),
-    undefined,
-    { replaced: true }
-  );
   return true;
 }
 
 /** Something else rewrote the file while it was open here (a recompiled
  * draft, usually). The edits belong to pages that are no longer on disk, so
- * they cannot be saved: either the new version is opened without them, or
- * everything stays as it is. */
-export async function offerReload(tab: TabRecord): Promise<void> {
-  const { docId, path, name } = tab.documentStore.state;
-  if (!path) return;
-  const reload = await askConfirm(
+ * they cannot be saved over it: they go to a copy, or the new version is
+ * opened without them, or everything stays as it is. True when they were
+ * saved to a copy. */
+export async function offerReload(tab: TabRecord, recognizedText = false): Promise<boolean> {
+  const { docId, path, name, held } = tab.documentStore.state;
+  if (!path) return false;
+  const changed =
     `"${name}" was changed by another program after you opened it. Your edits were made on ` +
-      'the older version, so nothing was saved. Reload to see the new version and lose your ' +
-      'edits, or cancel to keep them on screen.',
-    'Discard Edits and Reload',
-    { destructive: true }
-  );
-  if (!reload || tab.documentStore.state.docId !== docId) return;
+    'the older version, so nothing was saved. ';
+  // Only a version held in memory can still be written out.
+  const choice = held
+    ? await askUnsaved(
+        `${changed}Save a copy with your edits, reload to see the new version and lose them, ` +
+          'or cancel to keep them on screen.',
+        { save: 'Save a Copy...', discard: 'Discard Edits and Reload' }
+      )
+    : (await askConfirm(
+          `${changed}Reload to see the new version and lose your edits, or cancel to keep them ` +
+            'on screen.',
+          'Discard Edits and Reload',
+          { destructive: true }
+        ))
+      ? 'discard'
+      : 'cancel';
+  if (choice === 'cancel' || tab.documentStore.state.docId !== docId) return false;
+  if (choice === 'save') return saveDocument(tab, true, { changedCopy: true, recognizedText });
   const page = tab.viewport.state.currentPage;
   let password: string | undefined;
   for (;;) {
     try {
-      await reloadTabFromDisk(tab, path, password, false);
-      tab.viewport.requestScrollToPage(
-        Math.min(page, tab.documentStore.state.pages.length - 1),
-        undefined,
-        { replaced: true }
-      );
-      return;
+      await reloadTabFromDisk(tab, path, password, false, page);
+      return false;
     } catch (e) {
       if (!isEngineError(e) || e.code !== 'password') {
         showError(`Could not reload: ${isEngineError(e) ? e.message : String(e)}`);
-        return;
+        return false;
       }
       const entered = await askPassword(
         password === undefined
           ? 'This PDF is password-protected. Enter the password to reload it.'
           : 'Incorrect password. Try again.'
       );
-      if (entered === null) return;
+      if (entered === null) return false;
       password = entered;
     }
   }
@@ -274,13 +301,24 @@ export function carryReviewsWith(carry: CarryReview): void {
   carryReview = carry;
 }
 
-let flush: () => Promise<void> = async () => undefined;
+let flush: (path?: string) => Promise<boolean> = async () => true;
 
-/** Settles once every comment is written down, before a tab or window goes. */
-export const flushReviews = (): Promise<void> => flush();
+/** Settles once every comment, or those on `path`, are written down, before
+ * a tab or window goes. False when some could not be. */
+export const flushReviews = (path?: string): Promise<boolean> => flush(path);
 
-export function flushReviewsWith(fn: () => Promise<void>): void {
+export function flushReviewsWith(fn: (path?: string) => Promise<boolean>): void {
   flush = fn;
+}
+
+let read: (path: string) => Promise<void> = async () => undefined;
+
+const readReview = async (path: string | null): Promise<void> => {
+  if (path) await read(path);
+};
+
+export function readReviewsWith(fn: (path: string) => Promise<void>): void {
+  read = fn;
 }
 
 /** Reopens `dest` from disk into `tab`'s own stores in place, without
@@ -304,13 +342,24 @@ export async function reloadTabFromDisk(
   dest: string,
   password?: string,
   /** The file on disk is what was on screen, saved. */
-  own = true
+  own = true,
+  /** The page to come back to, or the last one when there are fewer. */
+  page?: number
 ): Promise<void> {
   const meta = await engine.open(dest, password);
-  const carry = dest === tab.documentStore.state.path ? await carryReview(tab, meta, own) : null;
-  const ready = adoptDocument(tab, meta);
+  const carry = tabRemoved(tab) ? null : await carryReview(tab, meta, own);
+  if (tabRemoved(tab)) {
+    // Closed meanwhile.
+    void engine.close(meta.docId);
+    return;
+  }
+  void adoptDocument(tab, meta);
   carry?.();
-  await ready;
+  if (page !== undefined) {
+    tab.viewport.requestScrollToPage(Math.min(page, meta.pageCount - 1), undefined, {
+      replaced: true,
+    });
+  }
 }
 
 /** Puts a freshly opened document in `tab` in place of the one it has, which
@@ -338,9 +387,10 @@ export function adoptDocument(
   if (meta.path) recentStore.recordOpen({ path: meta.path, name: meta.name });
   // Save As gives the tab a new path: other windows must learn of it.
   tabPathListener?.();
-  tab.ready = Promise.all([
+  const ready = Promise.all([
     hydrateSizes(tab, meta.pageCount),
     hydrateAnnotations(tab, meta.docId),
   ]).then(() => undefined);
-  return tab.ready;
+  setTabReady(tab.id, ready);
+  return ready;
 }

@@ -13,19 +13,31 @@ import { activeTab, tabsStore, type TabRecord } from '../../stores/tabsStore';
 import { modal } from '../../stores/modalStore';
 import { settings } from '../../stores/settings';
 import { flashStatus } from '../../stores/statusMessage';
-import { draft, editing, flushSaves, prepareCarry, reviewFor } from '../markup/markupStore';
+import {
+  copyPlaces,
+  draft,
+  editing,
+  flushSaves,
+  keepPlaces,
+  loadReview,
+  prepareCarry,
+  reviewFor,
+  type MovedPage,
+} from '../markup/markupStore';
 import { preparing } from '../prepare/prepareStore';
 import { presentingDocId } from '../present/presentStore';
 import { printState } from '../print/printStore';
 import { certState } from '../sign/certificate/certStore';
 import { announceChanges, holdVersion } from '../compare/compareStore';
 import { windowTransferPending } from '../windows/windowController';
+import type { PageEntry } from '../../types/model';
 import { captureView } from '../viewer/navHistory';
 import {
   adoptDocument,
   carryReviewsWith,
   flushReviewsWith,
   offerReload,
+  readReviewsWith,
   type CarryReview,
 } from './controller';
 
@@ -53,7 +65,7 @@ function busy(tab: TabRecord): boolean {
     doc.saving ||
     tab.viewport.state.editingText !== null ||
     draft()?.path === doc.path ||
-    (editing() !== null && activeTab()?.id === tab.id) ||
+    editing()?.path === doc.path ||
     preparing(tab) ||
     presentingDocId() === doc.docId ||
     (printState.open && printState.sourceDocId === doc.docId) ||
@@ -62,17 +74,38 @@ function busy(tab: TabRecord): boolean {
   );
 }
 
-/** The same for a file reopened by a save or after the dialog. Saved as it
- * was, its comments are where they were; with pages added, removed, moved or
- * turned they go by the text. */
+/** Where a save put each page of the file it was made from. */
+function pageMap(pages: readonly PageEntry[]): (page: number) => MovedPage | null {
+  const at = new Map<number, MovedPage>();
+  pages.forEach((p, page) => {
+    if (p.srcIndex === null || p.source) return;
+    const had = at.get(p.srcIndex);
+    const turned = p.userRotation !== 0;
+    // Of a page and its copies, the first that was not turned.
+    if (!had || (had.turned && !turned)) at.set(p.srcIndex, { page, turned });
+  });
+  return (page) => at.get(page) ?? null;
+}
+
+/** The same for a file reopened by a save or after the dialog. Saved, its
+ * comments go where their pages went, and by the text only on pages that
+ * were turned; another program's version goes by the text. */
 const carryReopened: CarryReview = async (tab, next, own) => {
   const { path, docId, pages } = tab.documentStore.state;
   if (!path) return null;
+  if (!own) return prepareCarry(path, docId, next.docId, false);
   const moved =
-    !own ||
     pages.some((p, i) => p.srcIndex !== i || p.userRotation !== 0) ||
     reviewFor(path)?.doc.comments.some((c) => c.anchor.page >= next.pageCount);
-  return moved ? prepareCarry(path, docId, next.docId, own) : null;
+  if (next.path && next.path !== path) {
+    const copy = next.path;
+    if (moved || !reviewFor(path)?.begun) return null;
+    await copyPlaces(path, copy);
+    return () => void loadReview(copy);
+  }
+  return moved
+    ? prepareCarry(path, docId, next.docId, true, pageMap(pages))
+    : () => keepPlaces(path);
 };
 
 /** Swap the tab to its file as it is now. False when it stays as it was: the
@@ -165,6 +198,7 @@ export function documentChanged(docId: number): void {
 export function startLiveReload(): () => void {
   carryReviewsWith(carryReopened);
   flushReviewsWith(flushSaves);
+  readReviewsWith(loadReview);
   let stop: (() => void) | undefined;
   let stopped = false;
   void engine

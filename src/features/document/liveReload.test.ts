@@ -20,7 +20,10 @@ import {
   beginCommentAt,
   cancelDraft,
   draft,
+  editComment,
+  editing,
   ensureLoaded,
+  keepTyped,
   resetMarkupForTest,
   reviewFor,
   setMarkupTransport,
@@ -28,7 +31,7 @@ import {
 import type { Anchor, MarkupComment } from '../markup/types';
 import type { PlacedAnchor } from '../../types/engine';
 import { setWindowTransferPending } from '../windows/windowController';
-import { flushReviews } from './controller';
+import { flushReviews, saveDocument } from './controller';
 import { documentChanged, startLiveReload } from './liveReload';
 
 const PATH = '/tmp/draft.pdf';
@@ -103,7 +106,7 @@ beforeEach(() => {
   vi.spyOn(engine, 'onDocumentChanged').mockResolvedValue(() => {});
   vi.spyOn(recentStore, 'recordOpen').mockImplementation(() => {});
   setMarkupTransport({
-    load: async () => ({ key: 'id-1-1', json: null, earlier: null }),
+    load: async () => ({ key: 'id-1-1', json: null, earlier: null, content: null }),
     save: async () => undefined,
   } as never);
   stop = startLiveReload();
@@ -344,7 +347,7 @@ it('has the comments written down before a tab or window goes', async () => {
   openTab();
   const save = vi.fn(async () => undefined);
   setMarkupTransport({
-    load: async () => ({ key: 'id-1-1', json: null, earlier: null }),
+    load: async () => ({ key: 'id-1-1', json: null, earlier: null, content: null }),
     save,
   } as never);
   ensureLoaded(PATH);
@@ -353,4 +356,106 @@ it('has the comments written down before a tab or window goes', async () => {
   expect(save).not.toHaveBeenCalled();
   await flushReviews();
   expect(save).toHaveBeenCalledOnce();
+});
+
+it('waits for a comment being edited in this document only', async () => {
+  const tab = openTab();
+  ensureLoaded(PATH);
+  await settled();
+  addComment(PATH, commentAt('c1', 1, 'some words'));
+  editComment('/tmp/other.pdf', 'c9');
+  const first = reopens(5, [0, 0]);
+  documentChanged(idOf(tab));
+  await vi.waitFor(() => expect(idOf(tab)).toBe(first.id));
+
+  editComment(PATH, 'c1');
+  const second = reopens(5, [0, 0]);
+  second.spy.mockClear();
+  documentChanged(idOf(tab));
+  await settled();
+  expect(second.spy).not.toHaveBeenCalled();
+  editComment(null, null);
+  await vi.waitFor(() => expect(idOf(tab)).toBe(second.id));
+});
+
+it('does not keep a closed document in editing', async () => {
+  const tab = openTab();
+  ensureLoaded(PATH);
+  await settled();
+  addComment(PATH, commentAt('c1', 1, 'some words'));
+  editComment(PATH, 'c1');
+  keepTyped(PATH, 'c1', { body: 'x', kind: 'comment', quickmark: null, replacement: null });
+  expect(editing()?.typed?.body).toBe('x');
+  removeTab(tab.id);
+  expect(editing()).toBeNull();
+});
+
+/* ---- SpeedyF's own saves ---- */
+
+async function saved(tab: TabRecord, pageCount: number) {
+  const next = nextDoc++;
+  vi.spyOn(engine, 'saveDocument').mockResolvedValue({ reopenPassword: null } as never);
+  vi.spyOn(engine, 'open').mockResolvedValue(meta(next, pageCount));
+  expect(await saveDocument(tab, false)).toBe(true);
+  expect(idOf(tab)).toBe(next);
+}
+const places = () => reviewFor(PATH)!.doc.comments.map((c) => [c.id, c.anchor.page, !!c.unplaced]);
+
+it('moves comments with their pages after its own save, without the text', async () => {
+  const tab = openTab();
+  ensureLoaded(PATH);
+  await settled();
+  for (const page of [0, 1, 2, 4]) addComment(PATH, commentAt(`p${page}`, page, 'scan'));
+  const ids = tab.documentStore.state.pages.map((p) => p.id);
+  const { apply } = tab.documentStore;
+  // Another version of the paper goes in front; one page goes, one is turned.
+  tab.documentStore.addSource({ docId: 900, path: '/v1.pdf', name: 'v1.pdf', pageCount: 1 });
+  const { id: _, srcIndex: __, ...page } = { ...tab.documentStore.state.pages[0]! };
+  apply({
+    type: 'insertPages',
+    index: 0,
+    pages: [{ ...page, srcIndex: null, source: { docId: 900, index: 0 } }],
+  });
+  apply({ type: 'delete', pageId: ids[1]! });
+  apply({ type: 'rotate', pageId: ids[4]!, delta: 90 });
+  place = (a) => ({ ...a, quads: [[1, 2, 3, 4]] });
+  await saved(tab, 5);
+  expect(places()).toEqual([
+    ['p0', 1, false],
+    ['p1', 1, true],
+    ['p2', 2, false],
+    ['p4', 4, false],
+  ]);
+  const quads = reviewFor(PATH)!.doc.comments.map((c) => c.anchor.quads![0]!.x1);
+  expect(quads).toEqual([72, 72, 72, 1]);
+  // Only the one on the turned page was looked for.
+  expect(vi.mocked(engine.placeAnchors).mock.calls.map(([, a]) => a.length)).toEqual([1]);
+});
+
+it('does not put a comment on a copy of its words on another page', async () => {
+  const tab = openTab();
+  ensureLoaded(PATH);
+  await settled();
+  addComment(PATH, commentAt('c', 2, 'words'));
+  tab.documentStore.apply({
+    type: 'rotate',
+    pageId: tab.documentStore.state.pages[2]!.id,
+    delta: 90,
+  });
+  place = (a) => ({ ...a, page: 0 });
+  await saved(tab, 5);
+  expect(places()).toEqual([['c', 2, true]]);
+});
+
+it('reads the comments before it saves moved pages', async () => {
+  const stored = JSON.stringify({ version: 1, summary: '', comments: [commentAt('c', 1, 'w')] });
+  setMarkupTransport({
+    load: async () => ({ key: 'id-1-1', json: stored, earlier: null, content: null }),
+    save: async () => undefined,
+  } as never);
+  const tab = openTab();
+  const pageId = tab.documentStore.state.pages[0]!.id;
+  tab.documentStore.apply({ type: 'delete', pageId });
+  await saved(tab, 4);
+  expect(places()).toEqual([['c', 0, false]]);
 });

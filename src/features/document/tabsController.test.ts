@@ -16,6 +16,7 @@ import {
   detachTab,
   initializeWindow,
   moveTabToWindow,
+  closeAllWithGuard,
   closeTab,
   openInNewTabOrFocus,
   openPathOutcome,
@@ -23,11 +24,11 @@ import {
   restoreSession,
   type TabSnapshot,
 } from './tabsController';
-import { guardUnsaved } from './controller';
+import { flushReviewsWith, guardUnsaved } from './controller';
 import type * as controllerModule from './controller';
 import { saveSession } from '../../stores/sessionStore';
 import { windowTransferPending } from '../windows/windowController';
-import { askPassword, showError } from '../../stores/modalStore';
+import { askConfirm, askPassword, showError } from '../../stores/modalStore';
 import {
   CLOSED_TABS_LIMIT,
   clearClosedTabs,
@@ -35,6 +36,7 @@ import {
   popClosedTab,
   pushClosedTab,
 } from './closedTabs';
+import { hasRecognizedText } from '../ocr/ocrStore';
 import { VIEW_PADDING } from '../../stores/viewportStore';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn().mockResolvedValue(undefined) }));
@@ -42,7 +44,11 @@ vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({ label: 'speedyf-1' }),
   getAllWindows: vi.fn().mockResolvedValue([{ label: 'main' }, { label: 'speedyf-1' }]),
 }));
-vi.mock('../../stores/modalStore', () => ({ showError: vi.fn(), askPassword: vi.fn() }));
+vi.mock('../../stores/modalStore', () => ({
+  showError: vi.fn(),
+  askPassword: vi.fn(),
+  askConfirm: vi.fn(),
+}));
 vi.mock('./controller', async (importOriginal) => ({
   ...(await importOriginal<typeof controllerModule>()),
   guardUnsaved: vi.fn().mockResolvedValue(true),
@@ -549,4 +555,44 @@ it('opens one tab when the same file is opened twice at once', async () => {
   expect(second).toBe('focused');
   expect(open).toHaveBeenCalledOnce();
   expect(tabsStore.state.tabs).toHaveLength(1);
+});
+
+it('asks before closing over comments that cannot be saved, and never insists', async () => {
+  const tab = openedTab();
+  flushReviewsWith(async () => false);
+  try {
+    vi.mocked(askConfirm).mockResolvedValue(false);
+    expect(await closeTab(tab.id)).toBe(false);
+    expect(await closeAllWithGuard()).toBe(false);
+    expect(tabsStore.state.tabs).toHaveLength(1);
+    expect(vi.mocked(askConfirm).mock.calls[0]![1]).toBe('Close Anyway');
+
+    await moveTabToWindow(tab.id, 'main');
+    expect(vi.mocked(showError).mock.calls[0]![0]).toContain('comments could not be saved');
+    expect(windowTransferPending()).toBe(false);
+
+    vi.mocked(askConfirm).mockResolvedValue(true);
+    expect(await closeAllWithGuard()).toBe(true);
+    expect(await closeTab(tab.id)).toBe(true);
+    expect(tabsStore.state.tabs).toHaveLength(0);
+  } finally {
+    flushReviewsWith(async () => true);
+  }
+});
+
+it('asks how far recognizing got when it takes over a tab', async () => {
+  const tab = openedTab();
+  const snapshot = {
+    document: tab.documentStore.snapshot(),
+    viewport: { ...tab.viewport.state },
+    fraction: 0,
+    search: { query: '', caseSensitive: false },
+  } as unknown as TabSnapshot;
+  removeTab(tab.id);
+  vi.mocked(invoke).mockImplementation((command) =>
+    Promise.resolve(command === 'window_tab_snapshot' ? snapshot : undefined)
+  );
+  vi.spyOn(engine, 'getOcrStatus').mockResolvedValue({ done: 2, total: 2, pages: [0, 1] } as never);
+  await acceptOfferedTab();
+  await vi.waitFor(() => expect(hasRecognizedText(42)).toBe(true));
 });
