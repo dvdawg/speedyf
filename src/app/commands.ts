@@ -71,7 +71,7 @@ import {
 import { flashStatus } from '../stores/statusMessage';
 import { PROJECT_COMMANDS } from '../features/projects/projectCommands';
 import { NOTE_EXPORT_COMMANDS } from '../features/extensions/noteExportCommands';
-import { COMPARE_COMMANDS } from '../features/compare/compareCommands';
+import { COMPARE_COMMANDS, pageSheet } from '../features/compare/compareCommands';
 import { MARKUP_COMMANDS } from '../features/markup/markupCommands';
 import { SIGN_COMMANDS } from '../features/sign/signCommands';
 import { PREPARE_COMMANDS } from '../features/prepare/prepareCommands';
@@ -994,7 +994,7 @@ const ALL_COMMANDS: readonly Command[] = [
     run: (ctx) => {
       const tab = ctx.tab;
       const s = state(ctx);
-      if (!tab || !s) return;
+      if (!tab || !s || pageSheet(tab, 1)) return;
       const vp = tab.viewport.state;
       tab.viewport.requestScrollToPage(stepPage(s.pages.length, vp.pageLayout, vp.currentPage, 1));
     },
@@ -1008,7 +1008,7 @@ const ALL_COMMANDS: readonly Command[] = [
     run: (ctx) => {
       const tab = ctx.tab;
       const s = state(ctx);
-      if (!tab || !s) return;
+      if (!tab || !s || pageSheet(tab, -1)) return;
       const vp = tab.viewport.state;
       tab.viewport.requestScrollToPage(stepPage(s.pages.length, vp.pageLayout, vp.currentPage, -1));
     },

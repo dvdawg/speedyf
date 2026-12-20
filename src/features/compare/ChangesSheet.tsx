@@ -30,26 +30,31 @@ const MARGIN = 24;
 
 export default function ChangesSheet(props: { tab: TabRecord }) {
   let scroller!: HTMLDivElement;
-  const [room, setRoom] = createSignal(MAX_WIDTH);
+  const [room, setRoom] = createSignal<number | null>(null);
+  // Where a change is depends on the width, so not before that is known. Ahead
+  // of the measuring, to run again after it, when the sheet has that width.
+  const measured = createMemo(() => room() !== null);
+  createEffect(
+    on([() => currentChange(props.tab), () => changesOf(props.tab), measured], ([id, , ready]) => {
+      if (id === null || !ready) return;
+      const row = scroller.querySelector(`[data-change="${id}"]`);
+      row?.scrollIntoView?.({ block: 'center' });
+    })
+  );
   onMount(() => {
     const measure = () => setRoom(scroller.clientWidth || MAX_WIDTH);
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(scroller);
+    // The page under it is out of reach; the keys that scroll are for this.
+    scroller.focus({ preventScroll: true });
     onCleanup(() => ro.disconnect());
   });
   const doc = () => props.tab.documentStore.state;
   const widest = createMemo(() => Math.max(1, ...doc().pages.map((p) => p.widthPt)));
-  const zoom = () => Math.min(MAX_WIDTH, Math.max(120, room() - 2 * MARGIN)) / widest();
+  const zoom = () =>
+    Math.min(MAX_WIDTH, Math.max(120, (room() ?? MAX_WIDTH) - 2 * MARGIN)) / widest();
   const deviceScale = () => zoom() * props.tab.viewport.state.dpr;
-
-  createEffect(
-    on([() => currentChange(props.tab), () => changesOf(props.tab)], ([id]) => {
-      if (id === null) return;
-      const row = scroller.querySelector(`[data-change="${id}"]`);
-      row?.scrollIntoView?.({ block: 'center' });
-    })
-  );
 
   /** The whole page across, so a change in a column stays in its place. */
   const across = (strip: Strip, width: number): Strip => {
@@ -124,6 +129,7 @@ export default function ChangesSheet(props: { tab: TabRecord }) {
                                   tone="gone"
                                   zoom={zoom()}
                                   deviceScale={deviceScale()}
+                                  lazy
                                 />
                               )}
                             </Row>
@@ -147,6 +153,7 @@ export default function ChangesSheet(props: { tab: TabRecord }) {
                           tone={toneOf(c.change)}
                           zoom={zoom()}
                           deviceScale={deviceScale()}
+                          lazy
                         />
                       )}
                     </Row>

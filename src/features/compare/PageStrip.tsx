@@ -16,6 +16,8 @@ interface Props {
   tone: MarkTone;
   zoom: number;
   deviceScale: number;
+  /** Not asked for until it is near the window. */
+  lazy?: boolean;
 }
 
 export default function PageStrip(props: Props) {
@@ -56,6 +58,8 @@ export default function PageStrip(props: Props) {
         {(src) => (
           <img
             class="page-tile"
+            // Before the address, which is asked for as soon as it is set.
+            loading={props.lazy ? 'lazy' : undefined}
             src={retryUrl(src(), attempt())}
             alt=""
             draggable={false}
