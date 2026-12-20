@@ -32,16 +32,21 @@ export interface LayerEntry {
   model: () => TextModel;
   geom: () => PageGeom;
   zoom: () => number;
-  /** One of several layers of an opened page (TextLayer's `part`). */
-  part?: () => { order: number; covers: (x: number, y: number) => boolean } | undefined;
+  /** The page's lines have been moved apart (TextLayer's `opened`). */
+  opened?: () => OpenedPage | undefined;
+  /** The bands the selection is painted as, page points, y up. */
+  painted: () => readonly (readonly [number, number, number, number])[];
 }
 
-/** Whether the point is in what this layer shows of its page. */
-function covers(entry: LayerEntry, clientX: number, clientY: number): boolean {
-  const part = entry.part?.();
-  if (!part) return true;
-  const at = pagePoint(entry, clientX, clientY);
-  return part.covers(at.x, entry.geom().heightPt - at.y);
+/** A page opened between its lines (lib/coordinates/openings), in points
+ * from its top-left. */
+export interface OpenedPage {
+  /** how far down the line through the point has gone */
+  shift: (x: number, y: number) => number;
+  /** what of the page now stands at the point */
+  rest: (x: number, y: number) => number;
+  /** how much taller the page is */
+  grown: () => number;
 }
 
 const layers = new Set<LayerEntry>();
@@ -102,7 +107,9 @@ function pagePoint(entry: LayerEntry, clientX: number, clientY: number): PagePoi
   // The box is what is on screen; reading the scale off it keeps this right
   // while a zoom gesture is still settling.
   const scale = box.width > 0 && displayW > 0 ? box.width / displayW : 1;
-  return cssToPdf({ x: clientX - box.left, y: clientY - box.top }, geom, zoom * scale);
+  const at = cssToPdf({ x: clientX - box.left, y: clientY - box.top }, geom, zoom * scale);
+  const opened = entry.opened?.();
+  return opened ? { x: at.x, y: geom.heightPt - opened.rest(at.x, geom.heightPt - at.y) } : at;
 }
 
 /** The layer under the pointer, or the nearest one to it. */
@@ -113,9 +120,9 @@ function layerAt(root: Element, clientX: number, clientY: number): LayerEntry | 
     if (!entry.layer.isConnected || !root.contains(entry.layer)) continue;
     const r = entry.layer.getBoundingClientRect();
     const dx = Math.max(0, r.left - clientX, clientX - r.right);
-    const dy = Math.max(0, r.top - clientY, clientY - r.bottom);
-    // The parts of an opened page lie over one another.
-    const distance = Math.hypot(dx, dy) + (covers(entry, clientX, clientY) ? 0 : 0.5);
+    const bottom = r.bottom + (entry.opened?.()?.grown() ?? 0) * entry.zoom();
+    const dy = Math.max(0, r.top - clientY, clientY - bottom);
+    const distance = Math.hypot(dx, dy);
     if (distance < bestDistance) {
       bestDistance = distance;
       best = entry;
@@ -149,13 +156,7 @@ function locate(node: Node | null, offset: number): Located | null {
 
 /** Document order of two positions: pages first, then runs, then offsets. */
 function compare(a: Located, b: Located): number {
-  const part = (at: Located) => at.entry.part?.()?.order ?? 0;
-  return (
-    a.entry.page - b.entry.page ||
-    part(a) - part(b) ||
-    a.pos.run - b.pos.run ||
-    a.pos.offset - b.pos.offset
-  );
+  return a.entry.page - b.entry.page || a.pos.run - b.pos.run || a.pos.offset - b.pos.offset;
 }
 
 function wordBounds(at: Located): [Located, Located] {

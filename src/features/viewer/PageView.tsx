@@ -18,19 +18,20 @@ import {
 } from 'solid-js';
 import type { Layout } from '../../lib/coordinates/layout';
 import {
-  inPiece,
+  grownBy,
   pieceClip,
   pieceUnder,
+  restAt,
+  shiftAt,
   stillClip,
-  type Piece,
 } from '../../lib/coordinates/openings';
-import type { TextRunDto } from '../../types/engine';
 import type { PageGeom, TileRect } from '../../lib/coordinates/coords';
 import { tileGrid } from '../../lib/coordinates/coords';
 import { RENDER_RETRIES, renderUrl, retryUrl } from '../../lib/rendering/renderSource';
 import { pagesInverted } from '../../stores/settings';
 import { engine } from '../../lib/transport/engine';
-import TextLayer from './TextLayer';
+import TextLayer, { MovedText } from './TextLayer';
+import type { LayerEntry, OpenedPage } from './textSelection';
 import { equationBlocksFor } from '../extensions/EquationLayer';
 import AnnotationLayer from '../annotations/AnnotationLayer';
 import CitationLayer from '../citations/CitationLayer';
@@ -56,6 +57,9 @@ const TILE_SIZE = 1024;
 /** The raster each mounted page shows. An opened page's moved part is another
  * view of the same page, and starts from it rather than from nothing. */
 const shownRaster = new Map<string, { satisfies: string; src: string }>();
+
+/** The text of each mounted page, by tab and page, for its moved parts. */
+const [pageTexts, setPageTexts] = createSignal<ReadonlyMap<string, LayerEntry>>(new Map());
 
 /** Layers that are edited in belong to the part of the page that stays; the
  * moved part draws them and no more, so nothing is edited in two places. */
@@ -85,25 +89,44 @@ export default function PageView(props: Props) {
   const page = () => doc.pages[props.index];
   const srcIndex = () => page()?.srcIndex ?? null;
 
-  /** The page as opened, in parts: null when it is whole. */
-  const parts = createMemo<{ own: Piece | null; moved: Piece[] } | null>(() => {
-    const open = vp.state.openings.filter((o) => o.page === props.index && o.open > 0);
-    if (open.length === 0) return null;
-    const moved = open
-      .map((o) => pieceUnder(open, o.id))
-      .filter((piece): piece is Piece => piece !== null);
-    return { own: props.movedBy ? pieceUnder(open, props.movedBy) : null, moved };
-  });
-  const shows = (x: number, y: number): boolean => {
-    const p = parts();
-    if (!p) return true;
-    return p.own ? inPiece(p.own, x, y) : !p.moved.some((piece) => inPiece(piece, x, y));
-  };
+  /** What of the page has moved here, when this is such a part. */
+  const moved = createMemo(() =>
+    props.movedBy ? pieceUnder(vp.state.openings, props.movedBy) : null
+  );
   const clip = () => {
-    const own = parts()?.own;
     const { widthPt, heightPt } = props.geom;
+    const own = moved();
     if (own) return pieceClip(own, widthPt, heightPt, vp.state.zoom);
     return stillClip(vp.state.openings, props.index, widthPt, heightPt, vp.state.zoom);
+  };
+  /** The cuts of this page, as they are once they have come to rest: its
+   * text goes there at once rather than follow the motion. */
+  const cuts = createMemo(
+    () =>
+      vp.state.openings
+        .filter((o) => o.page === props.index && o.open > 0)
+        .map((o) => ({ ...o, open: 1 })),
+    [],
+    {
+      equals: (a, b) =>
+        a.length === b.length && a.every((o, i) => o.id === b[i]!.id && o.at === b[i]!.at),
+    }
+  );
+  const opened = createMemo((): OpenedPage | undefined => {
+    const at = cuts();
+    if (at.length === 0) return undefined;
+    return {
+      shift: (x, y) => shiftAt(at, props.index, x, y),
+      rest: (x, y) => restAt(vp.state.openings, props.index, x, y),
+      grown: () => grownBy(vp.state.openings, props.index),
+    };
+  });
+  const textKey = () => `${tab.id}:${props.index}`;
+  const noteText = (entry: LayerEntry | null) => {
+    const next = new Map(pageTexts());
+    if (entry) next.set(textKey(), entry);
+    else next.delete(textKey());
+    setPageTexts(next);
   };
 
   const cssW = () => props.layout.widths[props.index] ?? 0;
@@ -270,30 +293,6 @@ export default function PageView(props: Props) {
     }
   );
 
-  /** The runs this part shows. The array is the page's own while it is whole,
-   * so nothing is rebuilt for a page that was never opened. */
-  const ownRuns = createMemo(
-    () => {
-      const runs = textLayout()?.runs ?? [];
-      const p = parts();
-      if (!p) return runs;
-      const mine = (r: TextRunDto) => shows(r.x + r.w / 2, props.geom.heightPt - r.y - r.h / 2);
-      return runs.filter(mine);
-    },
-    undefined,
-    {
-      // Opening further moves the same runs.
-      equals: (a, b) => a === b || (a.length === b.length && a.every((run, i) => run === b[i])),
-    }
-  );
-  const runOrder = createMemo(
-    () => new Map((parts() ? (textLayout()?.runs ?? []) : []).map((run, i) => [run, i]))
-  );
-  const textPart = createMemo(() => {
-    const own = parts()?.own;
-    return parts() ? { order: own ? own.from : 0, covers: shows } : undefined;
-  });
-
   /** The page's display equations, which a selection takes whole. Asked
    * at the engine's idle priority, and cached there and here (the same
    * answer the equation buttons use). */
@@ -337,12 +336,12 @@ export default function PageView(props: Props) {
     <section
       class="page"
       style={{
-        top: `${top() + (parts()?.own?.shift ?? 0) * vp.state.zoom}px`,
+        top: `${top() + (moved()?.shift ?? 0) * vp.state.zoom}px`,
         left: `${left()}px`,
         width: `${cssW()}px`,
         height: `${cssH()}px`,
         'clip-path': clip(),
-        visibility: props.movedBy && !parts()?.own ? 'hidden' : undefined,
+        visibility: props.movedBy && !moved() ? 'hidden' : undefined,
       }}
       aria-label={`Page ${props.index + 1}`}
       data-page-index={props.index}
@@ -420,11 +419,16 @@ export default function PageView(props: Props) {
           transform: spaceTransform(),
         }}
       >
-        <Show when={textLayout()}>
+        <Show when={props.movedBy ? pageTexts().get(textKey()) : undefined}>
+          {(text) => (
+            <MovedText of={text()} pageHeightPt={props.geom.heightPt} zoom={vp.state.zoom} />
+          )}
+        </Show>
+        <Show when={!props.movedBy && textLayout()}>
           <TextLayer
-            runs={ownRuns()}
-            part={textPart()}
-            orderOf={(run) => runOrder().get(run) ?? 0}
+            runs={textLayout()?.runs ?? []}
+            opened={opened()}
+            onEntry={noteText}
             pageWidthPt={props.geom.widthPt}
             pageHeightPt={props.geom.heightPt}
             rotation={props.geom.rotation}

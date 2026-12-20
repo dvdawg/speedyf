@@ -28,6 +28,7 @@ import {
   registerTextLayer,
   selectedPieces,
   type LayerEntry,
+  type OpenedPage,
 } from './textSelection';
 
 export { selectParagraphAt } from './textSelection';
@@ -60,11 +61,53 @@ interface Props {
   page: number;
   /** the page's display equations, boxes from its top-left */
   equations?: readonly EquationBlock[];
-  /** When the page is opened at a line, its text is in more than one layer:
-   * which of them this is, down the page, what of the page it covers (page
-   * points from the top-left), and each run's place among all of them. */
-  part?: { order: number; covers: (x: number, y: number) => boolean } | undefined;
-  orderOf?: ((run: TextRunDto) => number) | undefined;
+  /** The page is opened at a line. Its text stays in this one layer, in
+   * order, with the spans where their lines have gone: what has moved is cut
+   * out of this part of the page, so `MovedText` takes the presses there. */
+  opened?: OpenedPage | undefined;
+  /** told of this layer while it is mounted */
+  onEntry?: ((entry: LayerEntry | null) => void) | undefined;
+}
+
+type Band = readonly [number, number, number, number];
+
+/** The selection, where the page's own lines are. */
+function SelectionBands(props: { bands: readonly Band[]; pageHeightPt: number; zoom: number }) {
+  return (
+    <div class="text-selection" aria-hidden="true">
+      <Index each={props.bands}>
+        {(rect) => (
+          <div
+            style={{
+              left: `${rect()[0] * props.zoom}px`,
+              top: `${(props.pageHeightPt - rect()[1] - rect()[3]) * props.zoom}px`,
+              width: `${rect()[2] * props.zoom}px`,
+              height: `${rect()[3] * props.zoom}px`,
+            }}
+          />
+        )}
+      </Index>
+    </div>
+  );
+}
+
+const press = (entry: LayerEntry | undefined, e: MouseEvent) => {
+  if (entry && toolState.active === 'select') pressTextLayer(entry, e);
+};
+
+/** The text of a page over a part of it that has moved. The text itself is
+ * in the page's own layer (`of`), which this paints and presses for. */
+export function MovedText(props: { of: LayerEntry; pageHeightPt: number; zoom: number }) {
+  return (
+    <>
+      <SelectionBands
+        bands={props.of.painted()}
+        pageHeightPt={props.pageHeightPt}
+        zoom={props.zoom}
+      />
+      <div class="text-layer" onMouseDown={(e) => press(props.of, e)} />
+    </>
+  );
 }
 
 const measureChar = (text: string) => measureAt100px(text);
@@ -118,40 +161,24 @@ export default function TextLayer(props: Props) {
         rotation: props.rotation,
       }),
       zoom: () => props.zoom,
-      part: () => props.part,
+      opened: () => props.opened,
+      painted,
     };
     const unregister = registerTextLayer(entry);
+    props.onEntry?.(entry);
     document.addEventListener('selectionchange', repaint);
     repaint();
     onCleanup(() => {
       unregister();
+      props.onEntry?.(null);
       document.removeEventListener('selectionchange', repaint);
     });
   });
 
   return (
     <>
-      <div class="text-selection" aria-hidden="true">
-        <Index each={painted()}>
-          {(rect) => (
-            <div
-              style={{
-                left: `${rect()[0] * props.zoom}px`,
-                top: `${(props.pageHeightPt - rect()[1] - rect()[3]) * props.zoom}px`,
-                width: `${rect()[2] * props.zoom}px`,
-                height: `${rect()[3] * props.zoom}px`,
-              }}
-            />
-          )}
-        </Index>
-      </div>
-      <div
-        ref={layer}
-        class="text-layer"
-        onMouseDown={(e) => {
-          if (entry && toolState.active === 'select') pressTextLayer(entry, e);
-        }}
-      >
+      <SelectionBands bands={painted()} pageHeightPt={props.pageHeightPt} zoom={props.zoom} />
+      <div ref={layer} class="text-layer" onMouseDown={(e) => press(entry, e)}>
         <For each={props.runs}>
           {(run, index) => {
             const fontPx = () => Math.max(1, run.h * props.zoom * 0.88);
@@ -159,18 +186,16 @@ export default function TextLayer(props: Props) {
               const natural = (measureAt100px(run.text) * fontPx()) / 100;
               return natural > 0 ? (run.w * props.zoom) / natural : 1;
             };
+            const top = () => {
+              const y = props.pageHeightPt - run.y - run.h;
+              return y + (props.opened?.shift(run.x + run.w / 2, y + run.h / 2) ?? 0);
+            };
             return (
               <span
-                ref={(el) =>
-                  registerCopyRun(el, {
-                    ...run,
-                    page: props.page,
-                    order: props.orderOf?.(run) ?? index(),
-                  })
-                }
+                ref={(el) => registerCopyRun(el, { ...run, page: props.page, order: index() })}
                 style={{
                   left: `${run.x * props.zoom}px`,
-                  top: `${(props.pageHeightPt - run.y - run.h) * props.zoom}px`,
+                  top: `${top() * props.zoom}px`,
                   'font-size': `${fontPx()}px`,
                   'line-height': `${run.h * props.zoom}px`,
                   transform: `scaleX(${scaleX()})`,

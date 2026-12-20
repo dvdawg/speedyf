@@ -74,11 +74,6 @@ export function pieceUnder(openings: readonly Opening[], id: string): Piece | nu
   };
 }
 
-/** Whether a point of the page is in the piece. */
-export function inPiece(piece: Piece, x: number, y: number): boolean {
-  return x >= piece.x0 && x <= piece.x1 && y >= piece.from && y < piece.to;
-}
-
 /** The outline of what did not move, as a CSS `clip-path`, or undefined when
  * that is all of it. */
 export function stillClip(
@@ -127,8 +122,23 @@ export function stretched(openings: readonly Opening[], page: number, y: number)
 /** The other way: what of the page stands at `y` of the opened page. Inside
  * an opening, the line it is above. */
 export function squeezed(openings: readonly Opening[], page: number, y: number): number {
+  return closed(
+    openings.filter((o) => o.page === page && o.whole),
+    y
+  );
+}
+
+/** `shiftAt` undone: what of the page stands at the point, in its column. */
+export function restAt(openings: readonly Opening[], page: number, x: number, y: number): number {
+  return closed(
+    openings.filter((o) => o.page === page && x >= o.x0 && x <= o.x1),
+    y
+  );
+}
+
+function closed(openings: readonly Opening[], y: number): number {
   let out = y;
-  const here = openings.filter((o) => o.page === page && o.whole).sort((a, b) => a.at - b.at);
-  for (const o of here) if (out > o.at) out = Math.max(o.at, out - heightOf(o));
+  for (const o of [...openings].sort((a, b) => a.at - b.at))
+    if (out > o.at) out = Math.max(o.at, out - heightOf(o));
   return out;
 }

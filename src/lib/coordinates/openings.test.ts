@@ -3,9 +3,9 @@ import { layoutPages, pageIndexAt, visibleRange } from './layout';
 import { anchorScroll } from './coords';
 import {
   grownBy,
-  inPiece,
   pieceClip,
   pieceUnder,
+  restAt,
   shiftAt,
   squeezed,
   stillClip,
@@ -49,8 +49,9 @@ it('keeps a cut inside its column', () => {
     'polygon(0 0, 0 792px, 0px 792px, 0px 300px, 303px 300px, 303px 792px, 612px 792px, 612px 0)'
   );
   const piece = pieceUnder(open, 'a')!;
-  expect(inPiece(piece, 100, 400)).toBe(true);
-  expect(inPiece(piece, 400, 400)).toBe(false);
+  expect(restAt(open, 0, 100, 440)).toBe(400);
+  expect(restAt(open, 0, 100, 320)).toBe(300);
+  expect(restAt(open, 0, 400, 440)).toBe(440);
   expect(pieceClip(piece, 612, 792, 2)).toBe('inset(600px 618px 0px 0px)');
 });
 
