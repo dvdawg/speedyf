@@ -10,7 +10,8 @@
 use super::doctext::{union, Box4, DocText, Word};
 use serde::Serialize;
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 use std::hash::Hash;
 use std::ops::Range;
 use unicode_normalization::UnicodeNormalization;
@@ -72,6 +73,8 @@ const MOVED: usize = 8;
 /// The most agreeing words between two edits that are still one edit.
 const BETWEEN: usize = 6;
 const TEXT_CAP: usize = 600;
+/// The most rows of a figure read between a word's two halves.
+const INTERRUPTS: usize = 300;
 /// Dots in a row that are not an ellipsis.
 const LEADERS: usize = 5;
 
@@ -81,6 +84,11 @@ struct Token {
     words: Range<usize>,
     /// Letters or digits.
     says: bool,
+    /// The things it names by their numbers ("Table 3", "[4, 7]"), where
+    /// those are known: its key says which they are, not their numbers.
+    names: Vec<u32>,
+    /// Those are works in the list of references.
+    cites: bool,
 }
 
 /// A line as it looks on the page: one with its superscripts, or a whole
@@ -94,6 +102,9 @@ struct Row {
     display: bool,
     /// In a float or a footnote.
     floating: bool,
+    /// Begins a footnote.
+    note: bool,
+    turned: bool,
     tokens: Range<usize>,
 }
 
@@ -110,6 +121,12 @@ struct Text<'a> {
     row: Vec<usize>,
     /// The body's type size, as a line's height.
     body: f32,
+    /// How wide its columns are.
+    column: f32,
+    /// The rows of each page.
+    on_page: HashMap<u32, Vec<usize>>,
+    /// The list of references, when it is numbered.
+    works: Range<usize>,
 }
 
 fn key_text(words: &[Word]) -> String {
@@ -117,7 +134,22 @@ fn key_text(words: &[Word]) -> String {
         .iter()
         .flat_map(|w| w.text.nfkc())
         .filter(|c| !hyphen(*c))
+        .map(as_printed)
         .collect()
+}
+
+/// One of the characters that files have for the same printed sign.
+fn as_printed(c: char) -> char {
+    match c {
+        // TeX's epsilon is in some files the letter that looks like it.
+        '\u{1eb}' => '\u{3b5}',
+        '\u{3008}' | '\u{2329}' => '\u{27e8}',
+        '\u{3009}' | '\u{232a}' => '\u{27e9}',
+        '\u{2217}' => '*',
+        '\u{2223}' => '|',
+        '\u{3d5}' => '\u{3c6}',
+        _ => c,
+    }
 }
 
 fn hyphen(c: char) -> bool {
@@ -130,16 +162,15 @@ fn is_hyphen(word: &Word) -> bool {
 
 impl<'a> Text<'a> {
     fn new(doc: &'a DocText, keys: &mut HashMap<String, u32>) -> Self {
-        let mut as_read = Self::build(Cow::Borrowed(doc), keys);
+        let mut as_read = Self::build(Cow::Borrowed(doc), keys, false);
         as_read.mark_floats();
         let mut floating = vec![false; doc.lines.len()];
+        let mut notes = vec![false; doc.lines.len()];
         for row in as_read.rows.iter().filter(|row| row.floating) {
             for token in &as_read.tokens[row.tokens.clone()] {
                 floating[doc.words[token.words.start].line] = true;
             }
-        }
-        if !floating.contains(&true) {
-            return as_read;
+            notes[doc.words[as_read.tokens[row.tokens.start].words.start].line] |= row.note;
         }
         let (body, beside): (Vec<usize>, Vec<usize>) =
             (0..doc.lines.len()).partition(|&line| !floating[line]);
@@ -156,10 +187,11 @@ impl<'a> Text<'a> {
             moved.words = start..sorted.words.len();
             sorted.lines.push(moved);
         }
-        let mut text = Self::build(Cow::Owned(sorted), keys);
+        let mut text = Self::build(Cow::Owned(sorted), keys, true);
         for row in &mut text.rows {
             let line = text.doc.words[text.tokens[row.tokens.start].words.start].line;
             row.floating = floating[read_at[line]];
+            row.note = notes[read_at[line]];
         }
         text.read_at = read_at;
         text
@@ -170,7 +202,9 @@ impl<'a> Text<'a> {
         self.read_at[self.doc.words[self.tokens[self.rows[row].tokens.start].words.start].line]
     }
 
-    fn build(doc: Cow<'a, DocText>, keys: &mut HashMap<String, u32>) -> Self {
+    /// `settled` once the floats are out of the way: only then is a line's
+    /// next one known, and with it the rest of a word broken at its end.
+    fn build(doc: Cow<'a, DocText>, keys: &mut HashMap<String, u32>, settled: bool) -> Self {
         let words = &doc.words;
         let touching = |a: &Word, b: &Word| b.at[0] - a.at[2] < 0.12 * (a.at[3] - a.at[1]);
         let mut tokens = Vec::with_capacity(words.len());
@@ -191,8 +225,11 @@ impl<'a> Text<'a> {
                 && words[end].line == words[end - 1].line
                 && words[end + 1].text.chars().any(char::is_alphabetic)
                 && touching(&words[end - 1], &words[end])
-                && (words[end + 1].line != words[end].line
-                    || touching(&words[end], &words[end + 1]))
+                && if words[end + 1].line == words[end].line {
+                    touching(&words[end], &words[end + 1])
+                } else {
+                    settled && words[end + 1].text.starts_with(char::is_alphabetic)
+                }
             {
                 end += 2;
             }
@@ -202,6 +239,8 @@ impl<'a> Text<'a> {
                 key: *keys.entry(text).or_insert(next),
                 words: i..end,
                 says,
+                names: Vec::new(),
+                cites: false,
             });
             i = end;
         }
@@ -213,19 +252,34 @@ impl<'a> Text<'a> {
             .collect();
         heights.sort_by(f32::total_cmp);
         let body = heights.get(heights.len() / 2).copied().unwrap_or(10.0);
+        let mut columns: Vec<f32> = (rows.iter())
+            .filter(|r| r.tokens.len() >= 6)
+            .map(|r| r.edges[1] - r.edges[0])
+            .collect();
+        columns.sort_by(f32::total_cmp);
+        let column = columns.get(columns.len() / 2).copied().unwrap_or(0.0);
+        let mut on_page: HashMap<u32, Vec<usize>> = HashMap::new();
+        for (k, row) in rows.iter().enumerate() {
+            on_page.entry(row.page).or_default().push(k);
+        }
         Self {
+            on_page,
+            works: 0..0,
             read_at: (0..doc.lines.len()).collect(),
             doc,
             tokens,
             rows,
             row,
             body,
+            column,
         }
     }
 
     fn mark_floats(&mut self) {
         let beside = |a: &Row, b: &Row| a.page == b.page && a.column == b.column;
-        let mut floating = vec![false; self.rows.len()];
+        let mut floating: Vec<bool> = self.rows.iter().map(|r| r.turned).collect();
+        let mut notes = vec![false; self.rows.len()];
+        let mut in_note = notes.clone();
         for k in 0..self.rows.len() {
             if self.captions(k) {
                 // The caption to its end, and what stands above and below it
@@ -267,31 +321,194 @@ impl<'a> Text<'a> {
                 floating[start..end].fill(true);
             }
             if self.notes(k) {
-                let same = |r: &&Row| beside(&self.rows[k], r);
-                let n = self.rows[k..].iter().take_while(same).count();
+                // Down its column: a figure's labels may be read after it.
+                let n = 1 + self.rows[k..]
+                    .windows(2)
+                    .take_while(|p| beside(&p[0], &p[1]) && p[1].at[1] > p[0].at[1] - 1.0)
+                    .count();
                 // To the end of its column, and that near the page's.
                 let bottom = self.rows[k + n - 1].at[3];
                 let page = self.doc.sizes[self.rows[k].page as usize][1];
                 if n <= 20 && bottom > 0.75 * page {
                     floating[k..k + n].fill(true);
+                    notes[k] = true;
+                    in_note[k..k + n].fill(true);
+                    // The next ones count on from it.
+                    let number = |row: usize| -> Option<u32> {
+                        let word = self.word(self.rows[row].tokens.start);
+                        word.trim_end_matches(|c: char| !c.is_ascii_digit())
+                            .parse()
+                            .ok()
+                    };
+                    let mut last = number(k);
+                    for (row, note) in notes.iter_mut().enumerate().take(k + n).skip(k + 1) {
+                        let next = number(row).filter(|&n| last.is_some_and(|last| n == last + 1));
+                        if next.is_some() {
+                            *note = true;
+                            last = next;
+                        }
+                    }
                 }
             }
         }
-        for (row, floating) in self.rows.iter_mut().zip(floating) {
-            row.floating = floating;
+        // The small print inside a picture, and a figure's labels where its
+        // caption is not next to them.
+        let mut labels = 0;
+        for k in 0..=self.rows.len() {
+            // A paragraph's last line is as short.
+            let last_line = labels == 0 && k > 0 && k < self.rows.len() && {
+                let (before, r) = (&self.rows[k - 1], &self.rows[k]);
+                !self.small_print(k)
+                    && (self.prose(k - 1) || self.ends_broken(k - 1))
+                    && !self.ends_sentence(before)
+                    && (before.column != r.column
+                        || (before.at[0] - r.at[0]).abs() < 0.8 * self.body)
+            };
+            let goes_on =
+                k < self.rows.len() && !last_line && self.label(k) && !self.captions(k) && {
+                    labels == 0 || self.rows[k - 1].page == self.rows[k].page
+                };
+            if goes_on {
+                labels += 1;
+                let r = &self.rows[k];
+                // Small print, or on its own away from the column's edge.
+                let goes_on = k > 0 && {
+                    let before = &self.rows[k - 1];
+                    before.page == r.page
+                        && before.column == r.column
+                        && !self.label(k - 1)
+                        && r.at[1] - before.at[3] < 0.6 * self.body
+                };
+                let alone = !goes_on
+                    && !self.heads(k)
+                    && r.at[0] > r.edges[0] + 0.8 * self.body
+                    && r.tokens.len() <= 12
+                    && !r.tokens.clone().any(|i| {
+                        let word = self.word(i);
+                        word == "=" || word.len() > 3 && word.chars().all(char::is_lowercase)
+                    });
+                floating[k] |= self.small_print(k) || alone;
+                continue;
+            }
+            if labels >= 4 {
+                floating[k - labels..k].fill(true);
+            }
+            labels = 0;
         }
+        for k in 0..self.rows.len() {
+            if let Some(rest) = self.note_goes_on(k, &floating).filter(|_| in_note[k]) {
+                floating[rest].fill(true);
+            }
+            if let Some(rest) = self.broken_by(k, &floating) {
+                floating[k + 1..rest].fill(true);
+            }
+        }
+        for ((row, floating), note) in self.rows.iter_mut().zip(floating).zip(notes) {
+            row.floating = floating;
+            row.note = note;
+        }
+    }
+
+    fn ends_broken(&self, row: usize) -> bool {
+        let r = &self.rows[row].tokens;
+        let words = &self.doc.words;
+        r.len() >= 4
+            && is_hyphen(&words[self.tokens[r.end - 1].words.start])
+            && self.word(r.end - 2).chars().all(char::is_alphabetic)
+            && words[self.tokens[r.end - 1].words.start].at[0]
+                - words[self.tokens[r.end - 2].words.end - 1].at[2]
+                < 0.12 * self.body
+    }
+
+    /// The foot of the next column, when a footnote goes on there.
+    fn note_goes_on(&self, row: usize, floating: &[bool]) -> Option<Range<usize>> {
+        let r = &self.rows[row];
+        let next = self.rows.get(row + 1)?;
+        let last = next.page != r.page || next.column != r.column;
+        if !floating[row] || !last || !self.ends_broken(row) {
+            return None;
+        }
+        let from = (row + 1..self.rows.len()).find(|&k| {
+            !floating[k] && self.rows[k].page == r.page && self.rows[k].column != r.column
+        })?;
+        let column = self.rows[from].column;
+        let n = self.rows[from..]
+            .iter()
+            .take_while(|o| o.page == r.page && o.column == column)
+            .count();
+        let end = from + n;
+        let start = (from + 1..end).rev().take(20).find(|&k| {
+            let gap = self.rows[k].at[1] - self.rows[k - 1].at[3];
+            gap > 0.6 * self.body
+        })?;
+        let goes_on = self
+            .word(self.rows[start].tokens.start)
+            .starts_with(char::is_lowercase);
+        let page = self.doc.sizes[r.page as usize][1];
+        (goes_on && self.rows[end - 1].at[3] > 0.75 * page).then_some(start..end)
+    }
+
+    /// The row ends in the middle of a word and what is read next is not the
+    /// rest of it: the row that is.
+    fn broken_by(&self, row: usize, floating: &[bool]) -> Option<usize> {
+        let r = &self.rows[row];
+        if floating[row] || !self.ends_broken(row) {
+            return None;
+        }
+        let flush = |k: usize| self.rows[k].at[0] < self.rows[k].edges[0] + 0.8 * self.body;
+        let starts = |k: usize, with: fn(char) -> bool| {
+            self.word(self.rows[k].tokens.start).starts_with(with)
+        };
+        let mut body = (row + 1..self.rows.len())
+            .take_while(|&k| self.rows[k].page <= r.page + 1)
+            .filter(|&k| !floating[k])
+            .take(INTERRUPTS);
+        let next = body.next()?;
+        let n = &self.rows[next];
+        let gap = n.at[1] - r.at[3];
+        let under = n.page == r.page
+            && n.column == r.column
+            && (-0.5 * self.body..self.body).contains(&gap);
+        if under {
+            return None;
+        }
+        if starts(next, char::is_lowercase) {
+            if !self.label(next) {
+                return None;
+            }
+            // A label, or the last word of a paragraph: that has no more
+            // labels after it and then a line that goes on.
+            let rest = body.find(|&k| self.prose(k) || flush(k) && !self.label(k))?;
+            return (flush(rest) && starts(rest, char::is_lowercase)).then_some(rest);
+        }
+        if flush(next) && starts(next, char::is_alphabetic) && !self.label(next) {
+            return None;
+        }
+        body.find(|&k| flush(k) && starts(k, char::is_lowercase) && !self.label(k))
     }
 
     /// The row begins a caption: "Table 2: ..."
     fn captions(&self, row: usize) -> bool {
+        self.caption_number(row).is_some()
+    }
+
+    /// The number of the caption the row begins.
+    fn caption_number(&self, row: usize) -> Option<usize> {
         let r = &self.rows[row].tokens;
-        r.len() > 2
+        let named = r.len() > 2
             && ["figure", "fig", "table", "algorithm", "listing"]
-                .contains(&self.word(r.start).to_lowercase().as_str())
-            && (r.start + 1..r.end.min(r.start + 4)).any(|i| self.is(i, ":."))
+                .contains(&self.word(r.start).to_lowercase().as_str());
+        if !named {
+            return None;
+        }
+        // "FIG. 2."
+        let number = r.start + 1 + usize::from(self.is(r.start + 1, "."));
+        (number < r.end
             && self
-                .word(r.start + 1)
+                .word(number)
                 .starts_with(|c: char| c.is_ascii_digit() || "IVXABCS".contains(c))
+            && (number + 1..r.end.min(number + 4)).any(|i| self.is(i, ":.(")))
+        .then_some(number)
     }
 
     /// The row begins a footnote: its mark is against its first word.
@@ -317,7 +534,97 @@ impl<'a> Text<'a> {
                 || "*\u{2217}\u{2020}\u{2021}\u{a7}\u{b6}".contains(mark.text.as_str()))
             && first.alphabetic()
             && first.at[0] - mark.at[2] < 0.12 * (first.at[3] - first.at[1]);
-        glued || marked
+        // Or its number is set off from it a little: then its line is as long
+        // as the column, where a heading's is not, or it is the last.
+        let r = &self.rows[row];
+        let numbered = mark.text.len() <= 2
+            && mark.text.chars().all(|c| c.is_ascii_digit())
+            && first.text.starts_with(char::is_uppercase)
+            && first.at[0] - mark.at[2] < 0.8 * self.body
+            && (r.at[2] > r.edges[1] - 4.0 * self.body
+                || self
+                    .rows
+                    .get(row + 1)
+                    .is_none_or(|n| n.column != r.column || n.page != r.page))
+            && row.checked_sub(1).is_some_and(|b| {
+                let b = &self.rows[b];
+                b.page != r.page || b.column != r.column || r.at[1] - b.at[3] > 0.25 * self.body
+            });
+        glued || marked || numbered
+    }
+
+    /// Too few words to be said: a label, a cell of a table.
+    fn prose(&self, row: usize) -> bool {
+        let words = self.rows[row].tokens.clone().filter(|&i| {
+            let word = self.word(i);
+            word.len() >= 3 && word.chars().all(char::is_lowercase)
+        });
+        words.take(4).count() == 4
+    }
+
+    /// A numbered heading: "IV. METHODS".
+    fn heads(&self, row: usize) -> bool {
+        let r = &self.rows[row].tokens;
+        r.len() >= 3
+            && self.is(r.start + 1, ".")
+            && (self.word(r.start).chars()).all(|c| c.is_ascii_digit() || ".ABCDEIVX".contains(c))
+            && self.word(r.start + 2).starts_with(char::is_uppercase)
+            && self.word(r.start + 2).len() >= 3
+    }
+
+    /// Too small to be anything but a picture's.
+    fn small_print(&self, row: usize) -> bool {
+        self.rows[row].at[3] - self.rows[row].at[1] < 0.5 * self.body
+    }
+
+    /// Looks like one of a figure's labels.
+    fn label(&self, row: usize) -> bool {
+        let r = &self.rows[row];
+        !r.display && self.small_print(row)
+            || !r.display
+                && self.says(r.tokens.clone()) <= 8
+                && r.at[2] - r.at[0] < 0.6 * (r.edges[1] - r.edges[0]).max(self.column)
+                && !self.prose(row)
+    }
+
+    /// The token over the first of the row, at the end of the line above on
+    /// the page, or under its last, at the start of the line below.
+    fn next_to(&self, row: usize, above: bool) -> Option<usize> {
+        let r = &self.rows[row];
+        let near = self.on_page[&r.page].iter().copied().filter(|&k| {
+            let o = &self.rows[k];
+            let across = o.at[2].min(r.at[2]) - o.at[0].max(r.at[0]);
+            k != row && across > 0.3 * (r.at[2] - r.at[0]).min(o.at[2] - o.at[0])
+        });
+        let middle = |k: usize| (self.rows[k].at[1] + self.rows[k].at[3]) / 2.0;
+        let here = middle(row);
+        // The rest of its own line, read elsewhere.
+        let mut level = self.on_page[&r.page].iter().copied().filter(|&k| {
+            let o = &self.rows[k];
+            let gap = if above {
+                r.at[0] - o.at[2]
+            } else {
+                o.at[0] - r.at[2]
+            };
+            k != row
+                && (middle(k) - here).abs() < 0.3 * self.body
+                && (-1.0..self.body).contains(&gap)
+        });
+        if let Some(k) = level.next_back() {
+            let tokens = &self.rows[k].tokens;
+            return Some(if above { tokens.end - 1 } else { tokens.start });
+        }
+        if above {
+            let k = near
+                .filter(|&k| middle(k) < here)
+                .max_by(|&a, &b| middle(a).total_cmp(&middle(b)))?;
+            Some(self.rows[k].tokens.end - 1)
+        } else {
+            let k = near
+                .filter(|&k| middle(k) > here)
+                .min_by(|&a, &b| middle(a).total_cmp(&middle(b)))?;
+            Some(self.rows[k].tokens.start)
+        }
     }
 
     fn word(&self, token: usize) -> &str {
@@ -353,11 +660,25 @@ impl<'a> Text<'a> {
         };
         let this = &self.rows[row];
         let h = self.body;
+        let entry = this.tokens.start;
+        if this.tokens.len() > 3
+            && self.is(entry, "[")
+            && self.is(entry + 2, "]")
+            && self.ends_sentence_or_number(before)
+        {
+            return true;
+        }
         this.at[0] > this.edges[0] + 0.8 * h
             || (before.page == this.page
                 && before.column == this.column
                 && this.at[1] - before.at[3] > 0.8 * h)
             || before.at[2] < before.edges[1] - 4.0 * h && self.ends_sentence(before)
+    }
+
+    /// As an entry of a list of references ends, the pages it is cited on
+    /// after it or not.
+    fn ends_sentence_or_number(&self, row: &Row) -> bool {
+        self.ends_sentence(row) || self.numeric(row.tokens.end - 1)
     }
 
     fn ends_sentence(&self, row: &Row) -> bool {
@@ -393,6 +714,8 @@ fn rows(doc: &DocText, tokens: &[Token]) -> (Vec<Row>, Vec<usize>) {
                 let same_column = r.column == l.column || (r.column[0] - l.column[0]).abs() < 1.0;
                 let apart = l.at[1] - r.at[3] > 1.5 * (l.at[3] - l.at[1]).max(8.0);
                 r.page == l.page
+                    && !r.turned
+                    && !l.turned
                     && same_column
                     && (r.display && l.display && !apart
                         || overlap > 0.3 * low && (beside || overlap > 0.6 * low || l.display))
@@ -405,7 +728,9 @@ fn rows(doc: &DocText, tokens: &[Token]) -> (Vec<Row>, Vec<usize>) {
                     column: l.column,
                     edges: l.column,
                     display: l.display,
-                    floating: false,
+                    floating: l.turned,
+                    note: false,
+                    turned: l.turned,
                     tokens: i..i,
                 }),
             }
@@ -461,18 +786,18 @@ impl Match {
     /// Each stretch without a partner, with where it is in the new text: just
     /// after the token of the new text that what came before it became.
     fn edits(&self) -> Vec<Edit> {
+        let before = |matched: &[Option<usize>], at: usize| {
+            step();
+            (0..at).rev().find(|&k| matched[k].is_some())
+        };
         let mut out: BTreeMap<usize, Vec<Edit>> = BTreeMap::new();
         for b in stretches(&self.b, &self.quiet_b) {
-            let at = (0..b.start)
-                .rev()
-                .find(|&j| self.b[j].is_some())
-                .map_or(0, |j| j + 1);
+            let at = before(&self.b, b.start).map_or(0, |j| j + 1);
             out.entry(at).or_default().push(Edit { at, a: 0..0, b });
         }
         for a in stretches(&self.a, &self.quiet_a) {
-            let at = (0..a.start)
-                .rev()
-                .find_map(|i| self.a[i])
+            let at = before(&self.a, a.start)
+                .and_then(|i| self.a[i])
                 .map_or(0, |j| j + 1);
             let here = out.entry(at).or_default();
             match here.iter_mut().find(|edit| edit.a.is_empty()) {
@@ -484,18 +809,24 @@ impl Match {
         // Where a float is met between them on one side only, the two halves
         // of an edit have the text after them in common and not that before.
         let next = |matched: &[Option<usize>], end: usize| {
+            step();
             (end..matched.len()).find(|&k| matched[k].is_some())
         };
+        let mut put_in: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (k, e) in out.iter().enumerate().rev() {
+            if e.a.is_empty() && !e.b.is_empty() {
+                if let Some(after) = next(&self.b, e.b.end) {
+                    put_in.entry(after).or_default().push(k);
+                }
+            }
+        }
         for k in 0..out.len() {
             if out[k].a.is_empty() || !out[k].b.is_empty() {
                 continue;
             }
-            let Some(after) = next(&self.a, out[k].a.end).and_then(|i| self.a[i]) else {
-                continue;
-            };
-            let other = out.iter().position(|e| {
-                e.a.is_empty() && !e.b.is_empty() && next(&self.b, e.b.end) == Some(after)
-            });
+            let other = next(&self.a, out[k].a.end)
+                .and_then(|i| self.a[i])
+                .and_then(|after| put_in.get_mut(&after)?.pop());
             if let Some(other) = other {
                 out[other].a = std::mem::replace(&mut out[k].a, 0..0);
             }
@@ -505,7 +836,19 @@ impl Match {
     }
 }
 
-#[derive(Clone, Debug)]
+#[cfg(test)]
+thread_local! {
+    /// What the comparison did, for a test of how that grows.
+    static STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// One more edit was looked at.
+fn step() {
+    #[cfg(test)]
+    STEPS.with(|n| n.set(n.get() + 1));
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Edit {
     at: usize,
     a: Range<usize>,
@@ -701,41 +1044,76 @@ fn word_by_word(
     }
 }
 
-/// Take back the few words that agree by chance inside a rewritten phrase.
+/// Take back the few words that agree by chance inside a rewritten phrase,
+/// the fewest first.
 fn join_rewritten(x: &Text, m: &mut Match, y: &Text) {
+    let sums = |t: &Text| -> Vec<usize> {
+        let mut sum = 0;
+        let each = t.tokens.iter().map(|token| {
+            sum += usize::from(token.says);
+            sum
+        });
+        std::iter::once(0).chain(each).collect()
+    };
+    let (in_x, in_y) = (sums(x), sums(y));
+    let says = |sums: &[usize], r: &Range<usize>| sums[r.end] - sums[r.start];
+    // What is between two edits, when they are to be one.
+    let joins = |l: &Edit, r: &Edit, m: &Match| -> Option<usize> {
+        step();
+        let (a, b) = (l.a.end..r.a.start, l.b.end..r.b.start);
+        let sides = [&l.a, &l.b, &r.a, &r.b];
+        // Both sides have to go on to the next edit together.
+        if a.start >= a.end || a.len() != b.len() || sides.iter().any(|r| r.is_empty()) {
+            return None;
+        }
+        let size = |e: &Edit| says(&in_x, &e.a).max(says(&in_y, &e.b));
+        let n = says(&in_x, &a);
+        let few = n == 0 || n <= BETWEEN && n <= size(l).min(size(r));
+        (few && a.zip(b).all(|(i, j)| m.a[i] == Some(j))).then_some(n)
+    };
     loop {
-        let edits = m.edits();
-        let mut least: Option<(usize, Range<usize>, Range<usize>)> = None;
-        for pair in edits.windows(2) {
-            let (l, r) = (&pair[0], &pair[1]);
-            let (a, b) = (l.a.end..r.a.start, l.b.end..r.b.start);
-            // Both sides have to go on to the next edit together.
-            if a.start >= a.end
-                || a.len() != b.len()
-                || l.a.is_empty() && l.b.is_empty()
-                || l.a.is_empty()
-                || r.a.is_empty()
-                || l.b.is_empty()
-                || r.b.is_empty()
-                || !a.clone().zip(b.clone()).all(|(i, j)| m.a[i] == Some(j))
-            {
+        let mut edits = m.edits();
+        let n = edits.len();
+        // Each edit's neighbours, and how often it has grown.
+        let mut before: Vec<Option<usize>> = (0..n).map(|k| k.checked_sub(1)).collect();
+        let mut after: Vec<Option<usize>> =
+            (0..n).map(|k| Some(k + 1).filter(|&k| k < n)).collect();
+        let mut grown = vec![0_u32; n];
+        let mut ready = BinaryHeap::new();
+        for k in 1..n {
+            if let Some(says) = joins(&edits[k - 1], &edits[k], m) {
+                ready.push(Reverse((says, k - 1, k, 0, 0)));
+            }
+        }
+        if ready.is_empty() {
+            return;
+        }
+        while let Some(Reverse((_, l, r, l_grown, r_grown))) = ready.pop() {
+            if after[l] != Some(r) || (grown[l], grown[r]) != (l_grown, r_grown) {
                 continue;
             }
-            let size = |e: &Edit| x.says(e.a.clone()).max(y.says(e.b.clone()));
-            let says = x.says(a.clone());
-            let joined = says == 0 || says <= BETWEEN && says <= size(l).min(size(r));
-            if joined && least.as_ref().is_none_or(|(n, ..)| says < *n) {
-                least = Some((says, a, b));
+            for i in edits[l].a.end..edits[r].a.start {
+                m.a[i] = None;
             }
-        }
-        let Some((_, a, b)) = least else {
-            return;
-        };
-        for i in a {
-            m.a[i] = None;
-        }
-        for j in b {
-            m.b[j] = None;
+            for j in edits[l].b.end..edits[r].b.start {
+                m.b[j] = None;
+            }
+            edits[l].a.end = edits[r].a.end;
+            edits[l].b.end = edits[r].b.end;
+            grown[l] += 1;
+            grown[r] += 1;
+            after[l] = after[r].take();
+            if let Some(next) = after[l] {
+                before[next] = Some(l);
+            }
+            for (l, r) in [(before[l], Some(l)), (Some(l), after[l])] {
+                let (Some(l), Some(r)) = (l, r) else {
+                    continue;
+                };
+                if let Some(says) = joins(&edits[l], &edits[r], m) {
+                    ready.push(Reverse((says, l, r, grown[l], grown[r])));
+                }
+            }
         }
     }
 }
@@ -746,7 +1124,13 @@ fn hush_spelling(x: &Text, m: &mut Match, y: &Text) {
     let spelled = |t: &Text, r: &Range<usize>| -> String {
         t.tokens[r.clone()]
             .iter()
-            .map(|token| key_text(&t.doc.words[token.words.clone()]))
+            .map(|token| {
+                if token.cites {
+                    format!("\u{1}{}", token.key)
+                } else {
+                    key_text(&t.doc.words[token.words.clone()])
+                }
+            })
             .collect()
     };
     for edit in m.edits() {
@@ -906,7 +1290,7 @@ fn find_moved(
     out.retain(|(ra, rb)| {
         let moved = x.says(ra.clone()) >= MOVED
             || (whole_rows(x, ra) && whole_rows(y, rb) && x.rows[x.row[ra.start]].display);
-        if !moved {
+        if !moved && !kept_its_place(x, ra, y, rb, m) {
             for i in ra.clone() {
                 if let Some(j) = m.a[i].filter(|j| rb.contains(j)) {
                     m.a[i] = None;
@@ -926,10 +1310,53 @@ fn floats(t: &Text, r: &Range<usize>) -> bool {
     5 * inside >= 3 * r.len()
 }
 
+/// On the page, whatever the order it is read in, the same word is before or
+/// after both.
+fn same_neighbour(x: &Text, ra: &Range<usize>, y: &Text, rb: &Range<usize>, m: &Match) -> bool {
+    let before = |t: &Text, r: &Range<usize>| {
+        if t.starts_row(r.start) {
+            t.next_to(t.row[r.start], true)
+        } else {
+            Some(r.start - 1)
+        }
+    };
+    let after = |t: &Text, r: &Range<usize>| {
+        if t.ends_row(r.end - 1) {
+            t.next_to(t.row[r.end - 1], false)
+        } else {
+            Some(r.end)
+        }
+    };
+    let paired = |i: Option<usize>, j: Option<usize>| matches!((i, j), (Some(i), Some(j)) if m.a[i] == Some(j));
+    paired(before(x, ra), before(y, rb)) || paired(after(x, ra), after(y, rb))
+}
+
+/// The same whole lines, in the middle of a sentence on both sides: where
+/// the author had cut them out and put them in, they would break elsewhere.
+fn same_lines(x: &Text, ra: &Range<usize>, y: &Text, rb: &Range<usize>) -> bool {
+    let cut = |t: &Text, r: &Range<usize>| {
+        let rows = t.row[r.start]..t.row[r.end - 1] + 1;
+        let ends = |row: usize| t.rows[row].tokens.end;
+        (t.starts_row(r.start) && t.ends_row(r.end - 1) && !t.ends_sentence(&t.rows[rows.end - 1]))
+            .then(|| rows.map(|row| ends(row) - r.start).collect::<Vec<_>>())
+    };
+    let says = |t: &Text, r: &Range<usize>| (t.row[r.start]..=t.row[r.end - 1]).any(|k| t.prose(k));
+    says(x, ra) && matches!((cut(x, ra), cut(y, rb)), (Some(a), Some(b)) if a == b)
+}
+
 /// Whether `rb`, met elsewhere than `ra` was, has kept its place in the
 /// body's text: only floats passed it, or it them.
 fn kept_its_place(x: &Text, ra: &Range<usize>, y: &Text, rb: &Range<usize>, m: &Match) -> bool {
-    if floats(x, ra) && floats(y, rb) {
+    let listed = |t: &Text, r: &Range<usize>| r.start >= t.works.start && r.end <= t.works.end;
+    let says = |t: &Text, r: &Range<usize>| (t.row[r.start]..=t.row[r.end - 1]).any(|k| t.prose(k));
+    // The list of references is in the order they are cited in.
+    if listed(x, ra) && listed(y, rb)
+        || floats(x, ra) && floats(y, rb)
+        // Rows of a table, taken for text on one side.
+        || (floats(x, ra) || floats(y, rb)) && !says(x, ra) && !says(y, rb)
+        || same_neighbour(x, ra, y, rb, m)
+        || same_lines(x, ra, y, rb)
+    {
         return true;
     }
     let (was, is) = (x.place(x.row[ra.start]), y.place(y.row[rb.start]));
@@ -943,9 +1370,9 @@ fn kept_its_place(x: &Text, ra: &Range<usize>, y: &Text, rb: &Range<usize>, m: &
             let before = (x.place(x.row[i]), i) < (was, ra.start);
             let after = (y.place(y.row[j]), j) < (is, rb.start);
             before != after
-        })
-        .count();
-    10 * passed <= y.says(rb.clone())
+        });
+    let few = y.says(rb.clone()) / 10;
+    passed.take(few + 1).count() <= few
 }
 
 /// Short pieces of what floats are too short to be matched as passages: a
@@ -997,6 +1424,480 @@ fn by_a_float(t: &Text, r: &Range<usize>) -> bool {
     })
 }
 
+/// Something that has a number, and what is said where it stands.
+struct Thing {
+    kind: String,
+    number: String,
+    says: HashSet<u32>,
+    page: u32,
+}
+
+/// Fewest entries that are a list of references.
+const ENTRIES: usize = 5;
+/// How alike two things must read to be one and the same.
+const SAME_THING: f32 = 0.45;
+
+/// The rows that begin the entries of the list of references: "[1] ...",
+/// "[2] ..." in a row, the last such list.
+fn entries(t: &Text) -> Vec<usize> {
+    let number = |k: usize| -> Option<u32> {
+        let r = &t.rows[k].tokens;
+        let numbered = r.len() > 3 && t.is(r.start, "[") && t.is(r.start + 2, "]");
+        numbered.then(|| t.word(r.start + 1).parse().ok())?
+    };
+    let mut best = Vec::new();
+    let mut run: Vec<usize> = Vec::new();
+    for k in 0..t.rows.len() {
+        match number(k) {
+            Some(1) => run = vec![k],
+            Some(n) if n as usize == run.len() + 1 && !run.is_empty() => run.push(k),
+            _ => continue,
+        }
+        if run.len() >= ENTRIES && run.len() >= best.len() {
+            best.clone_from(&run);
+        }
+    }
+    best
+}
+
+/// Where the list of references is.
+fn listed(t: &Text) -> Range<usize> {
+    let works = entries(t);
+    match (works.first(), works.last()) {
+        (Some(&first), Some(&last)) => {
+            // The last entry's end is not marked: it may be a few lines.
+            let end = t.rows.len().min(last + 6);
+            t.rows[first].tokens.start..t.rows[end - 1].tokens.end
+        }
+        _ => 0..0,
+    }
+}
+
+/// What in `t` is named by a number.
+fn things(t: &Text) -> Vec<Thing> {
+    let says = |r: Range<usize>| -> HashSet<u32> {
+        r.filter(|&i| t.tokens[i].says && !t.numeric(i))
+            .map(|i| t.tokens[i].key)
+            .collect()
+    };
+    let mut out = Vec::new();
+    let works = entries(t);
+    for (n, &k) in works.iter().enumerate() {
+        let from = t.rows[k].tokens.start + 3;
+        let end = works
+            .get(n + 1)
+            .map_or(t.tokens.len(), |&k| t.rows[k].tokens.start);
+        out.push(Thing {
+            kind: "cite".into(),
+            number: t.word(from - 2).into(),
+            says: says(from..end.clamp(from, from + 60)),
+            page: t.rows[k].page,
+        });
+    }
+    for (k, row) in t.rows.iter().enumerate() {
+        let r = row.tokens.clone();
+        let (kind, number, from) = if let Some(i) = t.caption_number(k) {
+            let Some((kind, _)) = counts(t, i) else {
+                continue;
+            };
+            (kind, t.word(i).to_string(), i + 1)
+        } else if row.note {
+            let word = t.word(r.start);
+            let digits = word.trim_end_matches(|c: char| !c.is_ascii_digit());
+            if digits.is_empty() {
+                continue;
+            }
+            ("note".into(), digits.to_string(), r.start)
+        } else {
+            let Some((i, kind)) = r
+                .clone()
+                .take(4)
+                .find_map(|i| counts(t, i).filter(|c| c.1).map(|c| (i, c.0)))
+            else {
+                continue;
+            };
+            if ["cite", "equation", "page", "list"].contains(&kind.as_str()) {
+                continue;
+            }
+            (kind, t.word(i).to_string(), i + 1)
+        };
+        // A heading is its line, the rest go on for some.
+        let end = if kind.starts_with("section") {
+            r.end
+        } else {
+            from + 30
+        };
+        out.push(Thing {
+            kind,
+            number,
+            says: says(from..end.clamp(from, t.tokens.len())),
+            page: row.page,
+        });
+    }
+    out
+}
+
+/// Give each number that names something the key of what it names, so that it
+/// is the same word while it names the same thing, and another when not.
+fn name_things(x: &mut Text, y: &mut Text, keys: &mut HashMap<String, u32>) -> [Marks; 2] {
+    let (old, new) = (things(x), things(y));
+    let alike = |a: &Thing, b: &Thing| {
+        let both = a.says.intersection(&b.says).count();
+        2.0 * both as f32 / (a.says.len() + b.says.len()).max(1) as f32
+    };
+    let mut pairs: Vec<(f32, usize, usize)> = Vec::new();
+    for (i, a) in old.iter().enumerate() {
+        for (j, b) in new.iter().enumerate() {
+            if a.kind == b.kind {
+                let alike = alike(a, b);
+                if alike >= SAME_THING {
+                    pairs.push((alike, i, j));
+                }
+            }
+        }
+    }
+    // Of things that read alike, sooner those with the same number.
+    pairs.sort_by(|p, q| {
+        let renamed = |p: &(f32, usize, usize)| old[p.1].number != new[p.2].number;
+        let near = |p: &(f32, usize, usize)| p.1.abs_diff(p.2);
+        (q.0.total_cmp(&p.0))
+            .then(renamed(p).cmp(&renamed(q)))
+            .then(near(p).cmp(&near(q)))
+    });
+    let mut was: Vec<Option<usize>> = vec![None; new.len()];
+    let mut taken = vec![false; old.len()];
+    for (_, i, j) in pairs {
+        if !taken[i] && was[j].is_none() {
+            taken[i] = true;
+            was[j] = Some(i);
+        }
+    }
+    // Rewritten altogether, with its number kept. Not so a work: that is
+    // another one.
+    for (j, b) in new.iter().enumerate() {
+        if was[j].is_none() && b.kind != "cite" {
+            let same = |a: &Thing| a.kind == b.kind && a.number == b.number;
+            was[j] = (0..old.len()).find(|&i| !taken[i] && same(&old[i]));
+            if let Some(i) = was[j] {
+                taken[i] = true;
+            }
+        }
+    }
+    x.works = listed(x);
+    y.works = listed(y);
+    let in_old: Vec<u32> = (0..old.len() as u32).collect();
+    let in_new: Vec<u32> = (0..new.len())
+        .map(|j| was[j].unwrap_or(old.len() + j) as u32)
+        .collect();
+    [
+        put_names(x, &old, &in_old, keys),
+        put_names(y, &new, &in_new, keys),
+    ]
+}
+
+fn put_names(
+    t: &mut Text,
+    things: &[Thing],
+    ids: &[u32],
+    keys: &mut HashMap<String, u32>,
+) -> Marks {
+    let mut by_number: HashMap<(&str, &str), u32> = HashMap::new();
+    let mut notes = Marks::new();
+    for (thing, &id) in things.iter().zip(ids) {
+        by_number.entry((&thing.kind, &thing.number)).or_insert(id);
+        if thing.kind == "note" {
+            notes
+                .entry((thing.page, thing.number.clone()))
+                .or_insert(id);
+        }
+    }
+    let mut named: Vec<(usize, String, Vec<u32>, bool)> = Vec::new();
+    for i in 0..t.tokens.len() {
+        let word = t.word(i);
+        if !word.contains(|c: char| c.is_ascii_digit()) {
+            continue;
+        }
+        if let Some((kind, _)) = counts(t, i) {
+            let of: Option<Vec<u32>> = word
+                .split(',')
+                .map(|n| by_number.get(&(kind.as_str(), n)).copied())
+                .collect();
+            if let Some(of) = of {
+                named.push((i, format!("{of:?}"), of, kind == "cite"));
+            }
+            continue;
+        }
+        // A footnote's mark, in the text ("so1") or before the note ("1So").
+        let letters = word.trim_matches(|c: char| c.is_ascii_digit());
+        let number = word.replace(letters, "");
+        let row = &t.rows[t.row[i]];
+        let Some(&id) = notes.get(&(row.page, number)) else {
+            continue;
+        };
+        let glued = letters.len() >= 2 && letters.chars().all(char::is_alphabetic);
+        let at = t.doc.words[t.tokens[i].words.start].at;
+        let raised = letters.is_empty()
+            && i > 0
+            && t.row[i - 1] == t.row[i]
+            && at[3] < row.at[3] - 0.2 * (row.at[3] - row.at[1]);
+        // "in the end.4": against the word before it, and not the next.
+        let touches = |i: usize| {
+            let (a, b) = (
+                &t.doc.words[t.tokens[i].words.end - 1],
+                &t.doc.words[t.tokens[i + 1].words.start],
+            );
+            a.line == b.line && b.at[0] - a.at[2] < 0.12 * (a.at[3] - a.at[1])
+        };
+        let raised = raised
+            || letters.is_empty()
+                && i > 1
+                && t.is(i - 1, ".,;:)!?")
+                && touches(i - 1)
+                && !t.word(i - 2).chars().all(|c| c.is_ascii_digit())
+                && (t.ends_row(i) || !touches(i));
+        let before_note = row.floating && t.starts_row(i);
+        if glued || raised || before_note {
+            named.push((i, format!("{letters}{id}"), vec![id], false));
+        }
+    }
+    for (i, name, of, cites) in named {
+        let next = keys.len() as u32;
+        // No word of a document has a control character in it.
+        t.tokens[i].key = *keys.entry(format!("\u{1}{name}")).or_insert(next);
+        t.tokens[i].names = of;
+        t.tokens[i].cites = cites;
+    }
+    notes
+}
+
+/// "[3, 5]" may be "[6, 4]" and name the same works, or those and one more:
+/// of a list, only the works it lost or gained.
+fn settle_lists(x: &Text, y: &Text, m: &mut Match) {
+    let list = |t: &Text, i: usize| -> Option<Range<usize>> {
+        let inside =
+            |j: &usize| !t.tokens[*j].names.is_empty() || t.is(*j, ",;-\u{2013}") || t.numeric(*j);
+        let open = (0..i).rev().take(40).find(|j| !inside(j))?;
+        let close = (i + 1..t.tokens.len()).take(40).find(|j| !inside(j))?;
+        (t.is(open, "[") && t.is(close, "]")).then_some(open..close + 1)
+    };
+    let mut lists: Vec<(Range<usize>, Range<usize>)> = Vec::new();
+    let mut last = 0;
+    for i in 0..x.tokens.len() {
+        if i < last || x.tokens[i].names.is_empty() {
+            continue;
+        }
+        let Some(a) = list(x, i) else {
+            continue;
+        };
+        last = a.end;
+        let beside = a.start.checked_sub(1).and_then(|i| m.a[i]).map(|j| j + 2);
+        let inside = m.a[a.start]
+            .map(|j| j + 1)
+            .or_else(|| m.a[a.end - 1].and_then(|j| j.checked_sub(1)))
+            .or(beside);
+        if let Some(b) = inside
+            .filter(|&j| j < y.tokens.len())
+            .and_then(|j| list(y, j))
+        {
+            lists.push((a, b));
+        }
+    }
+    for (a, b) in lists {
+        let of = |t: &Text, r: &Range<usize>| -> HashSet<u32> {
+            t.tokens[r.clone()]
+                .iter()
+                .flat_map(|t| t.names.clone())
+                .collect()
+        };
+        let (in_a, in_b) = (of(x, &a), of(y, &b));
+        if in_a.is_disjoint(&in_b) {
+            continue;
+        }
+        let kept = |t: &Text, i: usize, other: &HashSet<u32>| {
+            let names = &t.tokens[i].names;
+            !t.tokens[i].says || !names.is_empty() && names.iter().all(|n| other.contains(n))
+        };
+        for i in a.filter(|&i| m.a[i].is_none() && kept(x, i, &in_b)) {
+            m.quiet_a[i] = true;
+        }
+        for j in b.filter(|&j| m.b[j].is_none() && kept(y, j, &in_a)) {
+            m.quiet_b[j] = true;
+        }
+    }
+}
+
+/// A figure's labels and a table's cells have no order to be read in: of one
+/// figure, what is on both sides is the same.
+fn match_labels(x: &Text, y: &Text, m: &mut Match) {
+    let figures = |t: &Text| -> Vec<Vec<usize>> {
+        let mut out: Vec<Vec<usize>> = Vec::new();
+        let mut last: Option<usize> = None;
+        for (k, row) in t.rows.iter().enumerate().filter(|(_, r)| r.floating) {
+            // Over, under or beside each other on one page, a caption between.
+            let on = last.is_some_and(|l| t.rows[l].page == row.page && !row.note);
+            if !on {
+                out.push(Vec::new());
+            }
+            last = Some(k);
+            if let Some(figure) = out.last_mut() {
+                figure.extend(row.tokens.clone());
+            }
+        }
+        out
+    };
+    // Whole lines of them first, the nearest of those that read the same.
+    let lines = |t: &Text, matched: &[Option<usize>]| -> Vec<usize> {
+        (0..t.rows.len())
+            .filter(|&k| t.rows[k].floating && !t.prose(k) || t.label(k))
+            .filter(|&k| t.rows[k].tokens.clone().all(|i| matched[i].is_none()))
+            .collect()
+    };
+    let keys = |t: &Text, k: usize| -> Vec<u32> {
+        t.tokens[t.rows[k].tokens.clone()]
+            .iter()
+            .map(|t| t.key)
+            .collect()
+    };
+    let mut gone: HashMap<Vec<u32>, Vec<usize>> = HashMap::new();
+    for k in lines(x, &m.a) {
+        gone.entry(keys(x, k)).or_default().push(k);
+    }
+    for k in lines(y, &m.b) {
+        let Some(same) = gone.get_mut(&keys(y, k)) else {
+            continue;
+        };
+        let near = |l: &usize| x.rows[*l].page.abs_diff(y.rows[k].page);
+        let Some(at) = (0..same.len()).min_by_key(|&at| near(&same[at])) else {
+            continue;
+        };
+        if near(&same[at]) <= 3 {
+            let l = same.remove(at);
+            for (i, j) in x.rows[l].tokens.clone().zip(y.rows[k].tokens.clone()) {
+                m.pair(i, j);
+            }
+        }
+    }
+    let (old, new) = (figures(x), figures(y));
+    let bags: Vec<HashMap<u32, usize>> = old
+        .iter()
+        .map(|figure| {
+            let mut bag = HashMap::new();
+            for &i in figure {
+                *bag.entry(x.tokens[i].key).or_default() += 1;
+            }
+            bag
+        })
+        .collect();
+    for figure in new {
+        let mut bag: HashMap<u32, usize> = HashMap::new();
+        for &j in &figure {
+            *bag.entry(y.tokens[j].key).or_default() += 1;
+        }
+        let shared = |of: &HashMap<u32, usize>| -> usize {
+            bag.iter()
+                .map(|(key, n)| of.get(key).map_or(0, |k| *n.min(k)))
+                .sum()
+        };
+        // The one most like it first: what is on one page here may be on two
+        // there.
+        let mut like: Vec<(usize, usize)> = (bags.iter().map(shared).enumerate())
+            .filter(|&(k, n)| 3 * n >= figure.len().min(old[k].len()) && n > 0)
+            .map(|(k, n)| (n, k))
+            .collect();
+        like.sort_by_key(|&(n, k)| (Reverse(n), k));
+        for (_, best) in like.into_iter().take(3) {
+            let mut free: HashMap<u32, Vec<usize>> = HashMap::new();
+            for &i in old[best].iter().rev() {
+                if m.a[i].is_none() && !x.prose(x.row[i]) {
+                    free.entry(x.tokens[i].key).or_default().push(i);
+                }
+            }
+            for &j in &figure {
+                if m.b[j].is_none() && !y.prose(y.row[j]) {
+                    if let Some(i) = free.get_mut(&y.tokens[j].key).and_then(Vec::pop) {
+                        m.pair(i, j);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Large brackets that one file has no text for: those of the other are no
+/// news. Only when none of them, or next to none, is in both.
+fn hush_tall_brackets(x: &Text, y: &Text, m: &mut Match) {
+    let tall = |t: &Text| -> Vec<usize> {
+        let width = |i: usize| {
+            let at = t.doc.words[t.tokens[i].words.start].at;
+            at[2] - at[0]
+        };
+        let all: Vec<usize> = (0..t.tokens.len())
+            .filter(|&i| t.is(i, "()[]{}\u{27e8}\u{27e9}\u{3008}\u{3009}"))
+            .collect();
+        let mut widths: HashMap<&str, Vec<f32>> = HashMap::new();
+        for &i in &all {
+            widths.entry(t.word(i)).or_default().push(width(i));
+        }
+        for widths in widths.values_mut() {
+            widths.sort_by(f32::total_cmp);
+        }
+        all.into_iter()
+            .filter(|&i| {
+                let widths = &widths[t.word(i)];
+                width(i) > 1.12 * widths[widths.len() / 2]
+            })
+            .collect()
+    };
+    let missing = |t: &Text, this: &[Option<usize>]| -> Vec<usize> {
+        let tall = tall(t);
+        let alone: Vec<usize> = tall
+            .iter()
+            .copied()
+            .filter(|&i| this[i].is_none())
+            .collect();
+        if alone.len() >= 6 && 10 * alone.len() >= 7 * tall.len() {
+            alone
+        } else {
+            Vec::new()
+        }
+    };
+    for i in missing(x, &m.a) {
+        m.quiet_a[i] = true;
+    }
+    for j in missing(y, &m.b) {
+        m.quiet_b[j] = true;
+    }
+}
+
+/// The mark of a footnote set against the word or the number before it is
+/// read as the end of that: "504" is 50 with the fourth footnote.
+fn hush_glued_marks(x: &Text, y: &Text, marks: [&Marks; 2], m: &mut Match) {
+    let split = |t: &Text, marks: &Marks, i: usize| -> Vec<(String, u32)> {
+        let (word, page) = (t.word(i), t.rows[t.row[i]].page);
+        (1..=2)
+            .filter(|n| word.len() > *n && word.is_char_boundary(word.len() - n))
+            .filter_map(|n| {
+                let (rest, mark) = word.split_at(word.len() - n);
+                Some((rest.to_string(), *marks.get(&(page, mark.to_string()))?))
+            })
+            .collect()
+    };
+    for edit in m.edits() {
+        if edit.a.len() != edit.b.len() || edit.a.len() > 9 {
+            continue;
+        }
+        for (i, j) in edit.a.zip(edit.b) {
+            let of = split(y, marks[1], j);
+            if split(x, marks[0], i).iter().any(|s| of.contains(s)) {
+                m.pair(i, j);
+            }
+        }
+    }
+}
+
+/// Which footnote a mark is of, by its page.
+type Marks = HashMap<(u32, String), u32>;
+
 const NUMBERED: &[&str] = &[
     "theorem",
     "lemma",
@@ -1036,6 +1937,22 @@ const NUMBERED: &[&str] = &[
 /// What the number at `i` counts, and whether it is where the thing itself
 /// is rather than a mention of it.
 fn counts(t: &Text, i: usize) -> Option<(String, bool)> {
+    // "Figure B.2", "B.2 Proofs": what is counted is in the appendix B.
+    let lettered = (i >= 2 && t.is(i - 1, "."))
+        .then(|| t.word(i - 2))
+        .filter(|w| w.len() == 1 && w.starts_with(|c: char| c.is_ascii_uppercase()));
+    let Some(letter) = lettered else {
+        return counts_from(t, i, i);
+    };
+    let (mut kind, defines) = counts_from(t, i, i - 2)?;
+    if kind == "appendix" {
+        kind = "section".into();
+    }
+    Some((format!("{kind} {letter}"), defines))
+}
+
+/// The same of a number that begins at `head`.
+fn counts_from(t: &Text, i: usize, head: usize) -> Option<(String, bool)> {
     let word = t.word(i);
     if t.tokens[i].words.len() != 1 || !word.chars().all(|c| c.is_ascii_digit() || ".,".contains(c))
     {
@@ -1045,7 +1962,7 @@ fn counts(t: &Text, i: usize) -> Option<(String, bool)> {
     let after = |k: usize| (i + k < t.tokens.len()).then(|| i + k);
     let capital = |k: usize| after(k).is_some_and(|j| t.word(j).starts_with(char::is_uppercase));
     // "Theorems 3 and 4", "Eqs. (3)-(5)"
-    let mut back = i;
+    let mut back = head;
     while back > 0 && i - back < 10 {
         back -= 1;
         let w = t.word(back);
@@ -1073,7 +1990,7 @@ fn counts(t: &Text, i: usize) -> Option<(String, bool)> {
             };
             if NUMBERED.contains(&name) {
                 let defines = t.starts_row(back)
-                    && back + 1 == i
+                    && (back + 1 == head || back + 2 == head && t.is(back + 1, "."))
                     && after(1).is_some_and(|j| t.is(j, ".:(") || capital(1));
                 return Some((name.into(), defines));
             }
@@ -1115,9 +2032,12 @@ fn counts(t: &Text, i: usize) -> Option<(String, bool)> {
             return Some(("page".into(), true));
         }
     }
-    if t.starts_row(i) {
+    if t.starts_row(head) {
         let first = row.tokens.start;
         let settled = first == 0 || t.is(first - 1, ".?!:;") || t.opens(t.row[i]);
+        if settled && head < i && capital(1 + usize::from(after(1).is_some_and(|j| t.is(j, ".")))) {
+            return Some(("section".into(), true));
+        }
         if settled && after(1).is_some_and(|j| t.is(j, ".)")) {
             return Some(("list".into(), true));
         }
@@ -1192,7 +2112,8 @@ fn renumber(x: &Text, y: &Text, m: &mut Match) {
         };
         // "[3, 4]" may change whole, with the comma the same.
         for (i, j) in pairs {
-            if x.tokens[i].key == y.tokens[j].key {
+            let known = !x.tokens[i].names.is_empty() && !y.tokens[j].names.is_empty();
+            if known || x.tokens[i].key == y.tokens[j].key {
                 continue;
             }
             let (Some((kind, d1)), Some((other, d2))) = (counts(x, i), counts(y, j)) else {
@@ -1348,6 +2269,100 @@ fn group(x: &Text, y: &Text, edits: Vec<Edit>) -> Vec<Group> {
     out
 }
 
+/// Longer than this many lines, a rewritten stretch is told by paragraph.
+const LONG: usize = 12;
+
+/// A long stretch that was rewritten is told paragraph by paragraph, as far
+/// as they can be told to be the same ones; what is between those is one
+/// change.
+fn by_paragraph(x: &Text, y: &Text, g: Group) -> Vec<Group> {
+    let lines = |t: &Text, of: &[usize]| match (of.first(), of.last()) {
+        (Some(&i), Some(&j)) => t.row[j].abs_diff(t.row[i]) + 1,
+        _ => 0,
+    };
+    let (n, k) = (lines(x, &g.a), lines(y, &g.b));
+    if n == 0 || k == 0 || n.max(k) <= LONG {
+        return vec![g];
+    }
+    let paragraphs = |t: &Text, of: &[usize]| -> Vec<Vec<usize>> {
+        let mut out: Vec<Vec<usize>> = Vec::new();
+        for &i in of {
+            let begins = t.starts_row(i) && t.prose(t.row[i]) && t.opens(t.row[i]);
+            match out.last_mut() {
+                Some(last) if !begins => last.push(i),
+                _ => out.push(vec![i]),
+            }
+        }
+        out
+    };
+    let (old, new) = (paragraphs(x, &g.a), paragraphs(y, &g.b));
+    let words = |t: &Text, of: &[usize]| -> HashSet<u32> {
+        let long = of.iter().filter(|&&i| t.word(i).chars().count() > 3);
+        long.map(|&i| t.tokens[i].key).collect()
+    };
+    let in_new: Vec<HashSet<u32>> = new.iter().map(|p| words(y, p)).collect();
+    // The most alike, in order.
+    let w = new.len() + 1;
+    let mut best = vec![0.0_f32; (old.len() + 1) * w];
+    let mut like = vec![0.0_f32; (old.len() + 1) * w];
+    for (i, p) in old.iter().enumerate() {
+        let p = words(x, p);
+        for (j, q) in in_new.iter().enumerate() {
+            let at = (i + 1) * w + j + 1;
+            let both = p.intersection(q).count();
+            let alike = 2.0 * both as f32 / (p.len() + q.len()).max(1) as f32;
+            if both >= 4 && alike >= 0.3 {
+                like[at] = best[at - w - 1] + alike;
+            }
+            best[at] = best[at - w].max(best[at - 1]).max(like[at]);
+        }
+    }
+    let (mut i, mut j) = (old.len(), new.len());
+    let mut pairs = Vec::new();
+    while i > 0 && j > 0 {
+        let at = i * w + j;
+        if best[at] == best[at - w] {
+            i -= 1;
+        } else if best[at] == best[at - 1] {
+            j -= 1;
+        } else {
+            (i, j) = (i - 1, j - 1);
+            pairs.push((i, j));
+        }
+    }
+    pairs.reverse();
+    let mut out: Vec<Group> = Vec::new();
+    let mut put = |a: Vec<usize>, b: Vec<usize>| {
+        if a.is_empty() && b.is_empty() {
+            return;
+        }
+        let (at, first_row) = match (b.first(), out.last()) {
+            (Some(&j), _) => (j, y.row[j]),
+            (_, Some(before)) => (
+                before.b.last().map_or(before.at, |j| j + 1),
+                before.last_row,
+            ),
+            _ => (g.at, g.first_row),
+        };
+        let last_row = b.last().map_or(first_row, |&j| y.row[j].max(first_row));
+        out.push(Group {
+            at,
+            a,
+            b,
+            first_row,
+            last_row,
+        });
+    };
+    let (mut i, mut j) = (0, 0);
+    for (p, q) in pairs {
+        put(old[i..p].concat(), new[j..q].concat());
+        put(old[p].clone(), new[q].clone());
+        (i, j) = (p + 1, q + 1);
+    }
+    put(old[i..].concat(), new[j..].concat());
+    out
+}
+
 /// The line something was removed at.
 fn removal_row(x: &Text, y: &Text, edit: &Edit) -> usize {
     let last = y.rows.len().saturating_sub(1);
@@ -1393,6 +2408,7 @@ pub(crate) fn rows_of(doc: &DocText) -> Vec<String> {
                 r.at[3],
                 match (r.display, r.floating) {
                     (true, _) => " display",
+                    (_, true) if r.note => " floating note",
                     (_, true) => " floating",
                     _ => "",
                 },
@@ -1413,8 +2429,9 @@ pub fn compare(old: &DocText, new: &DocText) -> Comparison {
         return out;
     }
     let mut keys = HashMap::new();
-    let x = &Text::new(old, &mut keys);
-    let y = &Text::new(new, &mut keys);
+    let (mut x, mut y) = (Text::new(old, &mut keys), Text::new(new, &mut keys));
+    let [old_marks, new_marks] = name_things(&mut x, &mut y, &mut keys);
+    let (x, y) = (&x, &y);
     let a: Vec<u32> = x.tokens.iter().map(|t| t.key).collect();
     let b: Vec<u32> = y.tokens.iter().map(|t| t.key).collect();
     let m = &mut Match {
@@ -1431,10 +2448,11 @@ pub fn compare(old: &DocText, new: &DocText) -> Comparison {
     join_rewritten(x, m, y);
     slide(x, &a, &mut m.a, &mut m.b);
     slide(y, &b, &mut m.b, &mut m.a);
+    let seen: HashSet<Edit> = m.edits().into_iter().collect();
     let mut moved = find_moved(x, y, &a, &b, m);
     hush_small_notes(x, &a, y, &b, m);
     // With what moved out of the way, some halves have met.
-    for edit in m.edits() {
+    for edit in m.edits().into_iter().filter(|e| !seen.contains(e)) {
         if !edit.a.is_empty() && !edit.b.is_empty() && edit.a.len() * edit.b.len() <= GAP {
             word_by_word(x, y, &a, &b, edit.a, edit.b, m);
         }
@@ -1443,11 +2461,18 @@ pub fn compare(old: &DocText, new: &DocText) -> Comparison {
     hush_spelling(x, m, y);
     slide(x, &a, &mut m.a, &mut m.b);
     slide(y, &b, &mut m.b, &mut m.a);
+    settle_lists(x, y, m);
+    match_labels(x, y, m);
+    hush_tall_brackets(x, y, m);
+    hush_glued_marks(x, y, [&old_marks, &new_marks], m);
+    hush_spelling(x, m, y);
     whole_displays(x, y, m);
+    hush_spelling(x, m, y);
     moved.retain(|(ra, rb)| !kept_its_place(x, ra, y, rb, m));
 
     let mut found: Vec<((usize, usize), DocChange)> = Vec::new();
-    for g in group(x, y, m.edits()) {
+    let groups = group(x, y, m.edits());
+    for g in groups.into_iter().flat_map(|g| by_paragraph(x, y, g)) {
         let says = |t: &Text, tokens: &[usize]| tokens.iter().any(|&i| t.tokens[i].says);
         let within = |j: usize| moved.iter().any(|(_, rb)| j >= rb.start && j <= rb.end);
         // Punctuation left over where a passage was taken out or put in.
@@ -1496,7 +2521,12 @@ pub fn compare(old: &DocText, new: &DocText) -> Comparison {
     found.sort_by_key(|(at, _)| *at);
     out.changes = found.into_iter().map(|(_, change)| change).collect();
     out.renumbered = (m.a.iter().enumerate())
-        .filter(|(i, j)| j.is_some_and(|j| a[*i] != b[j]))
+        .filter(|(i, j)| {
+            j.is_some_and(|j| {
+                let named = !x.tokens[*i].names.is_empty();
+                a[*i] != b[j] || named && x.word(*i) != y.word(j)
+            })
+        })
         .count() as u32;
     out
 }
@@ -1504,6 +2534,7 @@ pub fn compare(old: &DocText, new: &DocText) -> Comparison {
 #[cfg(test)]
 mod tests {
     use super::super::doctext::tests::page;
+    use super::super::types::TextRun;
     use super::*;
 
     fn doc(pages: &[&[&str]]) -> DocText {
@@ -1634,6 +2665,279 @@ mod tests {
             "Lemma 2. A lucky run of answers stops early on.",
         ]]);
         assert!(compare(&old, &broken).changes[0].broken);
+    }
+
+    /// Runs at places of their own: text, x, and how far down the page.
+    fn placed(page: u32, runs: &[(&str, f32, f32)]) -> crate::engine::doctext::PageText {
+        let runs = runs
+            .iter()
+            .enumerate()
+            .map(|(i, (text, x, y))| TextRun {
+                text: (*text).to_string(),
+                start: i as u32 * 1000,
+                x: *x,
+                y: 782.0 - y,
+                w: text.chars().count() as f32 * 5.0,
+                h: 10.0,
+                edges: Vec::new(),
+                math: Vec::new(),
+            })
+            .collect();
+        crate::engine::doctext::PageText::new(page, [612.0, 792.0], runs)
+    }
+
+    /// Lines of made-up prose, each as long as the column.
+    fn prose(from: usize, n: usize) -> Vec<String> {
+        const WORDS: [&str; 16] = [
+            "amber", "birch", "cedar", "delta", "ember", "flint", "grove", "heron", "inlet",
+            "jetty", "knoll", "larch", "maple", "north", "otter", "pearl",
+        ];
+        (from..from + n)
+            .map(|k| {
+                let words: Vec<&str> = (0..15)
+                    .map(|i| WORDS[(k * 7 + i * (k % 5 + 1) + k / 5) % 16])
+                    .collect();
+                words.join(" ")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_word_is_not_joined_to_a_footnote_or_a_label() {
+        let paper = |early: bool| {
+            let body = prose(0, 20);
+            let mut lines: Vec<(&str, f32, f32)> = Vec::new();
+            let mut y = 80.0;
+            for (k, line) in body.iter().enumerate() {
+                lines.push((line, 72.0, y));
+                y += 14.0;
+                if k == 9 {
+                    let (one, two) = (
+                        "every one of these words says that it is quite seem\u{2}",
+                        "ingly simple to read them all in the order they are in here",
+                    );
+                    lines.push((one, 72.0, y));
+                    y += 14.0;
+                    if early {
+                        for (n, label) in ["50", "Food", "R18", "0.5 x", "60"].iter().enumerate() {
+                            lines.push((label, 250.0 + 12.0 * n as f32, y));
+                            y += 14.0;
+                        }
+                    }
+                    lines.push((two, 72.0, y));
+                    y += 14.0;
+                }
+            }
+            if !early {
+                for (n, label) in ["50", "Food", "R18", "0.5 x", "60"].iter().enumerate() {
+                    lines.push((label, 250.0 + 12.0 * n as f32, y));
+                    y += 14.0;
+                }
+            }
+            DocText::build(&[placed(0, &lines)])
+        };
+        assert_eq!(told(&paper(true), &paper(false)), vec![]);
+    }
+
+    /// A paper with a list of `works`, each cited as `text` says: `{n}` is
+    /// the number of the work that begins with the letter n.
+    fn citing(text: &[&str], works: &[&str]) -> DocText {
+        let number = |c: char| 1 + works.iter().position(|w| w.starts_with(c)).expect("a work");
+        let mut lines: Vec<String> = prose(0, 6);
+        for line in text {
+            let mut line = (*line).to_string();
+            while let Some(at) = line.find('{') {
+                let c = line[at + 1..].chars().next().expect("a letter");
+                line.replace_range(at..at + 3, &number(c).to_string());
+            }
+            lines.push(line);
+        }
+        lines.push("References".into());
+        lines.extend(
+            works
+                .iter()
+                .enumerate()
+                .map(|(i, w)| format!("[{}] {w}", i + 1)),
+        );
+        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+        doc(&[&lines])
+    }
+
+    const WORKS: [&str; 6] = [
+        "Adler and Brook. Walking on sand in winter. Journal of Dunes, 2001.",
+        "Cole. Counting birds from a moving train. Field Notes, 1998.",
+        "Dunn and Price. Why bread rises twice. Kitchen Letters, 2010.",
+        "Eames. Lighthouses of the northern coast. Harbour Press, 1987.",
+        "Frost and Gale. Mending nets by hand. Annals of Rope, 2005.",
+        "Hale. On the sound of old bells. Tower Review, 1975.",
+    ];
+
+    #[test]
+    fn a_citation_is_the_work_it_names() {
+        let text = [
+            "as shown before [{A}] and again [{C}, {E}]",
+            "since [{H}] holds",
+        ];
+        let old = citing(&text, &WORKS);
+        // One more work, the rest in another order, and one edited.
+        let mut works = WORKS.to_vec();
+        works.insert(1, "Birch. Notes on a quiet river. Water Papers, 1990.");
+        works.swap(3, 5);
+        works[2] = "Cole. Counting birds from a moving train. Bird Quarterly, 1999.";
+        let out = told(&old, &citing(&text, &works));
+        assert!(
+            out.iter()
+                .all(|c| c.2.contains("Birch") || c.2.contains("Quarterly")),
+            "{out:?}"
+        );
+        // The same numbers in another order.
+        let turned = [
+            "as shown before [{A}] and again [{E}, {C}]",
+            "since [{H}] holds",
+        ];
+        assert_eq!(told(&old, &citing(&turned, &WORKS)), vec![]);
+        // Another work, though the rest are renumbered.
+        let other = [
+            "as shown before [{A}] and again [{C}, {E}]",
+            "since [{D}] holds",
+        ];
+        let out = told(&old, &citing(&other, &works));
+        assert!(out.iter().any(|c| c.1 == "6"), "{out:?}");
+        // A list that gained one.
+        let more = [
+            "as shown before [{A}] and again [{C}, {D}, {E}]",
+            "since [{H}] holds",
+        ];
+        let out = told(&old, &citing(&more, &WORKS));
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(out[0].2.contains('3') && !out[0].2.contains('4'), "{out:?}");
+    }
+
+    #[test]
+    fn figures_are_named_by_their_captions() {
+        let paper = |more: bool| {
+            let mut lines = prose(0, 5);
+            if more {
+                lines.push("Figure 1: A kettle on a stove, drawn by hand.".into());
+            }
+            let n = usize::from(more);
+            lines.push(format!("as Figure {} shows for the harbour", 1 + n));
+            lines.push(format!("Figure {}: The harbour seen from the hill.", 1 + n));
+            lines.push(format!("Figure {}: Boats and nets on the beach.", 2 + n));
+            lines.extend(prose(9, 3));
+            let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+            doc(&[&lines])
+        };
+        let out = told(&paper(false), &paper(true));
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(out[0].2.contains("kettle"), "{out:?}");
+    }
+
+    #[test]
+    fn lines_read_in_another_order_have_not_moved() {
+        // Two columns whose last lines are read after a figure's labels.
+        let text = prose(0, 24);
+        let paper = |labels: bool| {
+            let mut runs: Vec<(&str, f32, f32)> = Vec::new();
+            for (k, line) in text.iter().enumerate() {
+                runs.push((&line[..line.len() / 2], 72.0, 80.0 + 14.0 * k as f32));
+            }
+            let at = runs.len() - usize::from(labels) * 4;
+            for (n, label) in ["(a)", "X1", "X2", "(b)"].iter().enumerate() {
+                runs.insert(
+                    at + n,
+                    (label, 350.0 + 30.0 * n as f32, 90.0 + 20.0 * n as f32),
+                );
+            }
+            DocText::build(&[placed(0, &runs)])
+        };
+        assert_eq!(told(&paper(false), &paper(true)), vec![]);
+    }
+
+    #[test]
+    fn a_long_rewrite_is_told_by_paragraph() {
+        let paper = |new: bool| {
+            let mut lines: Vec<String> = prose(0, 3);
+            for p in 0..3 {
+                // A paragraph keeps its own words, in other sentences.
+                let own = |i: usize| {
+                    format!(
+                        "{}{}",
+                        ["stone", "cloud", "river"][p],
+                        ["fall", "side", "bank", "mill", "ford", "gate", "weir", "path"][i % 8]
+                    )
+                };
+                for k in 0..5 {
+                    let words: Vec<String> = (0..8)
+                        .map(|i| {
+                            if (i + k) % 2 == 0 {
+                                own(i + k)
+                            } else {
+                                format!("{}{k}{i}", if new { "fresh" } else { "stale" })
+                                    .replace(char::is_numeric, if new { "er" } else { "ly" })
+                            }
+                        })
+                        .map(|w| if new { w } else { w.to_string() })
+                        .collect();
+                    let words = if new {
+                        words.into_iter().rev().collect::<Vec<_>>()
+                    } else {
+                        words
+                    };
+                    lines.push(format!(
+                        "{}{}",
+                        if k == 0 { "So " } else { "" },
+                        words.join(" ")
+                    ));
+                }
+                lines.push("so it ends.".into());
+            }
+            lines.extend(prose(9, 3));
+            let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+            doc(&[&lines])
+        };
+        let out = compare(&paper(false), &paper(true));
+        assert!(out.changes.len() >= 3, "{:?}", out.changes.len());
+        assert!(out.changes.iter().all(|c| c.new_lines.len() <= 8));
+    }
+
+    #[test]
+    fn many_small_edits_take_steps_in_proportion() {
+        let steps = |n: usize| {
+            let mut seed = 5_u32;
+            let mut some = |other: bool| -> Vec<String> {
+                (0..n)
+                    .map(|_| {
+                        let words: Vec<String> = (0..10)
+                            .map(|_| {
+                                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                                let letter = |k: u32| (b'a' + ((seed >> k) % 12) as u8) as char;
+                                format!(
+                                    "w{}{}",
+                                    letter(16),
+                                    if other && seed % 7 == 0 { "z" } else { "" }
+                                )
+                            })
+                            .collect();
+                        words.join(" ")
+                    })
+                    .collect()
+            };
+            let pages = |lines: Vec<String>| {
+                let pages: Vec<_> = lines
+                    .chunks(45)
+                    .enumerate()
+                    .map(|(i, c)| page(i as u32, &c.iter().map(String::as_str).collect::<Vec<_>>()))
+                    .collect();
+                DocText::build(&pages)
+            };
+            let (old, new) = (pages(some(false)), pages(some(true)));
+            STEPS.with(|n| n.set(0));
+            compare(&old, &new);
+            STEPS.with(std::cell::Cell::get)
+        };
+        let (small, large) = (steps(200), steps(800));
+        assert!(large < 8 * small, "{small} {large}");
     }
 
     #[test]
