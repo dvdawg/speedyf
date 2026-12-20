@@ -1,6 +1,7 @@
 /** Markup's state for the window: whether review mode is on, each open
  * PDF's review (loaded with `markup_load`, saved a moment after every
- * change with `markup_save`), the comment being written, and what the
+ * change with `markup_save`), its comments' way from one version of the
+ * document to the next (versions.md sec. 3.5), the comment being written, and what the
  * labels are worked out from.
  *
  * Review mode is window-level, like the reader's drawer: it stays on while
@@ -10,7 +11,7 @@
 import { batch, createEffect, createRoot, createSignal, untrack } from 'solid-js';
 import { createStore, produce, unwrap } from 'solid-js/store';
 import { engine } from '../../lib/transport/engine';
-import { activeTab } from '../../stores/tabsStore';
+import { activeTab, tabsStore } from '../../stores/tabsStore';
 import { flashStatus } from '../../stores/statusMessage';
 import { revealPlace } from '../../stores/revealStore';
 import {
@@ -32,6 +33,8 @@ import { equationToken } from '../extensions/editorHost';
 import { equationBlocksFor } from '../extensions/equationBlocks';
 import { piecesUnderQuads } from '../../lib/text/piecesUnder';
 import { quadBox } from './quoteBackfill';
+import { applyPlace, enoughFound, toEngineAnchor } from './carry';
+import type { PlacedAnchor } from '../../types/engine';
 import { plausibleQuoteTex, texParses } from './quoteTexCheck';
 import { closeReaderPane } from '../extensions/surfaces';
 import { docStatements } from '../extensions/paperDocs';
@@ -114,7 +117,16 @@ export type ReviewStatus = 'loading' | 'ready' | 'failed';
 interface ReviewEntry {
   status: ReviewStatus;
   doc: MarkupDoc;
+  /** What it is saved under; null until it is read for a new version. */
+  key: string | null;
+  /** The review of another file that was at this path, on offer. */
+  earlier: MarkupDoc | null;
+  /** Tells one version of the document from the next, so an answer about
+   * the one before is not taken for this one. */
+  version: number;
 }
+
+let versions = 0;
 
 const [reviews, setReviews] = createStore<Record<string, ReviewEntry>>({});
 
@@ -128,14 +140,253 @@ export function reviewFor(path: string | null): ReviewEntry | null {
   return path ? (reviews[path] ?? null) : null;
 }
 
-/** Read a document's review from the backend, once. */
-export function ensureLoaded(path: string): void {
+/** Read a document's review from the backend, once. `announce`: say so in
+ * the status bar when it turns out to be another document's. */
+export function ensureLoaded(path: string, announce = false): void {
   if (untrack(() => reviews[path])) return;
-  setReviews(path, { status: 'loading', doc: emptyMarkup() });
+  const version = ++versions;
+  setReviews(path, { status: 'loading', doc: emptyMarkup(), key: null, earlier: null, version });
   transport
     .load(path)
-    .then((json) => setReviews(path, { status: 'ready', doc: parseMarkup(json) }))
-    .catch(() => setReviews(path, 'status', 'failed'));
+    .then((stored) => {
+      if (versionOf(path) !== version) return;
+      setReviews(path, { status: 'ready', doc: parseMarkup(stored.json), key: stored.key });
+      if (stored.earlier) void tryEarlier(path, parseMarkup(stored.earlier), announce);
+    })
+    .catch(() => {
+      if (versionOf(path) === version) setReviews(path, 'status', 'failed');
+    });
+}
+
+/* ---- from one version to the next ---- */
+
+const DESCRIBE_MS = 1000;
+const SETTLE_MS = 1000;
+const PLACE_MS = 1500;
+
+const versionOf = (path: string) => untrack(() => reviews[path]?.version);
+
+/** The open document at `path`. */
+function docIdAt(path: string): number | null {
+  const tab = tabsStore.state.tabs.find((t) => {
+    const doc = t.documentStore.state;
+    return doc.loaded && doc.path === path;
+  });
+  return tab ? tab.documentStore.state.docId : null;
+}
+
+type Places = (PlacedAnchor | null)[];
+
+/** Each anchor's place in `docId`; null when the engine could not look. */
+async function placesIn(docId: number | null, anchors: readonly Anchor[]): Promise<Places | null> {
+  if (anchors.length === 0) return [];
+  if (docId === null) return null;
+  try {
+    const places = await engine.placeAnchors(docId, anchors.map(toEngineAnchor));
+    return places.length === anchors.length ? places : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `work`, or undefined when it fails or takes longer than `ms`. */
+function within<T>(ms: number, work: Promise<T>): Promise<T | undefined> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), ms);
+    const done = (value: T | undefined) => {
+      clearTimeout(timer);
+      resolve(value);
+    };
+    work.then(done, () => done(undefined));
+  });
+}
+
+/** Copies an earlier review into the one at `path`, beside what is there. */
+function bringIn(path: string, old: MarkupDoc, places: Places | null): void {
+  change(path, (doc) => {
+    const known = new Set(doc.comments.map((c) => c.id));
+    old.comments.forEach((comment, i) => {
+      if (known.has(comment.id)) return;
+      const copy = structuredClone(unwrap(comment));
+      applyPlace(copy, places?.[i] ?? null);
+      doc.comments.push(copy);
+    });
+    if (!doc.summary.trim()) doc.summary = old.summary;
+  });
+  setReviews(path, 'earlier', null);
+}
+
+/** The path's last review was of a file with another identity: a version of
+ * this one when its comments are found here, else only offered. */
+async function tryEarlier(path: string, old: MarkupDoc, announce: boolean): Promise<void> {
+  if (old.comments.length === 0 && !old.summary.trim()) return;
+  const version = versionOf(path);
+  const places = await placesIn(
+    docIdAt(path),
+    old.comments.map((c) => c.anchor)
+  );
+  if (versionOf(path) !== version) return;
+  if (places && enoughFound(old.comments, places)) {
+    bringIn(path, old, places);
+    return;
+  }
+  setReviews(path, 'earlier', old);
+  if (announce) {
+    flashStatus('Comments from an earlier file at this path', {
+      ms: 20_000,
+      action: { label: 'Bring over', run: () => void bringOver(path) },
+    });
+  }
+}
+
+/** Take over the earlier review on offer, whatever of it has a place here. */
+export async function bringOver(path: string): Promise<void> {
+  const old = untrack(() => reviews[path]?.earlier);
+  if (!old) return;
+  const version = versionOf(path);
+  const places = await placesIn(
+    docIdAt(path),
+    old.comments.map((c) => c.anchor)
+  );
+  if (versionOf(path) !== version) return bringOver(path);
+  if (untrack(() => reviews[path]?.earlier) === old) bringIn(path, old, places);
+}
+
+/** Read what `comment` is found by, quietly, for when the document changes. */
+function describeLater(path: string, anchor: Anchor): void {
+  const docId = docIdAt(path);
+  if (docId === null) return;
+  engine
+    .describeAnchors(docId, [toEngineAnchor(anchor)])
+    .then(([place]) => {
+      // One that came with a newer version is better.
+      if (place && !anchor.place) patchAnchor(path, anchor, { place });
+    })
+    .catch(() => undefined);
+}
+
+/** Get the review at `path` ready for `newDoc`, another version of `oldDoc`;
+ * both are open. Takes a few seconds at most. The answer moves it, and is
+ * called in the same turn as the documents are swapped; not calling it
+ * leaves everything as it was.
+ *
+ * `related`: the two are known to be the same document. Otherwise it must
+ * show in the comments, or they are only offered. */
+export async function prepareCarry(
+  path: string,
+  oldDoc: number,
+  newDoc: number,
+  related: boolean
+): Promise<() => void> {
+  const entry = untrack(() => reviews[path]);
+  if (!entry) return () => undefined;
+  const written = () => {
+    const d = untrack(draft);
+    return d?.path === path ? d : null;
+  };
+  const readAgain = (announce: boolean) => {
+    clearTimeout(saveTimers.get(path));
+    saveTimers.delete(path);
+    const d = written();
+    batch(() => {
+      if (d) setDraft({ ...d, unplaced: true });
+      setReviews(path, undefined!);
+      ensureLoaded(path, announce);
+    });
+  };
+  if (entry.status !== 'ready') return () => readAgain(false);
+
+  const comments = [...untrack(() => entry.doc.comments)];
+  const draftAnchor = written()?.anchor ?? null;
+  const anchors = [...comments.map((c) => unwrap(c.anchor)), ...(draftAnchor ? [draftAnchor] : [])];
+
+  // What an anchor is known by is read from the document it was made on.
+  const bare = anchors.filter(
+    (a, i) => !a.place && !(i < comments.length ? comments[i]! : written())?.unplaced
+  );
+  if (bare.length > 0) {
+    const places = await within(
+      DESCRIBE_MS,
+      engine.describeAnchors(oldDoc, bare.map(toEngineAnchor))
+    );
+    places?.forEach((place, i) => {
+      const anchor = bare[i]!;
+      if (!place || anchor.place) return;
+      if (anchor === draftAnchor) anchor.place = place;
+      else patchAnchor(path, anchor, { place });
+    });
+  }
+  // The old version's review is written down before anything moves.
+  const kept = (await within(SETTLE_MS, writeNow(path))) === true;
+  if (comments.length === 0 && !draftAnchor && kept && !entry.doc.summary.trim()) {
+    return () => readAgain(false);
+  }
+
+  const ids = new Map(comments.map((c, i) => [c.id, i]));
+  let places: Places | null | undefined;
+  const placing = placesIn(newDoc, anchors).then((found) => (places = found));
+  await within(PLACE_MS, placing);
+
+  return () => {
+    if (!related && kept && !(places && enoughFound(comments, places))) {
+      readAgain(true);
+      return;
+    }
+    const version = ++versions;
+    const oldKey = entry.key;
+    const d = written();
+    batch(() => {
+      setReviews(path, { key: null, version });
+      setReviews(
+        path,
+        'doc',
+        produce((doc) => {
+          for (const c of doc.comments) applyPlace(c, places?.[ids.get(c.id) ?? -1] ?? null);
+        })
+      );
+      if (d) {
+        const place = d.anchor === draftAnchor ? places?.[comments.length] : null;
+        const moved = { anchor: d.anchor, ...(d.unplaced ? { unplaced: true as const } : {}) };
+        applyPlace(moved, place ?? null);
+        setDraft({ ...d, unplaced: !!moved.unplaced });
+      }
+    });
+    takeKey(path, oldKey);
+    // A long document: they are unplaced until it has been read.
+    if (places !== undefined) return;
+    void placing.then((late) => {
+      if (!late || versionOf(path) !== version) return;
+      const last = written();
+      if (last && last.unplaced && last.anchor === draftAnchor && late[comments.length]) {
+        applyPlace({ anchor: last.anchor }, late[comments.length]!);
+        setDraft({ ...last, unplaced: false });
+      }
+      change(path, (doc) => {
+        for (const c of doc.comments) {
+          const place = late[ids.get(c.id) ?? -1];
+          if (c.unplaced && place) applyPlace(c, place);
+        }
+      });
+    });
+  };
+}
+
+/** Read the key of the version now at `path`, and save its review there. */
+function takeKey(path: string, oldKey: string | null): void {
+  const version = versionOf(path);
+  transport.load(path).then(
+    (stored) => {
+      if (versionOf(path) !== version) return;
+      setReviews(path, 'key', stored.key);
+      change(path, (doc) => {
+        // This very file was reviewed before: nothing in it is written over.
+        if (stored.key === oldKey || !stored.json) return;
+        const known = new Set(doc.comments.map((c) => c.id));
+        doc.comments.push(...parseMarkup(stored.json).comments.filter((c) => !known.has(c.id)));
+      });
+    },
+    () => undefined // the next save asks again
+  );
 }
 
 /** For tests: forget every review and the state around it. */
@@ -158,18 +409,29 @@ const SAVE_DELAY_MS = 500;
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let saveFailed = false;
 
-function writeNow(path: string): void {
+/** True once it is written down. */
+function writeNow(path: string): Promise<boolean> {
+  clearTimeout(saveTimers.get(path));
   saveTimers.delete(path);
   const entry = untrack(() => reviews[path]);
-  if (!entry || entry.status !== 'ready') return;
-  transport.save(path, serializeMarkup(unwrap(entry.doc))).then(
+  if (!entry || entry.status !== 'ready') return Promise.resolve(false);
+  if (entry.key === null) {
+    takeKey(path, null);
+    return Promise.resolve(false);
+  }
+  return transport.save(path, entry.key, serializeMarkup(unwrap(entry.doc))).then(
     () => {
       saveFailed = false;
+      return true;
     },
     (err: unknown) => {
-      if (saveFailed) return;
-      saveFailed = true;
-      flashStatus(`Could not save the review: ${err instanceof Error ? err.message : String(err)}`);
+      if (!saveFailed) {
+        saveFailed = true;
+        flashStatus(
+          `Could not save the review: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+      return false;
     }
   );
 }
@@ -178,16 +440,13 @@ function scheduleSave(path: string): void {
   clearTimeout(saveTimers.get(path));
   saveTimers.set(
     path,
-    setTimeout(() => writeNow(path), SAVE_DELAY_MS)
+    setTimeout(() => void writeNow(path), SAVE_DELAY_MS)
   );
 }
 
 /** Write every review waiting out its delay now. */
 export function flushSaves(): void {
-  for (const [path, timer] of [...saveTimers]) {
-    clearTimeout(timer);
-    writeNow(path);
-  }
+  for (const path of [...saveTimers.keys()]) void writeNow(path);
 }
 
 /** Change a document's review and save it a moment later. A review that
@@ -222,6 +481,7 @@ export function deleteComment(path: string, id: string): void {
   const at = entry?.doc.comments.findIndex((c) => c.id === id) ?? -1;
   if (!entry || at < 0) return;
   const removed = structuredClone(unwrap(entry.doc.comments[at]!));
+  const version = entry.version;
   if (editing() === id) setEditing(null);
   change(path, (doc) => {
     doc.comments.splice(at, 1);
@@ -231,7 +491,10 @@ export function deleteComment(path: string, id: string): void {
       label: 'Undo',
       run: () =>
         change(path, (doc) => {
-          if (!doc.comments.some((c) => c.id === removed.id)) doc.comments.push(removed);
+          if (doc.comments.some((c) => c.id === removed.id)) return;
+          // It was placed in a version that is gone.
+          if (versionOf(path) !== version) removed.unplaced = true;
+          doc.comments.push(removed);
         }),
     },
   });
@@ -255,6 +518,8 @@ export interface Draft {
   /** Text to start from (a suggestion's citation). */
   body?: string;
   quickmark?: string | null;
+  /** Its words are not found in the version now open. */
+  unplaced?: boolean;
 }
 
 const [draft, setDraft] = createSignal<Draft | null>(null);
@@ -460,6 +725,7 @@ function patchAnchor(
  * anchor, not a typo fix (whose words are struck as printed). */
 export function quotesText(comment: MarkupComment): boolean {
   return (
+    !comment.unplaced &&
     comment.kind !== 'typo' &&
     !!comment.anchor.quads?.length &&
     !comment.anchor.rect &&
@@ -600,13 +866,44 @@ export function commitDraft(result: DraftResult): string | null {
     replacement: d.mode === 'typo' ? (result.replacement ?? '').trim() : null,
     quickmark: result.quickmark,
     created: Date.now(),
+    ...(d.unplaced ? { unplaced: true as const } : {}),
   };
   if (!addComment(d.path, comment)) {
     flashStatus('The review is still loading; try again in a moment');
     return null;
   }
   setDraft(null);
+  if (!comment.unplaced && !d.anchor.place) describeLater(d.path, d.anchor);
   return comment.id;
+}
+
+/** Put an unplaced comment on the words now selected. */
+export function placeOnSelection(path: string, id: string): boolean {
+  const doc = activeTab()?.documentStore.state;
+  settleSelectionNow();
+  const geometry = selectedGeometry();
+  const quote = selectedText().replace(/\s+/g, ' ').trim();
+  const page = geometry ? doc?.pages[geometry.page] : undefined;
+  const quads = geometry && page ? quadsFromRects(geometry.rects, page.heightPt) : [];
+  const usable =
+    doc?.path === path && geometry?.docId === doc.docId && quote !== '' && quads.length > 0;
+  if (!usable || !page || page.srcIndex === null) {
+    flashStatus('Select the words the comment is about first');
+    return false;
+  }
+  const anchor: Anchor = { page: page.srcIndex, quads, rect: null, quote };
+  const placed = change(path, (review) => {
+    const c = review.comments.find((x) => x.id === id);
+    if (!c) return;
+    c.anchor = anchor;
+    delete c.unplaced;
+  });
+  if (!placed) return false;
+  document.getSelection()?.removeAllRanges();
+  describeLater(path, anchor);
+  const comment = untrack(() => reviews[path]?.doc.comments.find((c) => c.id === id));
+  if (comment) void rereadQuote(path, comment);
+  return true;
 }
 
 export function cancelDraft(): void {
@@ -619,7 +916,7 @@ export function cancelDraft(): void {
 export function revealComment(comment: MarkupComment): void {
   const tab = activeTab();
   const doc = tab?.documentStore.state;
-  if (!tab || !doc?.loaded) return;
+  if (!tab || !doc?.loaded || comment.unplaced) return;
   const index = layoutIndexOf(doc, comment.anchor.page);
   if (index === null) return;
   const height = doc.pages[index]?.heightPt ?? 0;
@@ -683,6 +980,7 @@ export async function settleLabelSources(comments: readonly MarkupComment[]): Pr
 function proofPages(comments: readonly MarkupComment[]): number[] {
   const pages = new Set<number>();
   for (const c of comments) {
+    if (c.unplaced) continue;
     for (let p = Math.max(0, c.anchor.page - PROOF_LOOKBACK); p <= c.anchor.page; p++) pages.add(p);
   }
   return [...pages].sort((a, b) => a - b);

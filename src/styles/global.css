@@ -9370,7 +9370,11 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   cursor: default;
 }
 
-.mk-card-where:hover {
+.mk-card-place {
+  margin: 2px 0 0 -6px;
+}
+
+.mk-card-where:hover:enabled {
   color: var(--ink);
 }
 

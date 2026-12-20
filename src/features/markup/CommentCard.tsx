@@ -50,11 +50,12 @@ function TextQuote(props: { anchor: Anchor }) {
 }
 
 /** The words a comment is about: as text, with their math typeset. A
- * region, which has no words, is shown as the page draws it. */
-function Quote(props: { anchor: Anchor }) {
+ * region, which has no words, is shown as the page draws it, if it is still
+ * there. */
+function Quote(props: { anchor: Anchor; unplaced: boolean }) {
   return (
     <Show
-      when={props.anchor.rect && !props.anchor.quote.trim()}
+      when={!props.unplaced && props.anchor.rect && !props.anchor.quote.trim()}
       fallback={<TextQuote anchor={props.anchor} />}
     >
       <QuoteCrop
@@ -76,6 +77,8 @@ interface Props {
   onDelete: () => void;
   /** Read the quote's math again from the page. */
   onReread?: () => void;
+  /** Put an unplaced comment on the selected words. */
+  onPlace?: () => void;
   onKind: (kind: CommentKind) => void;
   onSave: (result: EditorResult) => void;
   onCancel: () => void;
@@ -140,7 +143,8 @@ export default function CommentCard(props: Props) {
         <button
           type="button"
           class="mk-card-where"
-          title="Show on the page"
+          title={c().unplaced ? 'Not found in this version' : 'Show on the page'}
+          disabled={c().unplaced}
           onClick={() => props.onOpen()}
         >
           <LabelLine parts={labelParts(props.entry.label, false)} />
@@ -187,7 +191,7 @@ export default function CommentCard(props: Props) {
               </div>
             </Show>
             <Show when={!typoFix() && (c().anchor.quote.trim() || c().anchor.rect)}>
-              <Quote anchor={c().anchor} />
+              <Quote anchor={c().anchor} unplaced={!!c().unplaced} />
             </Show>
             <Show when={body()}>
               {(html) => (
@@ -199,11 +203,26 @@ export default function CommentCard(props: Props) {
             <Show when={!body() && !typoFix()}>
               <div class="mk-dim">{KIND_LABEL[c().kind]}</div>
             </Show>
+            <Show when={c().unplaced && props.onPlace}>
+              <button
+                type="button"
+                class="mk-text-btn mk-card-place"
+                title="Select the words it is about, then click here"
+                // Pressing it must not take the selection away.
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  props.onPlace?.();
+                }}
+              >
+                Place on selection
+              </button>
+            </Show>
           </div>
         }
       >
         <Show when={!typoFix() && (c().anchor.quote.trim() || c().anchor.rect)}>
-          <Quote anchor={c().anchor} />
+          <Quote anchor={c().anchor} unplaced={!!c().unplaced} />
         </Show>
         <CommentEditor
           mode={c().kind === 'typo' && c().replacement !== null ? 'typo' : 'comment'}

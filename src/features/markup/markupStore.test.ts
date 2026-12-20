@@ -48,6 +48,7 @@ vi.mock('../../lib/transport/engine', () => ({
     getTextLayout: async () => ({ src: 0, runs: layoutRuns, charCount: 0 }),
     libraryPapers: async () => ({ rows: [], total: 0 }),
     onLibraryChanged: async () => () => {},
+    describeAnchors: async (_d: number, a: unknown[]) => a.map(() => null),
   },
 }));
 /** The page's text runs, as the engine would give them. */
@@ -115,9 +116,9 @@ beforeEach(() => {
   store.setMarkupTransport({
     load: async () => {
       if (failLoad) throw new Error('unreadable');
-      return stored;
+      return { key: 'id-1-2', json: stored, earlier: null };
     },
-    save: async (_path, json) => {
+    save: async (_path, _key, json) => {
       saved.push(json);
     },
     exportPdf: async () => ({ path: '', pages: 0, links: 0 }),

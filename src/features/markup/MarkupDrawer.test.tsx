@@ -23,6 +23,8 @@ vi.mock('../../lib/transport/engine', () => ({
     getTextLayout: async () => ({ src: 0, runs: [], charCount: 0 }),
     libraryPapers: async () => ({ rows: [], total: 0 }),
     onLibraryChanged: async () => () => {},
+    describeAnchors: async (_d: number, a: unknown[]) => a.map(() => null),
+    placeAnchors: (...args: unknown[]) => placeAnchors(...args),
   },
 }));
 vi.mock('./mathHtml', () => ({ loadMath: async () => {}, mathRenderer: () => null }));
@@ -64,10 +66,20 @@ function comment(id: string, page: number, top: number, over: Partial<MarkupComm
 }
 
 let stored: string | null = null;
+let earlier: string | null = null;
+let selected: { docId: number; page: number; rects: [number, number, number, number][] } | null =
+  null;
+vi.mock('../../stores/selectionStore', () => ({
+  selectedGeometry: () => selected,
+  selectedText: () => (selected ? 'new words' : ''),
+  selectedPieces: () => [],
+  settleSelectionNow: () => {},
+}));
+const placeAnchors = vi.fn();
 
 beforeEach(async () => {
   store.setMarkupTransport({
-    load: async () => stored,
+    load: async () => ({ key: 'id-1-1', json: stored, earlier }),
     save: async () => {},
     exportPdf: async () => ({ path: '', pages: 0, links: 0 }),
   });
@@ -96,6 +108,8 @@ afterEach(() => {
   setActiveId(null);
   jumpToAnchor.mockClear();
   stored = null;
+  earlier = null;
+  selected = null;
 });
 
 async function open() {
@@ -187,6 +201,55 @@ describe('MarkupDrawer', () => {
     fireEvent.click(screen.getByTitle('Show on the page'));
     expect(jumpToAnchor).toHaveBeenCalled();
     expect(jumpToAnchor.mock.calls[0]![2]).toBe(1);
+  });
+
+  it('keeps comments without a place in a group at the end, to be placed by hand', async () => {
+    stored = JSON.stringify({
+      version: 1,
+      summary: '',
+      comments: [
+        comment('lost', 0, 100, { unplaced: true }),
+        comment('a', 1, 100),
+        comment('area', 0, 100, {
+          unplaced: true,
+          anchor: { page: 0, quads: null, rect: { x: 1, y: 1, w: 9, h: 9 }, quote: '' },
+        }),
+      ],
+    });
+    await open();
+    const titles = () =>
+      [...document.querySelectorAll('.mk-group-title')].map((h) => h.textContent?.trim());
+    expect(titles()).toEqual(['Front matter', 'Unplaced']);
+    expect(screen.getByRole('article', { name: 'Comment 1' }).textContent).toContain('Body a');
+    const cards = screen.getAllByRole('article');
+    const lost = cards.find((c) => c.dataset.comment === 'lost')!;
+    expect(lost.textContent).toContain('was on p. 1');
+    expect(lost.textContent).toContain('q lost');
+    // Not cut from a page it is no longer on.
+    expect(cards.find((c) => c.dataset.comment === 'area')!.querySelector('img')).toBeNull();
+
+    const place = within(lost).getByRole('button', { name: 'Place on selection' });
+    fireEvent.click(place);
+    expect(store.reviewFor(PATH)!.doc.comments[0]!.unplaced).toBe(true);
+    selected = { docId: 3, page: 2, rects: [[72, 200, 50, 10]] };
+    fireEvent.click(place);
+    const c = store.reviewFor(PATH)!.doc.comments[0]!;
+    expect(c.unplaced).toBeUndefined();
+    expect(c.anchor).toMatchObject({ page: 2, quote: 'new words' });
+    expect(c.body).toBe('Body lost');
+  });
+
+  it('offers the comments of another file that was at this path', async () => {
+    earlier = JSON.stringify({ version: 1, summary: '', comments: [comment('old', 0, 100)] });
+    placeAnchors.mockResolvedValue([null]);
+    await open();
+    expect(screen.queryAllByRole('article')).toHaveLength(0);
+    expect(document.body.textContent).toContain('Comments from an earlier file at this path');
+    fireEvent.click(screen.getByRole('button', { name: 'Bring over' }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(document.querySelector('.mk-group-title')?.textContent).toContain('Unplaced');
+    expect(screen.queryByRole('button', { name: 'Bring over' })).toBeNull();
   });
 
   it('starts Overall from the counts', async () => {

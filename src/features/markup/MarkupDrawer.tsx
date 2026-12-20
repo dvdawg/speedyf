@@ -23,6 +23,7 @@ import {
   activePath,
   beginCommentAt,
   beginRegion,
+  bringOver,
   cancelDraft,
   commitDraft,
   deleteComment,
@@ -32,6 +33,7 @@ import {
   flashCard,
   kindFilter,
   labelContext,
+  placeOnSelection,
   reviewFor,
   rereadQuote,
   reviewing,
@@ -80,6 +82,7 @@ function Drawer(props: { path: string }) {
         replacement: d.mode === 'typo' ? '' : null,
         quickmark: d.quickmark ?? null,
         created: Number.MAX_SAFE_INTEGER,
+        ...(d.unplaced ? { unplaced: true as const } : {}),
       });
     }
     const ctx = labelContext(all);
@@ -176,6 +179,19 @@ function Drawer(props: { path: string }) {
             ready={review()?.status === 'ready'}
           />
 
+          <Show when={review()?.earlier}>
+            <p class="mk-note-line">
+              Comments from an earlier file at this path{' '}
+              <button
+                type="button"
+                class="mk-text-btn is-primary"
+                onClick={() => void bringOver(props.path)}
+              >
+                Bring over
+              </button>
+            </p>
+          </Show>
+
           <Show when={comments().length > 0}>
             <div class="mk-filter" role="group" aria-label="Show comments of kind">
               <button
@@ -253,6 +269,9 @@ function Drawer(props: { path: string }) {
                                   onEdit={() => editComment(id)}
                                   onDelete={() => deleteComment(props.path, id)}
                                   onReread={() => void rereadQuote(props.path, entry().comment)}
+                                  onPlace={() => {
+                                    if (placeOnSelection(props.path, id)) flashCard(id);
+                                  }}
                                   onKind={(kind) => updateComment(props.path, id, { kind })}
                                   onSave={(r) => save(id, r)}
                                   onCancel={() =>
