@@ -624,11 +624,22 @@ pub fn drawn_figures(
     page_w_pt: f32,
     page_h_pt: f32,
 ) -> Vec<(CaptionBlock, Art)> {
+    let mut out = drawn_floats(runs, drawn, page_w_pt, page_h_pt);
+    out.retain(|(block, _)| !block.table_like);
+    out
+}
+
+/// As `drawn_figures`, with the tables that have rules.
+pub fn drawn_floats(
+    runs: &[TextRun],
+    drawn: &[Drawing],
+    page_w_pt: f32,
+    page_h_pt: f32,
+) -> Vec<(CaptionBlock, Art)> {
     let page = Page::new(runs, drawn, page_w_pt, page_h_pt);
     page.blocks
         .into_iter()
         .zip(page.art)
-        .filter(|(block, _)| !block.table_like)
         .filter_map(|(block, art)| Some((block, art?)))
         .collect()
 }

@@ -8,17 +8,21 @@
 use super::artwork::{area, overlap, Bounds, Drawing};
 use super::compare::{ChangeKind, ChangeLine, Comparison, DocChange};
 use super::doctext::{union, Box4, DocText};
-use super::floats::drawn_figures;
+use super::floats::drawn_floats;
 use super::picture::{same_length, unlike, Raster, Unlike};
 use super::types::TextRun;
 use std::collections::HashSet;
 
-/// The figures of a page that have a drawing, and not only a table's rules.
+/// The figures of a page that have a drawing, and not only a table's rules;
+/// and its tables that have rules.
 pub fn of_page(page: u32, size: [f32; 2], runs: &[TextRun], drawn: &[Drawing]) -> Vec<Figure> {
     let h = size[1];
-    drawn_figures(runs, drawn, size[0], h)
+    drawn_floats(runs, drawn, size[0], h)
         .into_iter()
-        .filter(|(_, art)| {
+        .filter(|(c, art)| {
+            if c.table_like {
+                return true;
+            }
             let [x0, y0, x1, y1] = art.at;
             let (w, tall) = (0.2 * (x1 - x0), 0.2 * (y1 - y0));
             drawn.iter().any(|d| {
@@ -41,6 +45,7 @@ pub fn of_page(page: u32, size: [f32; 2], runs: &[TextRun], drawn: &[Drawing]) -
                 caption: flipped(caption, h),
                 at: flipped(art.at, h),
                 panels: art.panels.iter().map(|&p| flipped(p, h)).collect(),
+                table: c.table_like,
             }
         })
         .collect()
@@ -55,6 +60,7 @@ pub fn see(
 ) -> Vec<(usize, usize, Option<bool>)> {
     pairs(old, new)
         .into_iter()
+        .filter(|&(i, _)| !old[i].table)
         .map(|(i, j)| {
             let seen = look(&old[i], &new[j], &mut draw);
             (i, j, seen.map(|u| u.is_change()))
@@ -75,6 +81,8 @@ pub struct Figure {
     pub at: Box4,
     /// Each of its drawings that stands apart, without labels.
     pub panels: Vec<Box4>,
+    /// A table: compared by its rows (`table_changes`), not looked at.
+    pub table: bool,
 }
 
 /// How alike two captions are for their figures to be one, with
@@ -99,7 +107,7 @@ pub fn pairs(old: &[Figure], new: &[Figure]) -> Vec<(usize, usize)> {
     };
     let mut all: Vec<(f32, usize, usize)> = (old.iter().enumerate())
         .flat_map(|(i, g)| (new.iter().enumerate()).map(move |(j, f)| (like(g, f), i, j)))
-        .filter(|&(like, ..)| like > ONE)
+        .filter(|&(like, i, j)| like > ONE && old[i].table == new[j].table)
         .collect();
     // The most alike first.
     all.sort_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2))));
@@ -173,13 +181,13 @@ fn in_order(panels: &[Box4]) -> Vec<Box4> {
     out
 }
 
-fn middle_in(at: Box4, of: Box4) -> bool {
+pub(super) fn middle_in(at: Box4, of: Box4) -> bool {
     let (x, y) = ((of[0] + of[2]) / 2.0, (of[1] + of[3]) / 2.0);
     x > at[0] - 2.0 && x < at[2] + 2.0 && y > at[1] - 2.0 && y < at[3] + 2.0
 }
 
 /// Whether all a change marks on these lines is inside `at`.
-fn all_in(lines: &[ChangeLine], page: u32, at: &[Box4]) -> bool {
+pub(super) fn all_in(lines: &[ChangeLine], page: u32, at: &[Box4]) -> bool {
     lines.iter().all(|line| {
         let words: &[Box4] = if line.words.is_empty() {
             std::slice::from_ref(&line.at)
@@ -188,6 +196,43 @@ fn all_in(lines: &[ChangeLine], page: u32, at: &[Box4]) -> bool {
         };
         line.page == page && words.iter().all(|&w| at.iter().any(|&at| middle_in(at, w)))
     })
+}
+
+/// Whether all a change marks is in a float: on the new page when it marks
+/// anything there, else on the old one. What it took from elsewhere to put
+/// there goes with it.
+pub(super) fn ours(c: &DocChange, old: (u32, &[Box4]), new: (u32, &[Box4])) -> bool {
+    if c.new_lines.is_empty() {
+        !c.old_lines.is_empty() && all_in(&c.old_lines, old.0, old.1)
+    } else {
+        all_in(&c.new_lines, new.0, new.1)
+    }
+}
+
+/// What a change that runs into a float marks there is the float's to say:
+/// its lines there are left out of it, and a change with none left goes.
+pub(super) fn trim(out: &mut Comparison, old: (u32, &[Box4]), new: (u32, &[Box4])) {
+    let off = |lines: &mut Vec<ChangeLine>, (page, at): (u32, &[Box4])| {
+        lines.retain(|line| !all_in(std::slice::from_ref(line), page, at));
+    };
+    out.changes.retain_mut(|c| {
+        if c.figure {
+            return true;
+        }
+        let had = c.new_lines.len() + c.old_lines.len();
+        off(&mut c.new_lines, new);
+        off(&mut c.old_lines, old);
+        if let Some(first) = c.new_lines.first() {
+            (c.page, c.at) = (first.page, first.at);
+        }
+        if c.kind == ChangeKind::Changed && c.old_lines.is_empty() {
+            c.kind = ChangeKind::Added;
+        } else if c.kind == ChangeKind::Changed && c.new_lines.is_empty() {
+            c.kind = ChangeKind::Removed;
+        }
+        had == c.new_lines.len() + c.old_lines.len()
+            || !(c.new_lines.is_empty() && c.old_lines.is_empty())
+    });
 }
 
 /// The words in a place, whatever their order.
@@ -208,7 +253,7 @@ fn reads(text: &str) -> bool {
 }
 
 /// The figure as a line of a change: across its column.
-fn as_line(doc: &DocText, figure: &Figure, at: Box4) -> ChangeLine {
+pub(super) fn as_line(doc: &DocText, figure: &Figure, at: Box4) -> ChangeLine {
     let column = (doc.lines.iter())
         .filter(|l| l.page == figure.page && !l.turned && middle_in(figure.caption, l.at))
         .map(|l| l.column)
@@ -236,13 +281,12 @@ pub fn tell(
             // A label was set anew, and that is what is said.
             continue;
         }
-        let within = take(out, |c| {
-            all_in(&c.old_lines, g.page, &[g.at]) && all_in(&c.new_lines, f.page, &[f.at])
-        });
+        let within = take(out, |c| ours(c, (g.page, &[g.at]), (f.page, &[f.at])));
         let Some((_, first)) = within else { continue };
         if !changed {
             continue;
         }
+        trim(out, (g.page, &[g.at]), (f.page, &[f.at]));
         let line = as_line(new, f, f.at);
         let change = DocChange {
             kind: ChangeKind::Changed,
@@ -262,23 +306,24 @@ pub fn tell(
     let paired =
         |side: usize, k: usize| seen.iter().any(|s| k == if side == 0 { s.0 } else { s.1 });
     for (side, doc) in [(0, old), (1, new)] {
-        for (_, f) in (doc.figures.iter().enumerate()).filter(|&(k, _)| !paired(side, k)) {
-            let of = |c: &DocChange| match side {
-                0 => (c.new_lines.is_empty(), c.old_lines.clone()),
-                _ => (c.old_lines.is_empty(), c.new_lines.clone()),
+        let unpaired = |&(k, f): &(usize, &Figure)| !f.table && !paired(side, k);
+        for (_, f) in doc.figures.iter().enumerate().filter(unpaired) {
+            let here: &[Box4] = &[f.at, f.caption];
+            let is = |c: &DocChange| match side {
+                0 => ours(c, (f.page, here), (f.page, &[])) && c.new_lines.is_empty(),
+                _ => ours(c, (f.page, &[]), (f.page, here)) && !c.new_lines.is_empty(),
             };
-            let place = out.changes.iter().find_map(|c| {
-                let (only, lines) = of(c);
-                (only && !lines.is_empty() && all_in(&lines, f.page, &[f.at, f.caption]))
-                    .then_some((c.page, c.at))
-            });
+            let place = (out.changes.iter())
+                .find(|c| !c.figure && is(c))
+                .map(|c| (c.page, c.at));
             let Some((page, at)) = place else { continue };
-            let Some((_, Some(first))) = take(out, |c| {
-                let (only, lines) = of(c);
-                only && all_in(&lines, f.page, &[f.at, f.caption])
-            }) else {
+            let Some((_, Some(first))) = take(out, is) else {
                 continue;
             };
+            match side {
+                0 => trim(out, (f.page, here), (f.page, &[])),
+                _ => trim(out, (f.page, &[]), (f.page, here)),
+            }
             let line = as_line(doc, f, union(f.at, f.caption));
             let (kind, page, at, old_lines, new_lines) = match side {
                 0 => (ChangeKind::Removed, page, at, vec![line], Vec::new()),
@@ -327,7 +372,7 @@ fn take(out: &mut Comparison, is: impl Fn(&DocChange) -> bool) -> Option<(usize,
 }
 
 /// Where a change goes among the others, in reading order.
-fn place_of(changes: &[DocChange], change: &DocChange) -> usize {
+pub(super) fn place_of(changes: &[DocChange], change: &DocChange) -> usize {
     let after = |c: &DocChange| {
         let side = c.at[0] >= change.at[2] - 4.0;
         let before = c.at[2] <= change.at[0] + 4.0;
@@ -355,6 +400,7 @@ mod tests {
             caption: [at[0], at[3] + 4.0, at[2], at[3] + 14.0],
             at,
             panels: vec![at],
+            table: false,
         }
     }
 
@@ -426,6 +472,7 @@ mod tests {
             ],
             renumbered: 0,
             no_text: Vec::new(),
+            names: Default::default(),
         }
     }
 
