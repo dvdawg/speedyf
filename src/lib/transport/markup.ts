@@ -97,6 +97,8 @@ export interface StoredMarkup {
   json: string | null;
   /** When nothing is: the review of the file that was last at this path. */
   earlier: string | null;
+  /** The fingerprint of the file's bytes: one key may go by for several. */
+  content: string | null;
 }
 
 export const markupApi = {

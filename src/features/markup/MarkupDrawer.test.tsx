@@ -22,6 +22,10 @@ vi.mock('../../lib/transport/engine', () => ({
   engine: {
     getTextLayout: async () => ({ src: 0, runs: [], charCount: 0 }),
     libraryPapers: async () => ({ rows: [], total: 0 }),
+    getOutline: async () => [
+      { title: '1 Introduction', page: 0, y: 700, children: [] },
+      { title: '2 Results', page: 2, y: 700, children: [] },
+    ],
     onLibraryChanged: async () => () => {},
     describeAnchors: async (_d: number, a: unknown[]) => a.map(() => null),
     placeAnchors: (...args: unknown[]) => placeAnchors(...args),
@@ -79,7 +83,7 @@ const placeAnchors = vi.fn();
 
 beforeEach(async () => {
   store.setMarkupTransport({
-    load: async () => ({ key: 'id-1-1', json: stored, earlier }),
+    load: async () => ({ key: 'id-1-1', json: stored, earlier, content: null }),
     save: async () => {},
     exportPdf: async () => ({ path: '', pages: 0, links: 0 }),
   });
@@ -250,6 +254,26 @@ describe('MarkupDrawer', () => {
     expect(screen.getAllByRole('article')).toHaveLength(1);
     expect(document.querySelector('.mk-group-title')?.textContent).toContain('Unplaced');
     expect(screen.queryByRole('button', { name: 'Bring over' })).toBeNull();
+  });
+
+  it('keeps what is being typed when the outline arrives', async () => {
+    stored = JSON.stringify({ version: 1, summary: '', comments: [comment('a', 1, 100)] });
+    await open();
+    const { structureStore } = tabsStore.state.tabs[0]!;
+    const box = () => document.querySelector<HTMLTextAreaElement>('.mk-textarea')!;
+    const start = { kind: 'comment' as const, body: '', quickmark: null };
+    for (const begin of [
+      () => store.editComment(PATH, 'a'),
+      () => store.beginCommentAt(PATH, comment('n', 1, 200).anchor, start),
+    ]) {
+      structureStore.reset();
+      begin();
+      const before = box();
+      fireEvent.input(before, { target: { value: 'half a thought' } });
+      structureStore.syncDocument(3);
+      await vi.waitFor(() => expect(box()).not.toBe(before));
+      expect(box().value).toBe('half a thought');
+    }
   });
 
   it('starts Overall from the counts', async () => {

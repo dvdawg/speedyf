@@ -39,6 +39,8 @@ let disk: Map<string, string>;
 let fileKey: string;
 let indexed: string | null;
 let saveWorks: boolean;
+/** The fingerprint of the file at the path. */
+let content: string | null;
 
 const known = (text: string): AnchorPlace => ({
   text,
@@ -80,11 +82,11 @@ const now = () => store.reviewFor(PATH)!.doc.comments;
 const onDisk = (key: string) => parseMarkup(disk.get(key)).comments;
 const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
-function open(docId: number) {
+function open(docId: number, path = PATH) {
   const tab = createTab();
   tab.documentStore.initFromMeta({
     docId,
-    path: PATH,
+    path,
     name: 'draft.pdf',
     pageCount: 4,
     sizes: Array.from({ length: 4 }, () => [612, 792, 0, 0, 0] as never),
@@ -100,6 +102,7 @@ function saveGate(hold: (done: () => void) => void) {
     key: fileKey,
     json: disk.get(fileKey) ?? null,
     earlier: null,
+    content,
   }));
   store.setMarkupTransport({
     load,
@@ -149,6 +152,7 @@ beforeEach(async () => {
   fileKey = 'id-a-4';
   indexed = null;
   saveWorks = true;
+  content = null;
   describeAnchors.mockImplementation(async (_d, a) => a.map((x) => known(x.quote)));
   placeAnchors.mockImplementation(finds());
   store.setMarkupTransport({
@@ -157,7 +161,7 @@ beforeEach(async () => {
       const json = disk.get(key) ?? null;
       if (json !== null) indexed = key;
       const earlier = json === null && indexed ? (disk.get(indexed) ?? null) : null;
-      return { key, json, earlier };
+      return { key, json, earlier, content };
     },
     save: async (_path, key, json) => {
       if (!saveWorks) throw new Error('disk full');
@@ -549,4 +553,211 @@ it('says when everything is written down', async () => {
   written();
   await flushed;
   expect(onDisk('id-a-4')[0]!.body).toBe('last words');
+});
+
+/* ---- saves that fail, and saves that cross ---- */
+
+it('tries a failed save again, and says while it still fails', async () => {
+  await begin();
+  saveWorks = false;
+  store.addComment(PATH, comment('one'));
+  await tick(600);
+  expect(await store.flushSaves()).toBe(false);
+  saveWorks = true;
+  expect(await store.flushSaves()).toBe(true);
+  expect(onDisk('id-a-4')).toHaveLength(1);
+});
+
+it('keeps a comment whose save had failed before the tab closed', async () => {
+  await begin();
+  saveWorks = false;
+  store.addComment(PATH, comment('one'));
+  await tick(600);
+  saveWorks = true;
+  leave();
+  await tick();
+  expect(onDisk('id-a-4')).toHaveLength(1);
+});
+
+it('keeps edits and deletions that could not be saved when the tab closed', async () => {
+  disk.set('id-a-4', review(comment('one'), comment('two')));
+  await begin();
+  saveWorks = false;
+  store.updateComment(PATH, 'one', { body: 'changed' });
+  store.deleteComment(PATH, 'two');
+  leave();
+  await tick();
+  expect(await store.flushSaves()).toBe(false);
+  saveWorks = true;
+  open(2);
+  await begin();
+  expect(now()).toMatchObject([{ id: 'one', body: 'changed' }]);
+  await tick(600);
+  expect(onDisk('id-a-4')).toMatchObject([{ id: 'one', body: 'changed' }]);
+});
+
+it('writes a comment under a key that could not be read until now', async () => {
+  disk.set('id-a-4', review(comment('one')));
+  await begin();
+  const load = vi.fn(async () => {
+    throw new Error('gone');
+  });
+  const save = vi.fn(async (_path: string, key: string, json: string) => void disk.set(key, json));
+  const exportPdf = async () => ({ path: '', pages: 0, links: 0 });
+  store.setMarkupTransport({ load, save, exportPdf });
+  await recompile('id-b-4', [1, 2]);
+  store.addComment(PATH, comment('late'));
+  store.setMarkupTransport({
+    load: async () => ({ key: fileKey, json: null, earlier: null, content: null }),
+    save,
+    exportPdf,
+  });
+  expect(await store.flushSaves()).toBe(true);
+  expect(onDisk('id-b-4').map((c) => c.id)).toEqual(['one', 'late']);
+});
+
+it('makes one save wait for the one before', async () => {
+  await begin();
+  const gates: (() => void)[] = [];
+  saveGate((done) => gates.push(done));
+  store.addComment(PATH, comment('one'));
+  void store.flushSaves();
+  store.addComment(PATH, comment('two'));
+  const flushed = store.flushSaves();
+  await tick();
+  expect(gates).toHaveLength(1);
+  gates[0]!();
+  await tick();
+  gates[1]!();
+  expect(await flushed).toBe(true);
+  expect(onDisk('id-a-4')).toHaveLength(2);
+});
+
+it('does not wait for ever for a disk that does not answer', async () => {
+  await begin();
+  saveGate(() => undefined);
+  store.addComment(PATH, comment('one'));
+  const flushed = store.flushSaves();
+  await tick(5000);
+  expect(await flushed).toBe(false);
+});
+
+/* ---- one file at two paths ---- */
+
+const COPY = '/papers/copy.pdf';
+const at = (path: string) => store.reviewFor(path)!.doc.comments;
+
+it('keeps the comments made on two paths of one file', async () => {
+  disk.set('id-a-4', review(comment('one')));
+  open(2, COPY);
+  await begin();
+  store.ensureLoaded(COPY);
+  await tick();
+  store.addComment(PATH, comment('here'));
+  store.addComment(COPY, comment('there'));
+  store.deleteComment(COPY, 'one');
+  expect(at(PATH).map((c) => c.id)).toEqual(['here', 'there']);
+  await tick(600);
+  expect(onDisk('id-a-4').map((c) => c.id)).toEqual(['here', 'there']);
+
+  // Not saved yet when its tab closes, nor when the other is opened.
+  store.updateComment(PATH, 'here', { body: 'last words' });
+  leave();
+  open(3);
+  store.ensureLoaded(PATH);
+  await tick();
+  expect(at(PATH)[0]!.body).toBe('last words');
+  await tick(600);
+  expect(onDisk('id-a-4')[0]!.body).toBe('last words');
+});
+
+it('gives each of two files with one key its own places', async () => {
+  content = 'bytes-1';
+  await begin();
+  content = 'bytes-2';
+  open(2, COPY);
+  store.ensureLoaded(COPY);
+  await tick();
+  placeAnchors.mockImplementation(finds('one'));
+  store.addComment(PATH, comment('one'));
+  store.addComment(PATH, comment('lost'));
+  await tick();
+  expect(at(PATH).map((c) => [c.anchor.page, !!c.unplaced])).toEqual([
+    [0, false],
+    [0, false],
+  ]);
+  expect(at(COPY).map((c) => [c.anchor.page, !!c.unplaced])).toEqual([
+    [1, false],
+    [0, true],
+  ]);
+  store.updateComment(COPY, 'one', { body: 'changed' });
+  expect(at(PATH)[0]).toMatchObject({ body: 'changed', anchor: { page: 0 } });
+});
+
+/* ---- one key, other bytes ---- */
+
+/** A review written for the file with these bytes, then closed. */
+async function reviewed(bytes: string, ...comments: MarkupComment[]) {
+  content = bytes;
+  await begin();
+  comments.forEach((c) => store.addComment(PATH, c));
+  await tick(600);
+  store.resetMarkupForTest();
+}
+
+it('places the comments again when the file was rebuilt under the same key', async () => {
+  await reviewed('bytes-1', comment('one'), comment('two'));
+  placeAnchors.mockImplementation(finds('one'));
+  content = 'bytes-2';
+  await begin();
+  expect(now().map((c) => [c.anchor.page, !!c.unplaced])).toEqual([
+    [1, false],
+    [0, true],
+  ]);
+  await tick(600);
+  store.resetMarkupForTest();
+  placeAnchors.mockClear();
+  await begin();
+  expect(placeAnchors).not.toHaveBeenCalled();
+  expect(now()[0]!.anchor.page).toBe(1);
+});
+
+it('offers them when the file under that key is another', async () => {
+  await reviewed('bytes-1', comment('one'));
+  content = 'bytes-2';
+  await begin();
+  expect(now()).toEqual([]);
+  expect(store.reviewFor(PATH)).toMatchObject({ offered: true });
+  expect(onDisk('id-a-4')).toHaveLength(1);
+});
+
+it('reads a review from before fingerprints as it always did', async () => {
+  disk.set('id-a-4', review(comment('one')));
+  content = 'bytes-2';
+  await begin();
+  expect(now()).toMatchObject([{ id: 'one', anchor: { page: 0 } }]);
+  expect(placeAnchors).not.toHaveBeenCalled();
+});
+
+it('leaves the places alone after its own save, and in a copy', async () => {
+  content = 'bytes-1';
+  await begin();
+  store.addComment(PATH, comment('one'));
+  content = 'bytes-2';
+  store.keepPlaces(PATH);
+  await tick(600);
+  await store.copyPlaces(PATH, COPY);
+  content = 'bytes-3';
+  open(2, COPY);
+  leave();
+  store.ensureLoaded(COPY);
+  await tick(600);
+  expect(at(COPY)).toMatchObject([{ id: 'one', anchor: { page: 0 } }]);
+  for (const bytes of ['bytes-1', 'bytes-2', 'bytes-3']) {
+    store.resetMarkupForTest();
+    content = bytes;
+    await begin();
+    expect(now()).toMatchObject([{ id: 'one', anchor: { page: 0 } }]);
+  }
+  expect(placeAnchors).not.toHaveBeenCalled();
 });

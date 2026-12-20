@@ -84,7 +84,7 @@ function Marks(props: Props) {
 
   const z = () => props.zoom;
   const open = (id: string) => {
-    editComment(null);
+    editComment(null, null);
     flashCard(id);
   };
 
@@ -143,7 +143,7 @@ function Marks(props: Props) {
             aria-label={`Comment ${b.mark.number}`}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={() => open(b.mark.id)}
-            onDblClick={() => editComment(b.mark.id)}
+            onDblClick={() => editComment(path(), b.mark.id)}
           >
             {b.mark.number}
           </button>

@@ -89,6 +89,9 @@ export interface MarkupDoc {
   /** A review of another file at the same path, not taken over yet: kept
    * with this one, which is now the last written for the path. */
   earlier?: MarkupDoc | null;
+  /** Fingerprints of the files the places are right in, the last one read
+   * last. Absent in reviews written before it. */
+  files?: string[];
 }
 
 export function emptyMarkup(): MarkupDoc {

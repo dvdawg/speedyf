@@ -6,7 +6,7 @@
  * `[@citekey]`, read as "[Jar97]". `$...$` is math, typeset live below the
  * box. For a typo fix the box takes the words that should replace the
  * struck ones. */
-import { createMemo, createSignal, For, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onMount, Show } from 'solid-js';
 import { atQuery, insertCitation, pickCandidates, type LibraryEntry } from './citations';
 import { renderBody } from './bodyHtml';
 import { loadMath, mathRenderer } from './mathHtml';
@@ -33,6 +33,8 @@ interface Props {
   /** The words a typo fix strikes. */
   quote: string;
   initial: EditorResult;
+  /** Called with what the box holds, as it changes. */
+  onTyped?: (typed: EditorResult) => void;
   onSave: (result: EditorResult) => void;
   onCancel: () => void;
 }
@@ -73,6 +75,14 @@ export default function CommentEditor(props: Props) {
   let fix: HTMLInputElement | undefined;
 
   void loadMath();
+  createEffect(() =>
+    props.onTyped?.({
+      body: body(),
+      kind: kind(),
+      quickmark: quickmark(),
+      replacement: props.mode === 'typo' ? replacement() : null,
+    })
+  );
 
   const grow = () => {
     field.style.height = 'auto';

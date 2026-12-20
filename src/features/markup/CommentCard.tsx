@@ -72,6 +72,9 @@ interface Props {
   editing: boolean;
   /** The comment being written, not yet kept. */
   draft?: boolean;
+  /** What its box said before the card was made anew. */
+  typed?: EditorResult | undefined;
+  onTyped: (typed: EditorResult) => void;
   onOpen: () => void;
   onEdit: () => void;
   onDelete: () => void;
@@ -227,12 +230,15 @@ export default function CommentCard(props: Props) {
         <CommentEditor
           mode={c().kind === 'typo' && c().replacement !== null ? 'typo' : 'comment'}
           quote={c().anchor.quote}
-          initial={{
-            body: c().body,
-            kind: c().kind,
-            quickmark: c().quickmark,
-            replacement: c().replacement,
-          }}
+          initial={
+            props.typed ?? {
+              body: c().body,
+              kind: c().kind,
+              quickmark: c().quickmark,
+              replacement: c().replacement,
+            }
+          }
+          onTyped={(r) => props.onTyped(r)}
           onSave={(r) => props.onSave(r)}
           onCancel={() => props.onCancel()}
         />

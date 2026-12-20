@@ -141,6 +141,7 @@ export function parseMarkup(json: string | null | undefined): MarkupDoc {
     version: MARKUP_VERSION,
     summary: str(o.summary),
     comments,
+    ...(Array.isArray(o.files) ? { files: o.files.filter((f) => typeof f === 'string') } : {}),
     ...(o.earlier ? { earlier: parseMarkup(JSON.stringify(o.earlier)) } : {}),
   };
 }
@@ -192,11 +193,12 @@ export function notIn(doc: MarkupDoc, old: MarkupDoc | null): MarkupDoc | null {
 }
 
 export function serializeMarkup(doc: MarkupDoc): string {
-  const { summary, comments, earlier } = doc;
+  const { summary, comments, earlier, files } = doc;
   return JSON.stringify({
     version: MARKUP_VERSION,
     summary,
     comments,
+    ...(files && files.length > 0 ? { files } : {}),
     ...(earlier && !isBlank(earlier) ? { earlier } : {}),
   });
 }

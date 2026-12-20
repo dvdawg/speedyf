@@ -116,7 +116,7 @@ beforeEach(() => {
   store.setMarkupTransport({
     load: async () => {
       if (failLoad) throw new Error('unreadable');
-      return { key: 'id-1-2', json: stored, earlier: null };
+      return { key: 'id-1-2', json: stored, earlier: null, content: null };
     },
     save: async (_path, _key, json) => {
       saved.push(json);
@@ -173,6 +173,19 @@ describe('a review', () => {
     store.setSummary(PATH, 'Anything');
     await vi.advanceTimersByTimeAsync(600);
     expect(saved).toEqual([]);
+  });
+
+  it('is read again when a comment needs it', async () => {
+    failLoad = true;
+    await loaded();
+    const anchor = { page: 0, quads: null, rect: { x: 1, y: 1, w: 9, h: 9 }, quote: '' };
+    failLoad = false;
+    stored = JSON.stringify({ version: 1, summary: 'Old.', comments: [] });
+    store.beginCommentAt(PATH, anchor, { kind: 'comment', body: '', quickmark: null });
+    await vi.advanceTimersByTimeAsync(0);
+    const said = { body: 'x', kind: 'comment' as const, quickmark: null, replacement: null };
+    expect(store.commitDraft(said)).not.toBeNull();
+    expect(store.reviewFor(PATH)?.doc).toMatchObject({ summary: 'Old.', comments: [{}] });
   });
 });
 

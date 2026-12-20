@@ -9,7 +9,7 @@
  * PDF, in the library or not, and only while the Markup extension is
  * switched on. */
 import { batch, createEffect, createRoot, createSignal, untrack } from 'solid-js';
-import { createStore, produce, unwrap } from 'solid-js/store';
+import { createStore, produce, reconcile, unwrap } from 'solid-js/store';
 import { engine } from '../../lib/transport/engine';
 import { activeTab, tabsStore } from '../../stores/tabsStore';
 import { flashStatus } from '../../stores/statusMessage';
@@ -64,7 +64,7 @@ import {
   type Entry,
 } from './model';
 import { buildCiteIndex, EMPTY_INDEX, type CiteIndex } from './citations';
-import { markupApi } from '../../lib/transport/markup';
+import { markupApi, type StoredMarkup } from '../../lib/transport/markup';
 import {
   emptyMarkup,
   MARKUP_EXTENSION_ID,
@@ -130,6 +130,12 @@ interface ReviewEntry {
   doc: MarkupDoc;
   /** What it is saved under; null until it is read for a new version. */
   key: string | null;
+  /** The key of the version before, while `key` is null. */
+  was: string | null;
+  /** The fingerprint of the file it is read for, as `markup_load` gave it. */
+  content: string | null;
+  /** Fingerprints of other files with the same places (`MarkupDoc.files`). */
+  files: readonly string[];
   /** Something was written in it, now or before. One that nobody began is
    * not saved: it would take the place of the path's last review. */
   begun: boolean;
@@ -157,56 +163,108 @@ export function reviewFor(path: string | null): ReviewEntry | null {
   return path ? (reviews[path] ?? null) : null;
 }
 
-/** Read a document's review from the backend, once. `announce`: say so in
- * the status bar when it turns out to be another document's. `before`: the
- * review that was shown at the path until now, of another version. */
-export function ensureLoaded(
-  path: string,
-  announce = false,
-  before: MarkupDoc | null = unsaved.get(path) ?? null
-): void {
-  if (untrack(() => reviews[path])) return;
+/** Reviews being read, by path. */
+const loads = new Map<string, Promise<void>>();
+/** Copies just saved, by path: the fingerprint of the file each is of, page
+ * for page. */
+const copies = new Map<string, string>();
+
+/** Read a document's review from the backend, once; again if that failed.
+ * `announce`: say so in the status bar when it turns out to be another
+ * document's. `shown`: the review that was shown at the path until now, of
+ * another version. */
+export function ensureLoaded(path: string, announce = false, shown?: MarkupDoc): void {
+  const had = untrack(() => reviews[path]);
+  if (had && had.status !== 'failed') return;
   track();
   const version = ++versions;
   setReviews(path, {
     status: 'loading',
     doc: emptyMarkup(),
     key: null,
+    was: null,
+    content: null,
+    files: [],
     begun: false,
     earlier: null,
     offered: false,
     version,
   });
-  // A review still being written down is read after that.
-  const writing = writes.get(path);
-  (writing ? writing.then(() => transport.load(path)) : transport.load(path))
+  // Reviews still being written down are read after that: one of them may be
+  // this file's, from another path.
+  const writing = [...writes.values()];
+  const load = (
+    writing.length > 0
+      ? Promise.all(writing).then(() => transport.load(path))
+      : transport.load(path)
+  )
     .then((stored) => {
-      if (versionOf(path) !== version) return;
-      unsaved.delete(path);
-      const { earlier, ...doc } = parseMarkup(stored.json);
-      const begun = stored.json !== null;
-      const old = begun
-        ? notIn(doc, joinReviews(before, earlier))
-        : isBlank(before)
-          ? parseMarkup(stored.earlier)
-          : before;
-      setReviews(path, {
-        status: 'ready',
-        doc,
-        key: stored.key,
-        begun,
-        earlier: joinReviews(old),
-      });
-      if (!old || isBlank(old)) return;
-      // This review is the path's last one now.
-      if (begun && !isBlank(before)) scheduleSave(path);
-      void tryEarlier(path, old, announce);
+      if (versionOf(path) === version) take(path, stored, announce, shown);
     })
     .catch(() => {
       if (versionOf(path) !== version) return;
-      if (before && !isBlank(before)) unsaved.set(path, before);
+      if (shown && !isBlank(shown)) unsaved.set(path, { key: null, was: null, doc: shown });
       setReviews(path, 'status', 'failed');
     });
+  loads.set(path, load);
+  void load.then(() => {
+    if (loads.get(path) === load) loads.delete(path);
+  });
+}
+
+/** Settles once the review at `path` is read, or cannot be. */
+export async function loadReview(path: string): Promise<void> {
+  ensureLoaded(path);
+  await within(SETTLE_MS, loads.get(path) ?? Promise.resolve());
+}
+
+/** Take what was read for `path` as its review. */
+function take(path: string, stored: StoredMarkup, announce: boolean, shown?: MarkupDoc): void {
+  const held = takeUnsaved(path, stored.key);
+  const before = shown ?? held?.doc ?? null;
+  // Newer than what is on the disk: what could not be saved there, or what
+  // another path with the same file has.
+  const mine = held?.key === stored.key;
+  const twin = mine ? undefined : sharing(path, stored.key)[0];
+  const source = mine
+    ? held.doc
+    : twin
+      ? structuredClone(whole(reviews[twin]!))
+      : parseMarkup(stored.json);
+  const { earlier, files = [], ...own } = source;
+  const content = stored.content ?? null;
+  const copied = copies.get(path);
+  copies.delete(path);
+  const copy = copied !== undefined && files.includes(copied);
+  // The places are another file's that goes by the same key: one compiled
+  // again without a new identifier.
+  const rebuilt = content !== null && files.length > 0 && !files.includes(content) && !copy;
+  const aside = rebuilt && !twin && own.comments.length > 0;
+  const doc = aside ? emptyMarkup() : own;
+  const begun = stored.json !== null || !!held || !!twin;
+  let old: MarkupDoc | null;
+  if (aside) old = joinReviews(own, before, earlier);
+  else if (stored.json !== null || mine || twin) {
+    old = notIn(doc, joinReviews(mine ? null : before, earlier));
+  } else old = isBlank(before) ? parseMarkup(stored.earlier) : before;
+  setReviews(path, {
+    status: 'ready',
+    doc,
+    key: stored.key,
+    content,
+    files: rebuilt ? [] : files,
+    begun: aside ? !!held : begun,
+    earlier: joinReviews(old),
+  });
+  // This review is the path's last one now.
+  if (held || copy || (begun && !aside && !isBlank(before))) scheduleSave(path);
+  if (rebuilt && twin)
+    void placeAgain(
+      path,
+      doc.comments.map((c) => c.id)
+    );
+  if (!old || isBlank(old)) return;
+  void tryEarlier(path, old, announce);
 }
 
 /* ---- from one version to the next ---- */
@@ -269,6 +327,7 @@ function bringIn(path: string, old: MarkupDoc, places: Places | null): void {
     });
     const left = entry.earlier && notIn(entry.doc, unwrap(entry.earlier));
     setReviews(path, { earlier: left, ...(left ? {} : { offered: false }) });
+    mirror(path);
   });
 }
 
@@ -292,6 +351,7 @@ async function tryEarlier(path: string, old: MarkupDoc, announce: boolean): Prom
   }
   if (!untrack(() => reviews[path]?.earlier)) return;
   setReviews(path, 'offered', true);
+  mirror(path);
   if (announce) {
     flashStatus('Comments from an earlier file at this path', {
       ms: 20_000,
@@ -326,18 +386,26 @@ function describeLater(path: string, anchor: Anchor): void {
     .catch(() => undefined);
 }
 
+/** Where a page went, and whether it was turned on the way. */
+export interface MovedPage {
+  page: number;
+  turned: boolean;
+}
+
 /** Get the review at `path` ready for `newDoc`, another version of `oldDoc`;
  * both are open. Takes a few seconds at most. The answer moves it, and is
  * called in the same turn as the documents are swapped; not calling it
  * leaves everything as it was.
  *
  * `related`: the two are known to be the same document. Otherwise it must
- * show in the comments, or they are only offered. */
+ * show in the comments, or they are only offered. `pageOf`: where each page
+ * went, when that is known: only comments on turned pages go by the text. */
 export async function prepareCarry(
   path: string,
   oldDoc: number,
   newDoc: number,
-  related: boolean
+  related: boolean,
+  pageOf?: (page: number) => MovedPage | null
 ): Promise<() => void> {
   const entry = untrack(() => reviews[path]);
   if (!entry) return () => undefined;
@@ -351,6 +419,7 @@ export async function prepareCarry(
     const before = now.status === 'ready' ? whole(now) : undefined;
     clearTimeout(saveTimers.get(path));
     saveTimers.delete(path);
+    unwritten.delete(path);
     const d = written();
     batch(() => {
       if (d) setDraft({ ...d, unplaced: true });
@@ -381,14 +450,49 @@ export async function prepareCarry(
     });
   }
   // The old version's review is written down before anything moves.
-  const kept = (await within(SETTLE_MS, writeNow(path))) === true;
+  // Without a key yet it would go under the new one: it stays in hand.
+  const kept = entry.key !== null && (await within(SETTLE_MS, writeNow(path))) === true;
   if (comments.length === 0 && !draftAnchor && kept && !entry.doc.summary.trim()) {
     return () => readAgain(false);
   }
 
   const ids = new Map(comments.map((c, i) => [c.id, i]));
-  let places: Places | null | undefined;
-  const placing = placesIn(newDoc, anchors).then((found) => (places = found));
+  /** Where a comment is without asking; undefined when it must be. */
+  const known = (anchor: Anchor, lost: boolean): PlacedAnchor | null | undefined => {
+    if (!pageOf || lost) return undefined;
+    const at = pageOf(anchor.page);
+    if (!at) return null;
+    return at.turned ? undefined : { ...toEngineAnchor(anchor), page: at.page };
+  };
+  const locate = async (which: readonly { anchor: Anchor; lost: boolean }[]) => {
+    const sure = which.map(({ anchor, lost }) => known(anchor, lost));
+    const open = which.filter((_, i) => sure[i] === undefined);
+    const found = await placesIn(
+      newDoc,
+      open.map(({ anchor, lost }) =>
+        pageOf && !lost ? { ...anchor, page: pageOf(anchor.page)!.page } : anchor
+      )
+    );
+    if (!pageOf) return found;
+    let next = 0;
+    return sure.map((place, i) => {
+      if (place !== undefined) return place;
+      const at = found?.[next++] ?? null;
+      const { anchor, lost } = which[i]!;
+      // Found on another page: a copy of these words.
+      return at && !lost && at.page !== pageOf(anchor.page)!.page ? null : at;
+    });
+  };
+  const asked = anchors.map((anchor, i) => ({
+    anchor,
+    lost: !!(i < comments.length ? comments[i]! : written())?.unplaced,
+  }));
+  let settled = false;
+  let places: Places | null = asked.map(({ anchor, lost }) => known(anchor, lost) ?? null);
+  const placing = locate(asked).then((found) => {
+    settled = true;
+    return (places = found);
+  });
   await within(PLACE_MS, placing);
 
   return () => {
@@ -398,12 +502,13 @@ export async function prepareCarry(
       return;
     }
     const version = ++versions;
-    const oldKey = entry.key;
+    const was = entry.key ?? entry.was;
     const d = written();
     // Written or brought in since they were asked about.
     const since = entry.doc.comments.filter((c) => !ids.has(c.id)).map((c) => unwrap(c.anchor));
+    const sinceAt = since.map((anchor) => ({ anchor: structuredClone(anchor), lost: false }));
     batch(() => {
-      setReviews(path, { key: null, offered: false, version });
+      setReviews(path, { key: null, was, content: null, files: [], offered: false, version });
       setReviews(
         path,
         'doc',
@@ -418,9 +523,10 @@ export async function prepareCarry(
         setDraft({ ...d, unplaced: !!moved.unplaced });
       }
     });
-    takeKey(path, oldKey);
+    if (entry.begun) unwritten.set(path, ++edits);
+    void takeKey(path);
     if (since.length > 0) {
-      void placesIn(newDoc, since).then((found) => {
+      void locate(sinceAt).then((found) => {
         if (!found || versionOf(path) !== version) return;
         change(path, (doc) => {
           for (const c of doc.comments) {
@@ -434,7 +540,7 @@ export async function prepareCarry(
     const waiting = untrack(() => entry.earlier);
     if (waiting) void tryEarlier(path, unwrap(waiting), false);
     // A long document: they are unplaced until it has been read.
-    if (places !== undefined) return;
+    if (settled) return;
     void placing.then((late) => {
       if (!late || versionOf(path) !== version) return;
       const last = written();
@@ -452,32 +558,136 @@ export async function prepareCarry(
   };
 }
 
+/** SpeedyF saved the file at `path` with its pages as they were. The places
+ * hold; what it is saved under may not. */
+export function keepPlaces(path: string): void {
+  const entry = untrack(() => reviews[path]);
+  if (entry?.status !== 'ready') return;
+  setReviews(path, { content: null, files: filesOf(entry) });
+  if (entry.begun) unwritten.set(path, ++edits);
+  void takeKey(path);
+}
+
+/** The same, saved to another path: its review is this one. */
+export async function copyPlaces(from: string, to: string): Promise<void> {
+  await flushSaves(from);
+  const entry = untrack(() => reviews[from]);
+  const file = entry?.status === 'ready' ? filesOf(entry).at(-1) : undefined;
+  if (file !== undefined) copies.set(to, file);
+}
+
 /** Read the key of the version now at `path`, and save its review there. */
-function takeKey(path: string, oldKey: string | null): void {
+async function takeKey(path: string): Promise<void> {
   const version = versionOf(path);
-  transport.load(path).then(
-    (stored) => {
-      if (versionOf(path) !== version) return;
-      setReviews(path, 'key', stored.key);
-      // This very file was reviewed before: nothing in it is written over.
-      if (stored.key !== oldKey && stored.json) joinStored(path, parseMarkup(stored.json));
-      else if (untrack(() => reviews[path]?.begun)) scheduleSave(path);
-    },
-    () => undefined // the next save asks again
-  );
+  const stored = await transport.load(path).catch(() => null);
+  // The next save asks again.
+  if (!stored || versionOf(path) !== version) return;
+  const entry = untrack(() => reviews[path]!);
+  const was = entry.key ?? entry.was;
+  setReviews(path, { key: stored.key, was: null, content: stored.content ?? null });
+  const twin = sharing(path, stored.key)[0];
+  if (twin) joinStored(path, structuredClone(whole(untrack(() => reviews[twin]!))));
+  // This very file was reviewed before: nothing in it is written over.
+  else if (stored.key !== was && stored.json) joinStored(path, parseMarkup(stored.json));
+  else if (untrack(() => reviews[path]?.begun)) scheduleSave(path);
 }
 
 function joinStored(path: string, stored: MarkupDoc): void {
-  const { earlier, ...own } = stored;
+  const { earlier, files = [], ...own } = stored;
+  const known = new Set(untrack(() => reviews[path]!.doc.comments.map((c) => c.id)));
+  const joined = own.comments.filter((c) => !known.has(c.id));
   change(path, (doc) => {
-    const known = new Set(doc.comments.map((c) => c.id));
-    doc.comments.push(...own.comments.filter((c) => !known.has(c.id)));
+    doc.comments.push(...joined);
     doc.summary = joinSummaries(doc.summary, own.summary);
   });
   const entry = untrack(() => reviews[path]!);
+  if (entry.content !== null && files.length > 0 && !files.includes(entry.content)) {
+    void placeAgain(
+      path,
+      joined.map((c) => c.id)
+    );
+  }
   const old = notIn(entry.doc, joinReviews(entry.earlier, earlier));
   setReviews(path, 'earlier', old);
+  mirror(path);
   if (old && earlier) void tryEarlier(path, old, false);
+}
+
+/** Find these comments in the document at `path`: their places are another
+ * file's. They have none until they are found. */
+async function placeAgain(path: string, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const version = versionOf(path);
+  const which = new Set(ids);
+  change(path, (doc) => {
+    for (const c of doc.comments) if (which.has(c.id)) c.unplaced = true;
+  });
+  const asked = untrack(() => reviews[path]!.doc.comments)
+    .filter((c) => which.has(c.id))
+    .map((c) => [c.id, unwrap(c.anchor)] as const);
+  const places = await placesIn(
+    docIdAt(path),
+    asked.map(([, anchor]) => anchor)
+  );
+  if (!places || versionOf(path) !== version) return;
+  const found = new Map(asked.map(([id], i) => [id, places[i]!]));
+  change(path, (doc) => {
+    for (const c of doc.comments) {
+      const place = found.get(c.id);
+      if (c.unplaced && place) applyPlace(c, place);
+    }
+  });
+}
+
+/* ---- one file at several paths ---- */
+
+/** The other open paths whose review is saved under `key`. */
+function sharing(path: string, key: string | null): string[] {
+  if (key === null) return [];
+  return untrack(() =>
+    Object.keys(reviews).filter(
+      (p) => p !== path && reviews[p]?.status === 'ready' && reviews[p].key === key
+    )
+  );
+}
+
+/** Give every other path with the same file what `path` has: whichever is
+ * saved last has it all. Where the bytes differ each keeps its own places. */
+function mirror(path: string): void {
+  const from = untrack(() => reviews[path]);
+  if (from?.status !== 'ready') return;
+  for (const to of sharing(path, from.key)) {
+    const there = untrack(() => reviews[to]!);
+    const files = filesOf(from);
+    const same =
+      there.content === null ||
+      files.length === 0 ||
+      files.includes(there.content) ||
+      (from.content !== null && there.files.includes(from.content));
+    const had = new Map(unwrap(there.doc).comments.map((c) => [c.id, c]));
+    const added: string[] = [];
+    const { comments, ...doc } = structuredClone(unwrap(from.doc));
+    const own = comments.map((c) => {
+      if (same) return c;
+      const mine = had.get(c.id);
+      if (!mine) added.push(c.id);
+      const { unplaced: _, ...rest } = c;
+      return {
+        ...rest,
+        anchor: mine ? structuredClone(mine.anchor) : c.anchor,
+        ...(mine && !mine.unplaced ? {} : { unplaced: true as const }),
+      };
+    });
+    batch(() => {
+      setReviews(to, 'doc', reconcile({ ...doc, comments: own }));
+      setReviews(to, {
+        begun: from.begun,
+        earlier: from.earlier && structuredClone(unwrap(from.earlier)),
+        offered: from.offered,
+      });
+    });
+    void placeAgain(to, added);
+  }
 }
 
 /** For tests: forget every review and the state around it. */
@@ -486,6 +696,10 @@ export function resetMarkupForTest(): void {
   saveTimers.clear();
   writes.clear();
   unsaved.clear();
+  unwritten.clear();
+  loads.clear();
+  copies.clear();
+  lastWrite = null;
   batch(() => {
     for (const key of Object.keys(untrack(() => reviews))) setReviews(key, undefined!);
     setOn(false);
@@ -503,17 +717,55 @@ const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let saveFailed = false;
 /** Reviews being written down, by path. */
 const writes = new Map<string, Promise<boolean>>();
-/** Reviews that could not be, whose tabs are gone. */
-const unsaved = new Map<string, MarkupDoc>();
+/** Every write waits for the one before, so that the last is what stays. */
+let lastWrite: Promise<boolean> | null = null;
+/** Reviews with something not on the disk yet, each with its last edit. */
+const unwritten = new Map<string, number>();
+let edits = 0;
+
+interface Unsaved {
+  key: string | null;
+  was: string | null;
+  doc: MarkupDoc;
+}
+/** Reviews that are not on the disk and whose tabs are gone, by path. */
+const unsaved = new Map<string, Unsaved>();
+
+/** What was left unsaved of the file with `key`, or at `path`. */
+function takeUnsaved(path: string, key: string): Unsaved | undefined {
+  const at = unsaved.has(path)
+    ? path
+    : [...unsaved.keys()].find((p) => unsaved.get(p)!.key === key);
+  if (at === undefined) return undefined;
+  const held = unsaved.get(at);
+  unsaved.delete(at);
+  return held;
+}
+
+/** Fingerprints kept with a review: its own saves add to them. */
+const MAX_FILES = 32;
+
+/** Every file the places in `entry` are right in, this one last. */
+function filesOf(entry: ReviewEntry): string[] {
+  const { content, files } = entry;
+  if (content === null) return [...files];
+  return [...files.filter((f) => f !== content), content].slice(-MAX_FILES);
+}
 
 /** The review with what waits beside it, as it is saved. */
 function whole(entry: ReviewEntry): MarkupDoc {
-  const doc = unwrap(entry.doc);
-  return entry.earlier ? { ...doc, earlier: unwrap(entry.earlier) } : doc;
+  const files = filesOf(entry);
+  return {
+    ...unwrap(entry.doc),
+    ...(files.length > 0 ? { files } : {}),
+    ...(entry.earlier ? { earlier: unwrap(entry.earlier) } : {}),
+  };
 }
 
 function write(path: string, key: string, doc: MarkupDoc): Promise<boolean> {
-  const done = transport.save(path, key, serializeMarkup(doc)).then(
+  const json = serializeMarkup(doc);
+  const save = () => transport.save(path, key, json);
+  const done = (lastWrite ? lastWrite.then(save) : save()).then(
     () => {
       saveFailed = false;
       return true;
@@ -528,6 +780,10 @@ function write(path: string, key: string, doc: MarkupDoc): Promise<boolean> {
       return false;
     }
   );
+  lastWrite = done;
+  void done.then(() => {
+    if (lastWrite === done) lastWrite = null;
+  });
   return writing(path, done);
 }
 
@@ -545,46 +801,66 @@ function writeNow(path: string): Promise<boolean> {
   saveTimers.delete(path);
   const entry = untrack(() => reviews[path]);
   if (!entry || entry.status !== 'ready') return Promise.resolve(false);
+  if (!entry.begun) return Promise.resolve(true);
   if (entry.key === null) {
-    takeKey(path, null);
-    return Promise.resolve(false);
+    const { version } = entry;
+    return writing(
+      path,
+      takeKey(path).then(() => {
+        const now = untrack(() => reviews[path]);
+        return now?.key && now.version === version ? writeNow(path) : false;
+      })
+    );
   }
-  return entry.begun ? write(path, entry.key, whole(entry)) : Promise.resolve(true);
+  const edit = unwritten.get(path);
+  return write(path, entry.key, whole(entry)).then((kept) => {
+    if (kept && unwritten.get(path) === edit) unwritten.delete(path);
+    return kept;
+  });
+}
+
+/** Write down a review whose tab is gone. It is held until that is done. */
+function saveHeld(path: string, held: Unsaved): void {
+  unsaved.set(path, held);
+  // Moved to a version whose key has not come yet.
+  const keyed = async () => {
+    const stored = await transport.load(path);
+    const there = stored.json === null || stored.key === held.was ? null : parseMarkup(stored.json);
+    const files = stored.content ? { files: [stored.content] } : {};
+    const doc = there ? mergeStored(held.doc, there) : held.doc;
+    return write(path, stored.key, { ...doc, ...files });
+  };
+  const done =
+    held.key === null
+      ? writing(
+          path,
+          keyed().catch(() => false)
+        )
+      : write(path, held.key, held.doc);
+  void done.then((kept) => {
+    if (kept && unsaved.get(path) === held) unsaved.delete(path);
+  });
 }
 
 /** The path has no tab here any more. Its review is written down and let go:
  * the file may be another version, or reviewed in another window, by the time
  * it is opened again. */
 function letGo(path: string): void {
+  if (untrack(editing)?.path === path) setEditing(null);
   const entry = untrack(() => reviews[path]);
   if (!entry) return;
-  const due = saveTimers.has(path) || entry.key === null;
+  const due = unwritten.delete(path);
   clearTimeout(saveTimers.get(path));
   saveTimers.delete(path);
   setReviews(path, undefined!);
-  if (entry.status !== 'ready' || !entry.begun) return;
-  const { key } = entry;
-  const doc = structuredClone(whole(entry));
-  // Moved to a version whose key has not come yet.
-  const keyed = async () => {
-    const stored = await transport.load(path);
-    const there = stored.json === null ? null : parseMarkup(stored.json);
-    return write(path, stored.key, there ? mergeStored(doc, there) : doc);
-  };
-  const last = !due
-    ? writes.get(path)
-    : key === null
-      ? writing(
-          path,
-          keyed().catch(() => false)
-        )
-      : write(path, key, doc);
-  void last?.then((kept) => {
-    if (!kept && !untrack(() => reviews[path])) unsaved.set(path, doc);
-  });
+  if (entry.status !== 'ready' || !entry.begun || !due) return;
+  const twin = sharing(path, entry.key)[0];
+  if (twin) scheduleSave(twin);
+  else saveHeld(path, { key: entry.key, was: entry.was, doc: structuredClone(whole(entry)) });
 }
 
 function scheduleSave(path: string): void {
+  unwritten.set(path, ++edits);
   clearTimeout(saveTimers.get(path));
   saveTimers.set(
     path,
@@ -592,11 +868,18 @@ function scheduleSave(path: string): void {
   );
 }
 
-/** Write every review waiting out its delay now. Settles once they and any
- * being written are done. */
-export async function flushSaves(): Promise<void> {
-  for (const path of [...saveTimers.keys()]) void writeNow(path);
-  await Promise.all(writes.values());
+/** A disk that does not answer must not hold up a close for longer. */
+const FLUSH_MS = 5000;
+
+/** Write down now what is not on the disk yet: of `path`, or of every review.
+ * False when some of it could not be. */
+export async function flushSaves(path?: string): Promise<boolean> {
+  const wanted = (p: string) => path === undefined || p === path;
+  for (const p of [...unwritten.keys()].filter(wanted)) void writeNow(p);
+  for (const [p, held] of [...unsaved]) if (wanted(p) && !writes.has(p)) saveHeld(p, held);
+  const busy = [...writes].flatMap(([p, done]) => (wanted(p) ? [done] : []));
+  if (busy.length > 0) await within(FLUSH_MS, Promise.all(busy));
+  return ![...unwritten.keys(), ...unsaved.keys()].some(wanted);
 }
 
 /** Change a document's review and save it a moment later. A review that
@@ -607,6 +890,7 @@ function change(path: string, fn: (doc: MarkupDoc) => void): boolean {
   batch(() => {
     setReviews(path, 'begun', true);
     setReviews(path, 'doc', produce(fn));
+    mirror(path);
   });
   scheduleSave(path);
   return true;
@@ -635,7 +919,7 @@ export function deleteComment(path: string, id: string): void {
   if (!entry || at < 0) return;
   const removed = structuredClone(unwrap(entry.doc.comments[at]!));
   const version = entry.version;
-  if (editing() === id) setEditing(null);
+  if (editing()?.id === id) setEditing(null);
   change(path, (doc) => {
     doc.comments.splice(at, 1);
   });
@@ -673,10 +957,19 @@ export interface Draft {
   quickmark?: string | null;
   /** Its words are not found in the version now open. */
   unplaced?: boolean;
+  /** What its box says so far. */
+  typed?: DraftResult;
+}
+
+/** A kept comment being written in again. */
+export interface Editing {
+  path: string;
+  id: string;
+  typed?: DraftResult;
 }
 
 const [draft, setDraft] = createSignal<Draft | null>(null);
-const [editing, setEditing] = createSignal<string | null>(null);
+const [editing, setEditing] = createSignal<Editing | null>(null);
 const [kindFilter, setKindFilter] = createSignal<CommentKind | null>(null);
 /** The card last pointed at from the page or jumped to: flashed once. */
 const [flashed, setFlashed] = createSignal<{ id: string; token: number } | null>(null);
@@ -684,9 +977,21 @@ let flashToken = 0;
 
 export { draft, editing, kindFilter, setKindFilter, flashed };
 
-export function editComment(id: string | null): void {
-  if (id) setDraft(null);
-  setEditing(id);
+export function editComment(path: string | null, id: string | null): void {
+  if (!path || !id) {
+    setEditing(null);
+    return;
+  }
+  setDraft(null);
+  const now = untrack(editing);
+  if (now?.path !== path || now.id !== id) setEditing({ path, id });
+}
+
+/** Keep what is typed in the open box. Its card is made anew when its section
+ * changes or the document is saved, and starts from this. */
+export function keepTyped(path: string, id: string, typed: DraftResult): void {
+  const at = untrack(() => (id === 'draft' ? draft() : editing()));
+  if (at?.path === path && (!('id' in at) || at.id === id)) at.typed = typed;
 }
 
 export function flashCard(id: string): void {
@@ -1022,7 +1327,13 @@ export function commitDraft(result: DraftResult): string | null {
     ...(d.unplaced ? { unplaced: true as const } : {}),
   };
   if (!addComment(d.path, comment)) {
-    flashStatus('The review is still loading; try again in a moment');
+    const failed = reviewFor(d.path)?.status === 'failed';
+    flashStatus(
+      failed
+        ? 'The saved review could not be read; trying again'
+        : 'The review is still loading; try again in a moment'
+    );
+    ensureLoaded(d.path);
     return null;
   }
   setDraft(null);

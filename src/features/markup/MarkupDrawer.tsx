@@ -31,6 +31,7 @@ import {
   editComment,
   editing,
   flashCard,
+  keepTyped,
   kindFilter,
   labelContext,
   placeOnSelection,
@@ -99,6 +100,10 @@ function Drawer(props: { path: string }) {
     return groupBySection(shown);
   });
 
+  const isEditing = (id: string) => editing()?.path === props.path && editing()?.id === id;
+  const typed = (id: string) =>
+    (id === 'draft' ? draft() : isEditing(id) ? editing() : null)?.typed;
+
   const save = (id: string, r: EditorResult) => {
     if (id === 'draft') {
       const saved = commitDraft(r);
@@ -111,7 +116,7 @@ function Drawer(props: { path: string }) {
       quickmark: r.quickmark,
       ...(r.replacement !== null ? { replacement: r.replacement.trim() } : {}),
     });
-    editComment(null);
+    editComment(null, null);
   };
 
   let aside!: HTMLElement;
@@ -264,11 +269,13 @@ function Drawer(props: { path: string }) {
                                 <CommentCard
                                   entry={entry()}
                                   draft={id === 'draft'}
-                                  editing={id === 'draft' || editing() === id}
+                                  editing={id === 'draft' || isEditing(id)}
+                                  typed={typed(id)}
+                                  onTyped={(r) => keepTyped(props.path, id, r)}
                                   onOpen={() => {
                                     if (id !== 'draft') revealComment(entry().comment);
                                   }}
-                                  onEdit={() => editComment(id)}
+                                  onEdit={() => editComment(props.path, id)}
                                   onDelete={() => deleteComment(props.path, id)}
                                   onReread={() => void rereadQuote(props.path, entry().comment)}
                                   onPlace={() => {
@@ -277,7 +284,7 @@ function Drawer(props: { path: string }) {
                                   onKind={(kind) => updateComment(props.path, id, { kind })}
                                   onSave={(r) => save(id, r)}
                                   onCancel={() =>
-                                    id === 'draft' ? cancelDraft() : editComment(null)
+                                    id === 'draft' ? cancelDraft() : editComment(null, null)
                                   }
                                 />
                               )}
