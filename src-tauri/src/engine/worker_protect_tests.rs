@@ -471,3 +471,71 @@ fn a_protected_document_reopens_with_its_password() {
     assert_eq!(reopened.meta.page_count, 2);
     assert_eq!(reopened.place, None);
 }
+
+/// Work the queue until it is empty.
+fn drain(state: &mut WorkerState, shared: &EngineShared) {
+    while !shared.queue.is_empty() {
+        let (meta, work) = shared.queue.pop_blocking().expect("work");
+        handle_work(state, shared, meta, work);
+    }
+}
+
+#[test]
+fn a_documents_text_is_read_a_page_at_a_time_and_kept() {
+    let _guard = pdfium_init::test_guard();
+    let pdfium = test_pdfium();
+    let mut state = quiet(&pdfium);
+    let dir = tempfile::tempdir().expect("temp dir");
+    let shared = super::tests::test_shared(dir.path());
+    let path = dir.path().join("plain.pdf");
+    fixture(&pdfium, &path);
+    let doc = do_open(&mut state, path.to_string_lossy().to_string(), None)
+        .expect("opens")
+        .doc_id;
+    let ask = |state: &mut WorkerState| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let meta = JobMeta {
+            doc,
+            gen: shared.gens.current(doc),
+            epoch: shared.cancels.current(doc),
+        };
+        let respond = Box::new(move |text| tx.send(text).expect("asked"));
+        handle_work(state, &shared, meta, Work::DocText { doc, respond });
+        rx
+    };
+    let (first, second) = (ask(&mut state), ask(&mut state));
+    // One step per page for the two of them, each back in the queue.
+    let mut steps = 0;
+    while !shared.queue.is_empty() {
+        let (meta, work) = shared.queue.pop_blocking().expect("work");
+        assert!(matches!(work, Work::DocTextNext { .. }));
+        handle_work(&mut state, &shared, meta, work);
+        steps += 1;
+    }
+    assert_eq!(steps, 2);
+    let text = first.recv().expect("answered").expect("text");
+    assert!(Arc::ptr_eq(
+        &text,
+        &second.recv().expect("answered").expect("text")
+    ));
+    assert_eq!(text.sizes.len(), 2);
+    let said = text.text(0..text.words.len());
+    assert!(PAGE_TEXT.iter().all(|page| said.contains(page)), "{said}");
+    // Asked again, it is there already.
+    let again = ask(&mut state).try_recv().expect("at once").expect("text");
+    assert!(Arc::ptr_eq(&text, &again));
+
+    // Closed while it is read: whoever waits is told, and nothing is kept.
+    shared.close_doc_text(doc);
+    let waiting = ask(&mut state);
+    let (meta, work) = shared.queue.pop_blocking().expect("work");
+    handle_work(&mut state, &shared, meta, work);
+    state.close_doc(doc, &shared);
+    assert!(matches!(
+        waiting.try_recv().expect("told"),
+        Err(AppError::DocumentNotFound)
+    ));
+    drain(&mut state, &shared);
+    assert!(shared.doc_texts.lock().get(doc).is_none());
+    assert!(state.doc_pages.is_empty());
+}

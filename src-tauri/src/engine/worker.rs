@@ -5,6 +5,7 @@
 use super::annots;
 use super::blanks;
 use super::bubbles;
+use super::doctext::{self, PageText};
 use super::glyphs;
 use super::hovers;
 use super::layout_text;
@@ -114,6 +115,8 @@ struct WorkerState<'a> {
     /// The largest file opened into memory (`render::open_held`).
     hold_limit: u64,
     docs: HashMap<DocId, DocState>,
+    /// The pages read so far for a document's whole text.
+    doc_pages: HashMap<DocId, Vec<PageText>>,
     next_id: DocId,
     active_main: Option<DocId>,
     /// Least-recently-used first; these documents exist only for hover cards.
@@ -160,6 +163,7 @@ impl<'a> WorkerState<'a> {
             pdfium,
             hold_limit: super::CacheBudgets::normal().held_file,
             docs: HashMap::new(),
+            doc_pages: HashMap::new(),
             next_id: 1,
             active_main: None,
             library_docs: Vec::new(),
@@ -232,6 +236,8 @@ impl<'a> WorkerState<'a> {
         }
         shared.search.lock().remove_doc(id);
         shared.text_layouts.lock().remove_doc(id);
+        self.doc_pages.remove(&id);
+        shared.close_doc_text(id);
         shared.link_cache.lock().remove_doc(id);
         if let Some(hovers) = self.hovers.remove(&id) {
             hovers.fail_waiting();
@@ -400,6 +406,7 @@ fn fail_work(work: Work, err: impl Fn() -> AppError) {
         Work::Sizes { respond, .. } => respond(Err(err())),
         Work::Render { respond, .. } => respond(Err(err())),
         Work::TextLayout { respond, .. } => respond(Err(err())),
+        Work::DocText { respond, .. } => respond(Err(err())),
         Work::PageLinks { respond, .. } => respond(Err(err())),
         Work::PageBubbles { respond, .. } => respond(Err(err())),
         Work::PageBlanks { respond, .. } => respond(Err(err())),
@@ -435,6 +442,7 @@ fn fail_work(work: Work, err: impl Fn() -> AppError) {
         Work::SetHoverTerms { respond, .. } => respond(Err(err())),
         Work::HoverPreview { respond, .. } => respond(Err(err())),
         Work::HoverIndexNext { .. }
+        | Work::DocTextNext { .. }
         | Work::Close { .. }
         | Work::CheckOpenFile { .. }
         | Work::SetActiveDocument { .. }
@@ -575,6 +583,16 @@ fn handle_work(state: &mut WorkerState, shared: &EngineShared, meta: JobMeta, wo
             respond,
         } => respond(do_library_scan_entry(state, &path, &app_data_dir)),
         Work::StartIndexing { doc } => state.request_indexing(doc, shared),
+        Work::DocText { doc, respond } => {
+            if state.docs.contains_key(&doc) {
+                if shared.want_doc_text(doc, respond) {
+                    queue_doc_text(shared, doc);
+                }
+            } else {
+                respond(Err(AppError::DocumentNotFound));
+            }
+        }
+        Work::DocTextNext { doc } => do_doc_text_next(state, shared, doc),
         Work::IndexNext { doc, chain } => do_index_next(state, shared, meta, doc, chain),
         Work::LibraryScanNext => do_library_scan_next(state, shared),
         Work::LibraryWatchNext => do_library_watch_next(state, shared),
@@ -1498,6 +1516,59 @@ fn do_index_next(
         },
         Work::IndexNext { doc, chain },
     );
+}
+
+fn queue_doc_text(shared: &EngineShared, doc: DocId) {
+    shared.queue.push(
+        Priority::TextExtract,
+        JobMeta {
+            doc,
+            gen: shared.gens.current(doc),
+            epoch: shared.cancels.current(doc),
+        },
+        Work::DocTextNext { doc },
+    );
+}
+
+/// Read one more page of a document for its whole text (`doctext`), then
+/// back to the queue, so anything on screen goes first. The pages are put
+/// together on another thread.
+fn do_doc_text_next(state: &mut WorkerState, shared: &EngineShared, doc: DocId) {
+    // Closed meanwhile: whoever waited was told.
+    let Some(total) = state.docs.get(&doc).map(|d| d.page_count) else {
+        return;
+    };
+    let src = state.doc_pages.get(&doc).map_or(0, Vec::len) as u32;
+    if src < total {
+        let size = state.display_size(doc, src).unwrap_or([612.0, 792.0]);
+        // Not kept as the page's selectable text: a whole document of it
+        // would push out what is on screen.
+        let cached = shared.text_layouts.lock().get(doc, src);
+        let runs = match cached {
+            Some(layout) => layout.runs.as_ref().clone(),
+            // A page that cannot be read is an empty one.
+            None => state.page_handle(doc, src).map_or_else(
+                |_| Vec::new(),
+                |page| text::extract_page(state.bindings, page, size[0], size[1]).runs,
+            ),
+        };
+        let page = PageText::new(src, size, runs);
+        let pages = state.doc_pages.entry(doc).or_default();
+        pages.push(page);
+        if src + 1 < total {
+            queue_doc_text(shared, doc);
+            return;
+        }
+    }
+    let pages = state.doc_pages.remove(&doc).unwrap_or_default();
+    let texts = Arc::clone(&shared.doc_texts);
+    let build = move || doctext::finish(&texts, doc, &pages);
+    let spawned = std::thread::Builder::new()
+        .name("speedyf-doctext".into())
+        .spawn(build);
+    if spawned.is_err() {
+        shared.close_doc_text(doc);
+    }
 }
 
 /// Extract one library document's full text to its sidecar.
@@ -4056,6 +4127,7 @@ mod tests {
             preview_cache: Mutex::new(ByteLru::new(1_000_000)),
             search: Mutex::new(SearchStore::new(1_000_000)),
             text_layouts: Mutex::new(TextLayoutCache::new(1_000_000)),
+            doc_texts: Default::default(),
             link_cache: Mutex::new(links::LinkCache::new(1_000_000)),
             library: Arc::new(Mutex::new(LibraryState::load(dir.to_path_buf()))),
             papers: Arc::new(Mutex::new(PaperStore::load(dir.to_path_buf()))),

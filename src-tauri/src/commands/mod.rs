@@ -2,10 +2,14 @@
 //! points - the webview has no filesystem capability of its own.
 //! (JS invoke args arrive camelCase; Tauri maps them onto snake_case params.)
 
+use crate::engine::anchors::{self, AnchorDto, PlaceDto};
+use crate::engine::compare::{self, Comparison};
+use crate::engine::doctext::DocText;
 use crate::engine::types::*;
 use crate::engine::{EngineHandle, Work};
 use crate::errors::{AppError, AppResult};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 pub mod certsign;
 pub mod citations;
@@ -87,6 +91,70 @@ pub async fn reopen_document(
         .await?;
     windows.opened(window.label(), reopened.meta.doc_id);
     Ok(reopened)
+}
+
+async fn doc_text(engine: &EngineHandle, doc: DocId) -> AppResult<Arc<DocText>> {
+    engine
+        .call_async(Priority::TextExtract, doc, move |respond| Work::DocText {
+            doc,
+            respond,
+        })
+        .await
+}
+
+/// Work on documents' text, away from the engine thread.
+async fn with_text<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> AppResult<T> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|error| AppError::Internal(format!("comparison failed: {error}")))
+}
+
+/// What changed from one open document to another.
+#[tauri::command]
+pub async fn compare_documents(
+    state: tauri::State<'_, EngineState>,
+    old_doc_id: DocId,
+    new_doc_id: DocId,
+) -> AppResult<Comparison> {
+    let old = doc_text(&state.0, old_doc_id).await?;
+    let new = doc_text(&state.0, new_doc_id).await?;
+    with_text(move || compare::compare(&old, &new)).await
+}
+
+/// What each comment's place is known by in the document it was made on.
+#[tauri::command]
+pub async fn describe_anchors(
+    state: tauri::State<'_, EngineState>,
+    doc_id: DocId,
+    anchors: Vec<AnchorDto>,
+) -> AppResult<Vec<Option<PlaceDto>>> {
+    let doc = doc_text(&state.0, doc_id).await?;
+    with_text(move || {
+        anchors
+            .iter()
+            .map(|anchor| anchors::describe(&doc, anchor))
+            .collect()
+    })
+    .await
+}
+
+/// Each comment's place in another version of its document, or None when
+/// that is not clear.
+#[tauri::command]
+pub async fn place_anchors(
+    state: tauri::State<'_, EngineState>,
+    doc_id: DocId,
+    anchors: Vec<AnchorDto>,
+) -> AppResult<Vec<Option<AnchorDto>>> {
+    let doc = doc_text(&state.0, doc_id).await?;
+    with_text(move || {
+        let hay = anchors::Haystack::new(&doc);
+        anchors
+            .iter()
+            .map(|anchor| anchors::place(&hay, anchor))
+            .collect()
+    })
+    .await
 }
 
 #[tauri::command]
