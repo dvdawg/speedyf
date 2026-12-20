@@ -652,7 +652,91 @@ pub fn extract_links(
             );
         }
     }
+    join_pieces(out)
+}
+
+/// One web or mail address is often several links side by side: a producer
+/// writes one for each piece it set. On a line they are one, as high as the
+/// highest, or each would be drawn with an underline of its own height.
+fn join_pieces(links: Vec<LinkDto>) -> Vec<LinkDto> {
+    let mut out: Vec<LinkDto> = Vec::with_capacity(links.len());
+    for mut link in links {
+        // A joined one may reach another that was there before it.
+        while let Some(at) = out.iter().position(|other| pieces_of_one(other, &link)) {
+            let other = out.remove(at);
+            let ([ax, ay, aw, ah], [bx, by, bw, bh]) = (other.rect, link.rect);
+            let (x, y) = (ax.min(bx), ay.min(by));
+            let rect = [x, y, (ax + aw).max(bx + bw) - x, (ay + ah).max(by + bh) - y];
+            link = LinkDto { rect, ..other };
+        }
+        out.push(link);
+    }
+    join_upright(out)
+}
+
+/// An address printed up the side of a page, as arXiv's stamp is, has a box
+/// for each letter or two, one over the other.
+fn join_upright(links: Vec<LinkDto>) -> Vec<LinkDto> {
+    let over = |a: &LinkDto, b: &LinkDto| {
+        let ([ax, ay, aw, ah], [bx, by, bw, bh]) = (a.rect, b.rect);
+        let gap = ay.max(by) - (ay + ah).min(by + bh);
+        let beside = (ax + aw).min(bx + bw) - ax.max(bx);
+        a.target == b.target && beside > 0.0 && gap < aw.max(bw)
+    };
+    let narrow =
+        |l: &LinkDto| l.rect[2] <= UPRIGHT_MAX_W && matches!(l.target, LinkTarget::Uri { .. });
+    let mut out: Vec<LinkDto> = Vec::with_capacity(links.len());
+    let mut rest = links.into_iter().peekable();
+    while let Some(link) = rest.next() {
+        let mut pile = vec![link];
+        while narrow(&pile[pile.len() - 1])
+            && rest
+                .peek()
+                .is_some_and(|next| narrow(next) && over(&pile[pile.len() - 1], next))
+        {
+            pile.extend(rest.next());
+        }
+        if pile.len() < UPRIGHT_MIN_PIECES {
+            out.append(&mut pile);
+            continue;
+        }
+        let edge = |of: fn(&[f32; 4]) -> f32, pick: fn(f32, f32) -> f32, from: f32| {
+            pile.iter().map(|l| of(&l.rect)).fold(from, pick)
+        };
+        let (x, y) = (
+            edge(|r| r[0], f32::min, f32::MAX),
+            edge(|r| r[1], f32::min, f32::MAX),
+        );
+        let (right, top) = (
+            edge(|r| r[0] + r[2], f32::max, f32::MIN),
+            edge(|r| r[1] + r[3], f32::max, f32::MIN),
+        );
+        let rect = [x, y, right - x, top - y];
+        out.push(LinkDto {
+            rect,
+            target: pile.swap_remove(0).target,
+        });
+    }
     out
+}
+
+/// The widest a letter on its side is, in points.
+const UPRIGHT_MAX_W: f32 = 24.0;
+/// Fewer pieces may be the ends of lines.
+const UPRIGHT_MIN_PIECES: usize = 4;
+
+fn pieces_of_one(a: &LinkDto, b: &LinkDto) -> bool {
+    let (LinkTarget::Uri { uri: one, .. }, LinkTarget::Uri { uri: two, .. }) =
+        (&a.target, &b.target)
+    else {
+        return false;
+    };
+    let ([ax, ay, aw, ah], [bx, by, bw, bh]) = (a.rect, b.rect);
+    let (low, high) = (ah.min(bh), ah.max(bh));
+    let level = (ay + ah).min(by + bh) - ay.max(by);
+    let gap = ax.max(bx) - (ax + aw).min(bx + bw);
+    // A box over several lines is no piece of one.
+    one == two && level > 0.5 * low && high < 2.5 * low && gap < 0.8 * high
 }
 
 struct CacheEntry {
@@ -956,6 +1040,69 @@ mod tests {
             .expect("GoTo annotation");
         assert!((goto.rect[0] - 10.0).abs() < 0.2);
         assert!((goto.rect[1] - 20.0).abs() < 0.2);
+    }
+}
+
+#[cfg(test)]
+mod piece_tests {
+    use super::*;
+
+    fn link(uri: &str, rect: [f32; 4]) -> LinkDto {
+        LinkDto {
+            rect,
+            target: LinkTarget::Uri {
+                uri: uri.into(),
+                citation: None,
+            },
+        }
+    }
+
+    #[test]
+    fn pieces_of_one_address_on_a_line_are_one_link() {
+        let mail = "mailto:illia.polosukhin@gmail.com";
+        let links = join_pieces(vec![
+            link(mail, [100.0, 500.0, 26.0, 7.0]),
+            // The other end first: the middle joins both.
+            link(mail, [219.0, 500.0, 20.0, 6.0]),
+            link(mail, [128.0, 498.0, 88.0, 9.0]),
+        ]);
+        assert_eq!(links, [link(mail, [100.0, 498.0, 139.0, 9.0])]);
+    }
+
+    #[test]
+    fn an_address_up_the_side_of_a_page_is_one_link() {
+        let id = "arXiv:1706.03762";
+        let letters: Vec<LinkDto> = (0..9)
+            .map(|k| {
+                link(
+                    id,
+                    [
+                        18.0 + (k % 2) as f32 * 4.0,
+                        230.0 + 10.0 * k as f32,
+                        10.0,
+                        8.0,
+                    ],
+                )
+            })
+            .collect();
+        assert_eq!(join_pieces(letters), [link(id, [18.0, 230.0, 14.0, 88.0])]);
+        // Two short ends of lines are not.
+        let ends = vec![
+            link(id, [72.0, 500.0, 20.0, 9.0]),
+            link(id, [72.0, 488.0, 20.0, 9.0]),
+        ];
+        assert_eq!(join_pieces(ends.clone()), ends);
+    }
+
+    #[test]
+    fn lines_other_addresses_and_far_ones_stay_apart() {
+        let links = vec![
+            link("https://a.org", [100.0, 500.0, 200.0, 9.0]),
+            link("https://a.org", [72.0, 488.0, 60.0, 9.0]),
+            link("https://b.org", [301.0, 500.0, 60.0, 9.0]),
+            link("https://a.org", [400.0, 500.0, 60.0, 9.0]),
+        ];
+        assert_eq!(join_pieces(links.clone()), links);
     }
 }
 
