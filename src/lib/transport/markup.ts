@@ -89,11 +89,21 @@ export interface MarkupExportResult {
   links: number;
 }
 
+/** What is stored for a PDF. */
+export interface StoredMarkup {
+  /** What to save it under: it goes with the document that was read, not
+   * with whatever is at the path by then. */
+  key: string;
+  json: string | null;
+  /** When nothing is: the review of the file that was last at this path. */
+  earlier: string | null;
+}
+
 export const markupApi = {
-  /** The stored comment JSON for the PDF at `path`, or null. */
-  load: (path: string): Promise<string | null> => invoke('markup_load', { path }),
-  /** Store `json` for the PDF at `path` (atomic). */
-  save: (path: string, json: string): Promise<void> => invoke('markup_save', { path, json }),
+  load: (path: string): Promise<StoredMarkup> => invoke('markup_load', { path }),
+  /** Store `json` under the `key` that `load` gave (atomic). */
+  save: (path: string, key: string, json: string): Promise<void> =>
+    invoke('markup_save', { path, key, json }),
   /** Write the annotated copy. macOS only while sheets are rendered by WebKit. */
   exportPdf: (request: MarkupExportRequest): Promise<MarkupExportResult> =>
     invoke('markup_export', { request }),

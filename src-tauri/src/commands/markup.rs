@@ -5,20 +5,26 @@
 //! that follows the document, not its path: the PDF's permanent identifier
 //! (trailer `/ID[0]`) with its page count when it has one, else a hash of the
 //! canonical path. Files live at `<app data>/markup/<key>.json`.
+//!
+//! LaTeX writes a new identifier on every compile, so a recompiled draft has
+//! a new key. `paths.json` beside the reviews keeps the key last used at each
+//! path: that is how the review of the version before is found again.
 
 use super::EngineState;
 use crate::engine::markup_export::{self, MarkupExportRequest, MarkupExportResult};
 use crate::engine::types::Priority;
 use crate::engine::Work;
 use crate::errors::{AppError, AppResult};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
 use tauri::Manager;
 
 const DIR: &str = "markup";
+const INDEX: &str = "paths.json";
 const MAX_JSON_BYTES: usize = 32 << 20;
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -98,13 +104,17 @@ pub(crate) fn read_stored(dir: &Path, key: &str) -> AppResult<Option<String>> {
     }
 }
 
-/// Atomic: a temp sibling, synced, renamed over the old file.
 pub(crate) fn write_stored(dir: &Path, key: &str, json: &str) -> AppResult<()> {
     if json.len() > MAX_JSON_BYTES {
         return Err(AppError::Unsupported("markup is too large to store".into()));
     }
     serde_json::from_str::<serde::de::IgnoredAny>(json)
         .map_err(|e| AppError::Unsupported(format!("markup is not JSON: {e}")))?;
+    write_atomic(dir, &format!("{key}.json"), json)
+}
+
+/// A temp sibling, synced, renamed over the old file.
+fn write_atomic(dir: &Path, name: &str, json: &str) -> AppResult<()> {
     std::fs::create_dir_all(dir)?;
     let mut temp = tempfile::Builder::new()
         .prefix(".markup-")
@@ -112,23 +122,104 @@ pub(crate) fn write_stored(dir: &Path, key: &str, json: &str) -> AppResult<()> {
         .tempfile_in(dir)?;
     std::io::Write::write_all(&mut temp, json.as_bytes())?;
     temp.as_file().sync_all()?;
-    temp.persist(dir.join(format!("{key}.json")))
+    temp.persist(dir.join(name))
         .map_err(|e| AppError::Io(format!("cannot save markup: {e}")))?;
     Ok(())
 }
 
-/// The markup stored for the PDF at `path`, or null when there is none.
-#[tauri::command]
-pub async fn markup_load(app: tauri::AppHandle, path: String) -> AppResult<Option<String>> {
-    let key = key_for(&app, &path).await?;
-    read_stored(&store_dir(&app)?, &key)
+/// Held while the index is read and written back.
+static INDEX_LOCK: Mutex<()> = Mutex::new(());
+
+/// The key last used at each path. One that cannot be read is empty: it only
+/// ever helps to find a review, and fills up again.
+fn read_index(dir: &Path) -> BTreeMap<String, String> {
+    std::fs::read_to_string(dir.join(INDEX))
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
 }
 
-/// Store `json` as the markup for the PDF at `path`.
+fn remember_key(dir: &Path, canonical: &Path, key: &str) -> AppResult<()> {
+    let _held = INDEX_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    let mut index = read_index(dir);
+    let path = canonical.to_string_lossy().into_owned();
+    if index.get(&path).is_some_and(|known| known == key) {
+        return Ok(());
+    }
+    index.insert(path, key.to_string());
+    let json = serde_json::to_string(&index).map_err(|e| AppError::Io(e.to_string()))?;
+    write_atomic(dir, INDEX, &json)
+}
+
+/// A key as `storage_key` makes them, and so a plain file name.
+fn is_key(key: &str) -> bool {
+    (key.starts_with("id-") || key.starts_with("path-"))
+        && key.len() <= 128
+        && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
+/// Where a file is, also while a compiler has it deleted.
+fn canonical_or_parent(path: &str) -> PathBuf {
+    let path = Path::new(path);
+    path.canonicalize().unwrap_or_else(|_| {
+        match (path.parent().map(Path::canonicalize), path.file_name()) {
+            (Some(Ok(parent)), Some(name)) => parent.join(name),
+            _ => path.to_path_buf(),
+        }
+    })
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct StoredMarkup {
+    /// What to save this document's markup under, whatever becomes of the
+    /// file meanwhile.
+    pub key: String,
+    pub json: Option<String>,
+    /// With no markup of its own: that of the file last reviewed at its path.
+    pub earlier: Option<String>,
+}
+
+fn load_from(dir: &Path, canonical: &Path, key: String) -> AppResult<StoredMarkup> {
+    let json = read_stored(dir, &key)?;
+    let mut earlier = None;
+    if json.is_some() {
+        // Reviews from before there was an index get into it here.
+        if let Err(e) = remember_key(dir, canonical, &key) {
+            log::warn!("markup index not written: {e}");
+        }
+    } else if let Some(last) = read_index(dir).get(canonical.to_string_lossy().as_ref()) {
+        if *last != key && is_key(last) {
+            earlier = read_stored(dir, last)?;
+        }
+    }
+    Ok(StoredMarkup { key, json, earlier })
+}
+
+/// The markup stored for the PDF at `path`, and the key it goes by.
 #[tauri::command]
-pub async fn markup_save(app: tauri::AppHandle, path: String, json: String) -> AppResult<()> {
+pub async fn markup_load(app: tauri::AppHandle, path: String) -> AppResult<StoredMarkup> {
     let key = key_for(&app, &path).await?;
-    write_stored(&store_dir(&app)?, &key, &json)
+    load_from(&store_dir(&app)?, &canonical_or_parent(&path), key)
+}
+
+/// Store `json` for the PDF that was at `path` when `key` was given out. The
+/// key is not worked out again: by now the file may be another version.
+#[tauri::command]
+pub async fn markup_save(
+    app: tauri::AppHandle,
+    path: String,
+    key: String,
+    json: String,
+) -> AppResult<()> {
+    if !is_key(&key) {
+        return Err(AppError::Unsupported("not a markup key".into()));
+    }
+    let dir = store_dir(&app)?;
+    write_stored(&dir, &key, &json)?;
+    if let Err(e) = remember_key(&dir, &canonical_or_parent(&path), &key) {
+        log::warn!("markup index not written: {e}");
+    }
+    Ok(())
 }
 
 /// Write the annotated copy: sheets rendered by WebKit, then the PDF work on
@@ -174,6 +265,63 @@ mod tests {
         assert!(a.starts_with("path-"));
         assert_eq!(a, storage_key(None, p));
         assert_ne!(a, storage_key(None, Path::new("/papers/b.pdf")));
+    }
+
+    #[test]
+    fn a_recompiled_file_finds_the_review_of_the_one_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path().join("markup");
+        let (draft, other) = (Path::new("/a/draft.pdf"), Path::new("/a/other.pdf"));
+        let review = r#"{"version":1,"summary":"x"}"#;
+        let load = |path: &Path, key: &str| load_from(&store, path, key.into()).unwrap();
+
+        let none = load(draft, "id-aa-3");
+        assert_eq!((none.json, none.earlier), (None, None));
+        write_stored(&store, "id-aa-3", review).unwrap();
+        // Loading it is enough for the path to be known.
+        assert_eq!(load(draft, "id-aa-3").json.as_deref(), Some(review));
+
+        let next = load(draft, "id-bb-4");
+        assert_eq!(next.key, "id-bb-4");
+        assert_eq!((next.json, next.earlier.as_deref()), (None, Some(review)));
+        assert_eq!(load(other, "id-bb-4").earlier, None);
+
+        // Carried forward: the old file stays, and is no longer offered.
+        write_stored(&store, "id-bb-4", "{}").unwrap();
+        remember_key(&store, draft, "id-bb-4").unwrap();
+        assert_eq!(load(draft, "id-bb-4").earlier, None);
+        assert_eq!(load(draft, "id-cc-4").earlier.as_deref(), Some("{}"));
+        assert!(store.join("id-aa-3.json").exists());
+    }
+
+    #[test]
+    fn a_damaged_index_is_started_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path();
+        let draft = Path::new("/a/draft.pdf");
+        std::fs::write(store.join(INDEX), "{\"/a/dra").unwrap();
+        assert!(read_index(store).is_empty());
+        remember_key(store, draft, "id-aa-3").unwrap();
+        assert_eq!(read_index(store).len(), 1);
+        // A key that is no file name of ours is never followed.
+        std::fs::write(store.join(INDEX), r#"{"/a/draft.pdf":"../secret"}"#).unwrap();
+        assert_eq!(
+            load_from(store, draft, "id-bb-3".into()).unwrap().earlier,
+            None
+        );
+        assert!(is_key(&storage_key(None, draft)) && is_key("id-00ff-12"));
+        assert!(!is_key("id-../x") && !is_key("paths"));
+    }
+
+    #[test]
+    fn a_file_being_rewritten_keeps_its_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("draft.pdf");
+        std::fs::write(&file, "x").unwrap();
+        let path = file.to_string_lossy().into_owned();
+        let there = canonical_or_parent(&path);
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(canonical_or_parent(&path), there);
     }
 
     #[test]
