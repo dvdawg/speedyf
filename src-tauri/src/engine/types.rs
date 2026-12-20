@@ -84,6 +84,16 @@ pub struct DocMetaDto {
     pub protection: crate::engine::protect::ProtectionDto,
 }
 
+/// A document opened again after its file changed.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct ReopenedDto {
+    pub meta: DocMetaDto,
+    /// Where the reader's place went: page, and how far down it (0 to 1).
+    /// None when the text that was there is not found.
+    pub place: Option<(u32, f32)>,
+}
+
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct PageSizesDto {

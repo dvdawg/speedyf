@@ -12,6 +12,7 @@ use super::links;
 use super::ocr::{self, OcrLine};
 use super::ocr_thread::{OcrDone, OcrRequest, OcrService, Refused};
 use super::pdfium_init;
+use super::place;
 use super::preview::{self, PREVIEW_SCALE_MILLI};
 use super::protect;
 use super::queue::JobMeta;
@@ -395,6 +396,7 @@ fn is_generation_cancellable(work: &Work) -> bool {
 fn fail_work(work: Work, err: impl Fn() -> AppError) {
     match work {
         Work::Open { respond, .. } => respond(Err(err())),
+        Work::Reopen { respond, .. } => respond(Err(err())),
         Work::Sizes { respond, .. } => respond(Err(err())),
         Work::Render { respond, .. } => respond(Err(err())),
         Work::TextLayout { respond, .. } => respond(Err(err())),
@@ -434,6 +436,7 @@ fn fail_work(work: Work, err: impl Fn() -> AppError) {
         Work::HoverPreview { respond, .. } => respond(Err(err())),
         Work::HoverIndexNext { .. }
         | Work::Close { .. }
+        | Work::CheckOpenFile { .. }
         | Work::SetActiveDocument { .. }
         | Work::StartIndexing { .. }
         | Work::IndexNext { .. }
@@ -453,10 +456,38 @@ fn handle_work(state: &mut WorkerState, shared: &EngineShared, meta: JobMeta, wo
             respond,
         } => {
             state.hold_limit = shared.hold_limit.load(Ordering::Relaxed);
-            respond(do_open(state, path, password))
+            let opened = do_open(state, path, password);
+            watch_open_files(state, shared);
+            respond(opened)
         }
-        Work::Close { doc } => state.close_doc(doc, shared),
-        Work::SetActiveDocument { doc } => state.set_active_document(doc, shared),
+        Work::Reopen {
+            doc,
+            place,
+            respond,
+        } => {
+            state.hold_limit = shared.hold_limit.load(Ordering::Relaxed);
+            respond(do_reopen(state, shared, doc, place))
+        }
+        Work::CheckOpenFile { path } => {
+            let changed = changed_documents(state, &path);
+            if let Some(callback) = shared.document_changed.lock().as_ref() {
+                changed.into_iter().for_each(callback);
+            }
+        }
+        Work::Close { doc } => {
+            state.close_doc(doc, shared);
+            watch_open_files(state, shared);
+        }
+        Work::SetActiveDocument { doc } => {
+            state.set_active_document(doc, shared);
+            // Brought forward, or its window was: a look costs a stat, and
+            // covers what the watcher cannot see.
+            if let Some(d) = doc.and_then(|doc| state.docs.get(&doc)) {
+                if let Some(watch) = shared.open_watch.lock().as_ref() {
+                    watch.look(PathBuf::from(&d.path));
+                }
+            }
+        }
         Work::Sizes {
             doc,
             from,
@@ -722,6 +753,82 @@ fn do_open(
         estimated_size: estimated,
         protection,
     })
+}
+
+/// Tell the watcher which files are open now.
+fn watch_open_files(state: &WorkerState, shared: &EngineShared) {
+    if let Some(watch) = shared.open_watch.lock().as_ref() {
+        let open = state.docs.values().filter(|d| d.mark.is_some());
+        watch.set_open(open.map(|d| PathBuf::from(&d.path)).collect());
+    }
+}
+
+/// The open documents whose file at `path` is no longer what they opened.
+fn changed_documents(state: &WorkerState, path: &Path) -> Vec<DocId> {
+    state
+        .docs
+        .iter()
+        .filter(|(_, d)| Path::new(&d.path) == path)
+        .filter(|(_, d)| d.mark.as_ref().is_some_and(|mark| mark.changed(path)))
+        .map(|(id, _)| *id)
+        .collect()
+}
+
+/// Whether the file ends like a finished PDF. PDFium repairs a truncated one
+/// and shows the pages it finds, which is not what a reload should show.
+fn looks_complete(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    const TAIL: u64 = 2048;
+    let tail = || -> std::io::Result<Vec<u8>> {
+        let mut file = std::fs::File::open(path)?;
+        let size = file.metadata()?.len();
+        file.seek(SeekFrom::Start(size.saturating_sub(TAIL)))?;
+        let mut tail = Vec::new();
+        file.read_to_end(&mut tail)?;
+        Ok(tail)
+    };
+    tail().is_ok_and(|tail| tail.windows(5).any(|w| w == b"%%EOF"))
+}
+
+/// Open the file of `doc` again, as it is now, with the password it was
+/// opened with. `doc` stays open: the caller swaps and then closes it, so a
+/// file that does not open costs nothing.
+fn do_reopen(
+    state: &mut WorkerState,
+    shared: &EngineShared,
+    doc: DocId,
+    place: Option<(u32, f32)>,
+) -> AppResult<ReopenedDto> {
+    let (path, password) = {
+        let d = state.doc(doc)?;
+        (d.path.clone(), d.password.clone())
+    };
+    if !looks_complete(Path::new(&path)) {
+        return Err(AppError::Malformed("the file is not finished".into()));
+    }
+    let meta = do_open(state, path, password)?;
+    let place = place.and_then(|(page, at)| {
+        // One closure per document would borrow the state twice.
+        let state = std::cell::RefCell::new(&mut *state);
+        let lines = |id: DocId, src: u32| -> Vec<place::Line> {
+            let mut state = state.borrow_mut();
+            let Ok([_, height]) = state.display_size(id, src) else {
+                return Vec::new();
+            };
+            ensure_text_layout(&mut state, shared, id, src)
+                .map(|layout| place::lines(&layout.runs, height))
+                .unwrap_or_default()
+        };
+        place::find(
+            page,
+            at,
+            meta.page_count,
+            |src| lines(doc, src),
+            |src| lines(meta.doc_id, src),
+        )
+    });
+    watch_open_files(state, shared);
+    Ok(ReopenedDto { meta, place })
 }
 
 fn do_sizes(state: &mut WorkerState, doc: DocId, from: u32, count: u32) -> AppResult<PageSizesDto> {
@@ -3927,7 +4034,7 @@ fn do_hover_preview(
 mod tests {
     use super::*;
 
-    fn test_shared(dir: &Path) -> EngineShared {
+    pub(super) fn test_shared(dir: &Path) -> EngineShared {
         use crate::cache::ByteLru;
         use crate::engine::queue::{GenerationMap, PrioQueue};
         use crate::engine::{LookupGauge, LookupSettings, Metrics};
@@ -3953,6 +4060,8 @@ mod tests {
             library: Arc::new(Mutex::new(LibraryState::load(dir.to_path_buf()))),
             papers: Arc::new(Mutex::new(PaperStore::load(dir.to_path_buf()))),
             library_changed: Mutex::new(None),
+            document_changed: Mutex::new(None),
+            open_watch: Mutex::new(None),
             lookup_settings: Arc::new(Mutex::new(LookupSettings::default())),
             http: lookup::client(),
             limiter: Arc::new(HostLimiter::new()),

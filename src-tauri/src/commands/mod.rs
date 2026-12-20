@@ -67,6 +67,28 @@ pub async fn open_document(
     Ok(meta)
 }
 
+/// Open a document's file again after something else rewrote it. The old one
+/// stays open until the window has swapped to the new one and closes it.
+#[tauri::command]
+pub async fn reopen_document(
+    window: tauri::WebviewWindow,
+    windows: tauri::State<'_, crate::windows::Windows>,
+    state: tauri::State<'_, EngineState>,
+    doc_id: DocId,
+    place: Option<(u32, f32)>,
+) -> AppResult<ReopenedDto> {
+    let reopened = state
+        .0
+        .call_async(Priority::VisiblePage, doc_id, move |respond| Work::Reopen {
+            doc: doc_id,
+            place,
+            respond,
+        })
+        .await?;
+    windows.opened(window.label(), reopened.meta.doc_id);
+    Ok(reopened)
+}
+
 #[tauri::command]
 pub async fn close_document(
     window: tauri::WebviewWindow,

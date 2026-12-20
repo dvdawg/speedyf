@@ -30,8 +30,10 @@ pub mod markup_export;
 pub mod minimal_update;
 pub mod ocr;
 pub mod ocr_thread;
+pub mod open_watch;
 pub mod outline_gen;
 pub mod pdfium_init;
+pub mod place;
 pub mod preview;
 pub mod protect;
 pub mod queue;
@@ -78,6 +80,8 @@ pub type RespondBytes = Box<dyn FnOnce(AppResult<Arc<Vec<u8>>>) + Send>;
 pub type Respond<T> = Box<dyn FnOnce(AppResult<T>) + Send>;
 /// Fired after any write to papers or projects, so every window refreshes.
 pub type LibraryChangedCallback = Box<dyn Fn() + Send + Sync>;
+/// Fired when an open document's file was rewritten by something else.
+pub type DocumentChangedCallback = Box<dyn Fn(DocId) + Send + Sync>;
 /// What the status bar shows of online lookups: whether any is running,
 /// and for a batch how far it has got (`done` of `total`; both zero for a
 /// single lookup or none).
@@ -99,6 +103,17 @@ pub enum Work {
         path: String,
         password: Option<String>,
         respond: Respond<DocMetaDto>,
+    },
+    /// Open a document's file again beside it, and find the reader's
+    /// `place` (page, fraction down it) in the new version.
+    Reopen {
+        doc: DocId,
+        place: Option<(u32, f32)>,
+        respond: Respond<ReopenedDto>,
+    },
+    /// An open file was written to: say so for each document it changed.
+    CheckOpenFile {
+        path: PathBuf,
     },
     Close {
         doc: DocId,
@@ -446,6 +461,9 @@ pub struct EngineShared {
     /// window, since every write goes through here.
     pub papers: Arc<Mutex<PaperStore>>,
     pub library_changed: Mutex<Option<LibraryChangedCallback>>,
+    pub document_changed: Mutex<Option<DocumentChangedCallback>>,
+    /// Watches the open documents, once started (`start_open_watch`).
+    pub open_watch: Mutex<Option<open_watch::OpenWatch>>,
     /// Read live by every running chain, so turning lookup off stops them.
     pub lookup_settings: Arc<Mutex<LookupSettings>>,
     /// One client for every lookup; `reqwest::Client` is an `Arc` inside.
@@ -823,6 +841,8 @@ impl EngineHandle {
             library,
             papers,
             library_changed: Mutex::new(None),
+            document_changed: Mutex::new(None),
+            open_watch: Mutex::new(None),
             lookup_settings: Arc::new(Mutex::new(LookupSettings::default())),
             http: lookup::client(),
             limiter: Arc::new(HostLimiter::new()),
@@ -1070,6 +1090,31 @@ impl EngineHandle {
             watch.rearm();
         }
         Ok(file)
+    }
+
+    /// Watch the files of open documents, calling `changed` for a document
+    /// something else has rewritten. Once per engine.
+    pub fn start_open_watch(&self, changed: DocumentChangedCallback) {
+        *self.0.document_changed.lock() = Some(changed);
+        let mut slot = self.0.open_watch.lock();
+        if slot.is_none() {
+            // Weak, so the thread never keeps an engine alive.
+            let shared = Arc::downgrade(&self.0);
+            *slot = Some(open_watch::spawn(move |path| {
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                shared.queue.push(
+                    Priority::VisiblePage,
+                    JobMeta {
+                        doc: 0,
+                        gen: shared.gens.current(0),
+                        epoch: shared.cancels.current(0),
+                    },
+                    Work::CheckOpenFile { path },
+                );
+            }));
+        }
     }
 
     /// Watch the library roots for PDFs that arrive, change, move or go

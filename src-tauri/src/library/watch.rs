@@ -527,7 +527,7 @@ fn run(sink: impl WatchSink, timing: WatchTiming, events: Sender<Msg>, rx: mpsc:
 
 /// Whether an event kind can mean a file appeared, changed or went.
 /// Opening or reading a file is not one; closing it after a write is.
-fn relevant(kind: &notify::EventKind) -> bool {
+pub fn relevant(kind: &notify::EventKind) -> bool {
     use notify::event::{AccessKind, AccessMode, EventKind};
     match kind {
         EventKind::Access(AccessKind::Close(AccessMode::Write)) => true,

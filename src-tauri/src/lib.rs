@@ -252,6 +252,13 @@ pub fn run() {
                 );
             }));
 
+            // An open document's file was rewritten. Every window hears it;
+            // the one with that document acts on it.
+            let emitter = app.handle().clone();
+            engine.start_open_watch(Box::new(move |doc| {
+                let _ = emitter.emit("document:changed", serde_json::json!({ "docId": doc }));
+            }));
+
             engine.start_library_watch();
             // Extensions' project files (a notepad) live beside library.json;
             // their saver runs from now on (projects.md sec. 13).
@@ -439,6 +446,7 @@ pub fn run() {
             update::update_take_result,
             commands::file_metadata,
             commands::open_document,
+            commands::reopen_document,
             commands::close_document,
             commands::set_active_document,
             commands::request_page_sizes,

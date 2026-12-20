@@ -382,3 +382,92 @@ fn a_file_over_the_limit_is_not_held_in_memory() {
         );
     }
 }
+
+/// Pages of one or more lines of text, written over whatever is at `path`.
+fn write_pages(pdfium: &Pdfium, path: &Path, pages: &[&[(&str, f32)]]) {
+    let mut document = pdfium.create_new_pdf().unwrap();
+    let font = document.fonts_mut().helvetica();
+    for lines in pages {
+        let mut page = document
+            .pages_mut()
+            .create_page_at_end(PdfPagePaperSize::Custom(
+                PdfPoints::new(300.0),
+                PdfPoints::new(400.0),
+            ))
+            .unwrap();
+        for (line, y) in *lines {
+            let mut text =
+                PdfPageTextObject::new(&document, line, font, PdfPoints::new(10.0)).unwrap();
+            text.translate(PdfPoints::new(30.0), PdfPoints::new(*y))
+                .unwrap();
+            page.objects_mut().add_text_object(text).unwrap();
+        }
+    }
+    document.save_to_file(path).unwrap();
+}
+
+#[test]
+fn a_rewritten_document_reopens_at_the_same_text() {
+    let _guard = pdfium_init::test_guard();
+    let pdfium = test_pdfium();
+    let mut state = quiet(&pdfium);
+    let dir = tempfile::tempdir().unwrap();
+    let shared = super::tests::test_shared(dir.path());
+    let src = dir.path().join("draft.pdf");
+    let reading: (&str, f32) = ("The line being read when it changed", 200.0);
+    write_pages(
+        &pdfium,
+        &src,
+        &[&[("The opening of the draft", 350.0)], &[reading]],
+    );
+    let old = do_open(&mut state, src.to_str().unwrap().into(), None)
+        .unwrap()
+        .doc_id;
+    assert!(changed_documents(&state, &src).is_empty());
+
+    // Half of a new version on disk: noticed, and not opened.
+    let whole = std::fs::read(&src).unwrap();
+    std::fs::write(&src, &whole[..whole.len() / 2]).unwrap();
+    assert_eq!(changed_documents(&state, &src), [old]);
+    assert!(do_reopen(&mut state, &shared, old, None).is_err());
+    assert_eq!(state.docs.len(), 1, "nothing left behind");
+
+    write_pages(
+        &pdfium,
+        &src,
+        &[
+            &[("The opening of the draft", 350.0)],
+            &[("A page that was not there", 350.0)],
+            &[("More that is new as well", 350.0), (reading.0, 100.0)],
+        ],
+    );
+    let reopened = do_reopen(&mut state, &shared, old, Some((1, 0.4))).unwrap();
+    assert_eq!(reopened.meta.page_count, 3);
+    let (page, at) = reopened.place.expect("found");
+    assert_eq!(page, 2);
+    // 100 pt lower on a page of 400.
+    assert!((at - 0.65).abs() < 0.005, "{at}");
+    // The old one still reads, until it is closed; the new one is current.
+    assert!(state.docs.contains_key(&old));
+    assert_eq!(changed_documents(&state, &src), [old]);
+}
+
+#[test]
+fn a_protected_document_reopens_with_its_password() {
+    let _guard = pdfium_init::test_guard();
+    let pdfium = test_pdfium();
+    let mut state = quiet(&pdfium);
+    let dir = tempfile::tempdir().unwrap();
+    let shared = super::tests::test_shared(dir.path());
+    let src = protected_fixture(&mut state, dir.path());
+    let doc = do_open(
+        &mut state,
+        src.to_str().unwrap().into(),
+        Some("user".into()),
+    )
+    .unwrap()
+    .doc_id;
+    let reopened = do_reopen(&mut state, &shared, doc, None).unwrap();
+    assert_eq!(reopened.meta.page_count, 2);
+    assert_eq!(reopened.place, None);
+}
