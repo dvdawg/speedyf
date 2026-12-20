@@ -254,6 +254,10 @@ const BRACKETED: usize = 24;
 /// twice an "i", and wider than the bar of a bra or a ket, where an "i" is as
 /// wide as that.
 fn read_brackets(runs: &mut [TextRun]) {
+    // A closing bracket that some fonts call by another name.
+    for run in runs.iter_mut().filter(|r| r.text.contains('\u{2104}')) {
+        run.text = run.text.replace('\u{2104}', "]");
+    }
     struct At {
         run: usize,
         char: usize,
@@ -541,6 +545,47 @@ pub fn compact(text: &str) -> String {
         .filter(|c| !c.is_whitespace() && !c.is_control() && !is_hyphen(*c))
         .flat_map(char::to_lowercase)
         .collect()
+}
+
+/// The labels of a list of references may be drawn apart from its entries, a
+/// column of their own: each goes in front of the entry on its line.
+fn hang_labels(lines: &mut Vec<(Line, Vec<Word>)>) {
+    let is_label = |words: &[Word]| {
+        let text: String = words.iter().map(|w| w.text.as_str()).collect();
+        text.strip_prefix('[')
+            .and_then(|t| t.strip_suffix(']'))
+            .is_some_and(|n| (1..=3).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()))
+    };
+    let mut k = 0;
+    while k < lines.len() {
+        let label = lines[k].0.at;
+        let high = label[3] - label[1];
+        let gap = |l: &Line| l.at[0] - label[2];
+        let entry = is_label(&lines[k].1)
+            .then(|| {
+                (0..lines.len())
+                    .filter(|&i| {
+                        let (line, words) = &lines[i];
+                        let level = line.at[3].min(label[3]) - line.at[1].max(label[1]);
+                        i != k
+                            && !is_label(words)
+                            && level > 0.5 * high.min(line.at[3] - line.at[1])
+                            && (-1.0..3.0 * high).contains(&gap(line))
+                    })
+                    .min_by(|&a, &b| gap(&lines[a].0).total_cmp(&gap(&lines[b].0)))
+            })
+            .flatten();
+        let Some(entry) = entry else {
+            k += 1;
+            continue;
+        };
+        let words = std::mem::take(&mut lines[k].1);
+        let (line, inside) = &mut lines[entry];
+        line.at = union(line.at, label);
+        line.column[0] = line.column[0].min(label[0]);
+        inside.splice(0..0, words);
+        lines.remove(k);
+    }
 }
 
 /// Put each accent on the word it is drawn over. A file draws it before its
@@ -855,6 +900,7 @@ impl DocText {
             for (line, words) in &mut lines {
                 page.settle(line, words);
             }
+            hang_labels(&mut lines);
             lines.extend(page.turned.iter().filter_map(|words| {
                 let line = Line {
                     page: page.page,

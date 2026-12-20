@@ -2941,6 +2941,56 @@ mod tests {
     }
 
     #[test]
+    fn labels_drawn_apart_from_their_entries_are_read_with_them() {
+        // Every label after every entry, in a column of their own.
+        let paper = |works: &[&str], cited: &str| {
+            let mut body = prose(0, 6);
+            body.push(cited.to_string());
+            let labels: Vec<String> = (1..=works.len()).map(|n| format!("[{n}]")).collect();
+            let mut runs: Vec<(&str, f32, f32)> = Vec::new();
+            for (k, line) in body.iter().enumerate() {
+                runs.push((line, 72.0, 80.0 + 14.0 * k as f32));
+            }
+            let down = |k: usize| 220.0 + 14.0 * k as f32;
+            runs.extend(works.iter().enumerate().map(|(k, w)| (*w, 100.0, down(k))));
+            runs.extend(
+                labels
+                    .iter()
+                    .enumerate()
+                    .map(|(k, l)| (l.as_str(), 72.0, down(k))),
+            );
+            DocText::build(&[placed(0, &runs)])
+        };
+        let old = paper(
+            &WORKS,
+            "this was shown for the bells in [6] and for nets in [5]",
+        );
+        // One more work before them: the rest are only renumbered.
+        let mut works = WORKS.to_vec();
+        works.insert(1, "Birch. Notes on a quiet river. Water Papers, 1990.");
+        let new = paper(
+            &works,
+            "this was shown for the bells in [7] and for nets in [6]",
+        );
+        let out = told(&old, &new);
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(out[0].2.contains("Birch"), "{out:?}");
+        // An entry that holds several works, and gained one.
+        let mut works = WORKS.to_vec();
+        works[2] =
+            "Dunn and Price. Why bread rises twice. Kitchen Letters, 2010; Moss. Salt. 2011.";
+        let out = told(
+            &old,
+            &paper(
+                &works,
+                "this was shown for the bells in [6] and for nets in [5]",
+            ),
+        );
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(out[0].2.contains("Moss"), "{out:?}");
+    }
+
+    #[test]
     fn a_side_without_text_is_said() {
         let out = compare(&doc(&[&[]]), &doc(&[ONE]));
         assert_eq!(out.no_text, [Side::Old]);
