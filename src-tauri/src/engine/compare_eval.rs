@@ -60,6 +60,41 @@ fn print_runs(page: &PageText) {
     }
 }
 
+/// Marks of two changes that lie over each other on the new page: their
+/// tints, and their lines.
+fn print_overlaps(out: &Comparison) {
+    let over = |a: [f32; 4], b: [f32; 4]| {
+        let w = a[2].min(b[2]) - a[0].max(b[0]);
+        let h = a[3].min(b[3]) - a[1].max(b[1]);
+        w > 0.5 && h > 0.5 * (a[3] - a[1]).min(b[3] - b[1])
+    };
+    let (mut tints, mut lines) = (0, 0);
+    for (k, a) in out.changes.iter().enumerate() {
+        for b in &out.changes[k + 1..] {
+            for x in &a.new_lines {
+                for y in b.new_lines.iter().filter(|y| y.page == x.page) {
+                    if over(x.at, y.at) {
+                        lines += 1;
+                        if std::env::var("SPEEDYF_OVERLAPS").is_ok() {
+                            println!(
+                                "  over p{} {:.0?} {:?} / {:?}",
+                                x.page + 1,
+                                x.at,
+                                a.new_text,
+                                b.new_text
+                            );
+                        }
+                    }
+                    tints += (x.words.iter())
+                        .filter(|&&w| y.words.iter().any(|&v| over(w, v)))
+                        .count();
+                }
+            }
+        }
+    }
+    println!("overlaps: tints {tints}, lines {lines}");
+}
+
 /// Everything it says, for reading.
 fn print(out: &Comparison) {
     for c in &out.changes {
@@ -604,6 +639,20 @@ fn compare_files() {
     };
     let seen = crate::engine::figure_changes::see(&old.figures, &new.figures, draw);
     crate::engine::figure_changes::tell(&mut out, &old, &new, &seen);
+    let tables = crate::engine::figure_changes::pairs(&old.figures, &new.figures);
+    if std::env::var("SPEEDYF_NO_TABLES").is_err() {
+        crate::engine::table_changes::tell(&mut out, &old, &new, &tables);
+    }
+    let n = |d: &DocText| d.figures.iter().filter(|f| f.table).count();
+    println!(
+        "{} tables, {} paired",
+        n(&new),
+        tables
+            .iter()
+            .filter(|&&(_, j)| new.figures[j].table)
+            .count()
+    );
+    print_overlaps(&out);
     docs.into_iter().for_each(|doc| b.FPDF_CloseDocument(doc));
     let figures = seen.iter().filter(|s| s.2 == Some(true)).count();
     println!(

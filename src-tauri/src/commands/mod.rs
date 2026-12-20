@@ -156,6 +156,8 @@ pub async fn compare_documents(
         };
         let seen = figure_changes::see(&old.figures, &new.figures, draw);
         figure_changes::tell(&mut out, &old, &new, &seen);
+        let tables = figure_changes::pairs(&old.figures, &new.figures);
+        crate::engine::table_changes::tell(&mut out, &old, &new, &tables);
         out
     })
     .await

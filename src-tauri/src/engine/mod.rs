@@ -60,6 +60,7 @@ pub mod sanitize;
 pub mod save;
 pub mod signature;
 pub mod signing;
+pub mod table_changes;
 pub mod tagged;
 pub mod text;
 pub mod types;

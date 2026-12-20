@@ -369,6 +369,25 @@ says too much. So the figures themselves are compared.
 - **Not done:** saying what in the figure changed (an axis, a curve). Scans are
   not looked at.
 
+### 4.8 Tables
+
+Built: `engine/table_changes.rs`. Read as prose, a table whose rows were put
+in another order, or whose columns are read in another order, came out as whole
+rows removed and added, and their marks lay over each other.
+
+- **Which:** tables with rules, paired by their captions, as figures are.
+- **By rows:** the words of each in bands across the page. Rows are found
+  again in any order: the same first, then the most alike, then those left
+  between the same two rows one for one. A row only elsewhere is not spoken of.
+- **By cells:** of a row found again, only the cells not in the other are
+  marked, wherever in the row they stand. A cited number counts as the work it
+  cites, so a table citing [36] as [37] after the list grew says nothing.
+- **Kept to itself:** what the text said inside the table goes, and a change
+  that runs into it from outside is cut at its edge, so no two marks lie over
+  each other.
+- **Left as text:** a table without rules, one set sideways, one whose rows
+  read as sentences, and two whose rows are mostly not found again.
+
 ## 5. Build order
 
 1. Stamp check in `do_save`, with its error and dialog.
