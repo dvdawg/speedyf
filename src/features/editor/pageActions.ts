@@ -28,6 +28,9 @@ import {
   targetsFor,
 } from '../outline/pageSelection';
 
+/** A live reload can replace the document behind a file dialog. */
+const REPLACED = 'The document was reloaded meanwhile; try again';
+
 /** Engine page-size requests are capped at this many pages each. */
 const SIZE_BATCH = 256;
 
@@ -157,6 +160,7 @@ export async function insertPagesFromFile(
   // The document may have been closed or replaced while the file was read.
   if (!state.loaded || state.docId !== docId) {
     abandon();
+    flashStatus(REPLACED);
     return;
   }
   const index = Math.max(0, Math.min(at, state.pages.length));
@@ -224,13 +228,21 @@ export async function extractPages(tab: TabRecord): Promise<void> {
   }
   const docId = state.docId;
   const indices = await pagesToExtract(tab);
-  if (!indices || indices.length === 0 || state.docId !== docId) return;
+  if (!indices || indices.length === 0) return;
+  if (state.docId !== docId) {
+    flashStatus(REPLACED);
+    return;
+  }
   const range = formatPageRange(indices);
   const picked = await saveDialog({
     defaultPath: `${folderOf(state.path)}${stemOf(state.name)} (${indices.length === 1 ? 'page' : 'pages'} ${range}).pdf`,
     filters: [{ name: 'PDF documents', extensions: ['pdf'] }],
   });
-  if (!picked || !state.loaded || state.docId !== docId) return;
+  if (!picked) return;
+  if (!state.loaded || state.docId !== docId) {
+    flashStatus(REPLACED);
+    return;
+  }
   const dest = picked.toLowerCase().endsWith('.pdf') ? picked : `${picked}.pdf`;
   if (dest === state.path) {
     showError('Choose a new name for the extracted pages. The document itself stays as it is.');
