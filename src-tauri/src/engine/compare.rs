@@ -63,6 +63,10 @@ pub struct Comparison {
     pub changes: Vec<DocChange>,
     pub renumbered: u32,
     pub no_text: Vec<Side>,
+    /// What the words that name something by its number name, old then new,
+    /// by word: "[14]" and "[15]" are one work when the list grew.
+    #[serde(skip)]
+    pub names: [HashMap<usize, Vec<u32>>; 2],
 }
 
 /// Words that have to agree in a row to hold a passage in place.
@@ -2625,6 +2629,21 @@ pub fn compare(old: &DocText, new: &DocText) -> Comparison {
     let (mut x, mut y) = (Text::new(old, &mut keys), Text::new(new, &mut keys));
     let [old_marks, new_marks] = name_things(&mut x, &mut y, &mut keys);
     let (x, y) = (&x, &y);
+    // The text read is in its own order: back to the document's words by
+    // where each is.
+    for ((names, text), doc) in out.names.iter_mut().zip([x, y]).zip([old, new]) {
+        let place = |d: &DocText, w: &Word| (d.lines[w.line].page, w.at.map(f32::to_bits));
+        let index: HashMap<_, usize> = (doc.words.iter().enumerate())
+            .map(|(k, w)| (place(doc, w), k))
+            .collect();
+        for token in text.tokens.iter().filter(|t| !t.names.is_empty()) {
+            for w in token.words.clone() {
+                if let Some(&k) = index.get(&place(&text.doc, &text.doc.words[w])) {
+                    names.insert(k, token.names.clone());
+                }
+            }
+        }
+    }
     let a: Vec<u32> = x.tokens.iter().map(|t| t.key).collect();
     let b: Vec<u32> = y.tokens.iter().map(|t| t.key).collect();
     let m = &mut Match {
