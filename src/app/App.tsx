@@ -366,7 +366,8 @@ export default function App() {
                           <Show when={ui.sidebarOpen && visible()}>
                             <Sidebar />
                           </Show>
-                          <main class="app-main">
+                          {/* An edit made during a save would not be in it. */}
+                          <main class="app-main" inert={tab.documentStore.state.saving}>
                             <ContextHeader />
                             <div class="viewer-area">
                               <Viewer />

@@ -744,7 +744,19 @@ export function createDocumentStore(opts?: {
     for (const id of Object.keys(state.sources)) releaseSource(Number(id));
   };
 
+  /** The file being written is what comes back on screen: an edit made
+   * meanwhile would be in neither. */
+  const refusedWhileSaving = (): boolean => {
+    if (!state.saving) return false;
+    flashStatus('Saving the document; try again when it is done');
+    return true;
+  };
+
   const apply = (op: EditOp, group?: symbol) => {
+    if (refusedWhileSaving()) {
+      releaseUnreferenced();
+      return;
+    }
     // A protected file's permissions are honoured, not stripped: what they
     // withhold is refused here, whichever control asked, and says why.
     const denied = deniedFor(op);
@@ -845,6 +857,7 @@ export function createDocumentStore(opts?: {
   };
 
   const undo = () => {
+    if (refusedWhileSaving()) return false;
     const entry = undoStack.pop();
     if (!entry) return false;
     execute(entry.inverse);
@@ -854,6 +867,7 @@ export function createDocumentStore(opts?: {
   };
 
   const redo = () => {
+    if (refusedWhileSaving()) return false;
     const entry = redoStack.pop();
     if (!entry) return false;
     execute(entry.op);
