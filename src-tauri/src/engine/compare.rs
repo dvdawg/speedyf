@@ -87,6 +87,8 @@ struct Token {
     words: Range<usize>,
     /// Letters or digits.
     says: bool,
+    /// A hyphen that stands for a minus sign.
+    minus: bool,
     /// The things it names by their numbers ("Table 3", "[4, 7]"), where
     /// those are known: its key says which they are, not their numbers.
     names: Vec<u32>,
@@ -161,6 +163,31 @@ fn hyphen(c: char) -> bool {
 
 fn is_hyphen(word: &Word) -> bool {
     word.text.chars().all(hyphen)
+}
+
+/// A hyphen that says something: a minus sign, or one between two numbers.
+/// Any other may be there only because a line broke.
+fn is_minus(words: &[Word], i: usize) -> bool {
+    let word = &words[i];
+    if !is_hyphen(word) {
+        return false;
+    }
+    let touches = |a: &Word, b: &Word| b.at[0] - a.at[2] < 0.12 * (a.at[3] - a.at[1]);
+    let digit = |w: &Word| w.text.starts_with(|c: char| c.is_ascii_digit());
+    let before = i
+        .checked_sub(1)
+        .map(|k| &words[k])
+        .filter(|w| w.line == word.line);
+    let next = words.get(i + 1);
+    let free = before.is_none_or(|w| !touches(w, word));
+    let joins = next.is_some_and(|w| w.line == word.line && touches(word, w));
+    // Alone: "x - 1", or the empty cell of a table.
+    if free && !joins {
+        return true;
+    }
+    let unary = before
+        .is_none_or(|w| !w.text.ends_with(char::is_alphanumeric) || w.text.chars().count() == 1);
+    next.is_some_and(digit) && (before.is_some_and(digit) || joins && (free || unary))
 }
 
 impl<'a> Text<'a> {
@@ -252,12 +279,18 @@ impl<'a> Text<'a> {
             {
                 end += 2;
             }
-            let text = key_text(&words[i..end]);
+            let minus = end == i + 1 && is_minus(words, i);
+            let text = if minus {
+                "\u{2212}".to_string()
+            } else {
+                key_text(&words[i..end])
+            };
             let next = keys.len() as u32;
             tokens.push(Token {
                 key: *keys.entry(text).or_insert(next),
                 words: i..end,
                 says,
+                minus,
                 names: Vec::new(),
                 cites: false,
             });
@@ -1149,6 +1182,8 @@ fn hush_spelling(x: &Text, m: &mut Match, y: &Text) {
             .map(|token| {
                 if token.cites {
                     format!("\u{1}{}", token.key)
+                } else if token.minus {
+                    "\u{2212}".to_string()
                 } else {
                     key_text(&t.doc.words[token.words.clone()])
                 }
@@ -1791,7 +1826,11 @@ fn tell_traded(
     // Which is first on the page, when that is also how they are read.
     let first = |t: &Text, i: usize, k: usize| -> Option<bool> {
         let (a, b) = (&t.rows[t.row[i]], &t.rows[t.row[k]]);
-        if a.floating || b.floating || a.page != b.page || a.column != b.column {
+        let stray = |k: usize| t.rows[k].floating && !t.prose(k);
+        if stray(t.row[i]) || stray(t.row[k]) || a.floating != b.floating {
+            return None;
+        }
+        if a.page != b.page || a.column != b.column {
             return None;
         }
         let drawn = if t.row[i] == t.row[k] {
@@ -1812,6 +1851,12 @@ fn tell_traded(
         .filter(|&k| k != i && level(t, i, k))
         .collect()
     };
+    let starts = |t: &Text| -> Vec<usize> {
+        let rows = entries(t);
+        rows.iter().map(|&k| t.rows[k].tokens.start).collect()
+    };
+    let (in_x, in_y) = (starts(x), starts(y));
+    let entry = |starts: &[usize], i: usize| starts.partition_point(|&start| start <= i);
     let mut apart = Vec::new();
     for (i, &was) in sure.iter().enumerate() {
         let Some(j) = m.a[i].filter(|_| m.a[i] != was && x.tokens[i].says) else {
@@ -1823,16 +1868,17 @@ fn tell_traded(
         {
             continue;
         }
-        // The list of references is in the order they are cited in.
-        if x.works.contains(&i) && y.works.contains(&j) {
-            continue;
-        }
+        // The list of references is in the order they are cited in: only the
+        // words of one entry have an order of their own.
+        let cited = x.works.contains(&i) && y.works.contains(&j);
+        let (of_i, of_j) = (entry(&in_x, i), entry(&in_y, j));
         let near = i.saturating_sub(BESIDE)..(i + BESIDE).min(sure.len());
         let passed = near
             .filter_map(|k| Some((k, trusted(m, k)?)))
             .filter(|(_, l)| l.abs_diff(j) <= BESIDE)
+            .filter(|&(k, l)| !cited || entry(&in_x, k) == of_i && entry(&in_y, l) == of_j)
             .any(|(k, l)| matches!((first(x, i, k), first(y, j, l)), (Some(a), Some(b)) if a != b));
-        let cells = !x.prose(x.row[i]) && !y.prose(y.row[j]);
+        let cells = !cited && !x.prose(x.row[i]) && !y.prose(y.row[j]);
         let elsewhere = || {
             let old: Vec<(usize, usize)> = (beside(x, i).into_iter())
                 .filter_map(|k| Some((k, trusted(m, k)?)))
@@ -2109,6 +2155,10 @@ fn counts_from(t: &Text, i: usize, head: usize) -> Option<(String, bool)> {
         let w = t.word(back);
         if w.chars().all(char::is_alphabetic) && w != "and" && w != "to" && w != "or" {
             let name = w.to_lowercase();
+            // Of a work that is cited: they do not shift with this text.
+            if ["p", "pp", "pages"].contains(&name.as_str()) {
+                return None;
+            }
             let name = match name.trim_end_matches('s') {
                 "fig" => "figure",
                 "sec" => "section",
@@ -2121,7 +2171,6 @@ fn counts_from(t: &Text, i: usize, head: usize) -> Option<(String, bool)> {
                 "tab" => "table",
                 "app" => "appendix",
                 "alg" => "algorithm",
-                "p" | "pp" => "page",
                 "lemma" => "lemma",
                 "corollarie" => "corollary",
                 "propertie" => "property",
@@ -2173,7 +2222,8 @@ fn counts_from(t: &Text, i: usize, head: usize) -> Option<(String, bool)> {
             return Some(("page".into(), true));
         }
     }
-    if t.starts_row(head) {
+    let few = word.split('.').next().is_some_and(|n| n.len() <= 2);
+    if t.starts_row(head) && few {
         let first = row.tokens.start;
         let settled = first == 0 || t.is(first - 1, ".?!:;") || t.opens(t.row[i]);
         if settled && head < i && capital(1 + usize::from(after(1).is_some_and(|j| t.is(j, ".")))) {
@@ -3217,6 +3267,116 @@ mod tests {
         }
         let old = table("First 4 18", "Second 7 26");
         assert!(!told(&old, &table("First 7 18", "Second 4 26")).is_empty());
+    }
+
+    #[test]
+    fn small_edits_that_change_the_meaning_are_told() {
+        let edits = [
+            (
+                "The slope was -0.5 in the last run of the day.",
+                "The slope was 0.5 in the last run of the day.",
+            ),
+            (
+                "The slope was \u{2212}0.5 in the last run of the day.",
+                "The slope was 0.5 in the last run of the day.",
+            ),
+            (
+                "We take x - 1 steps before the end of the run.",
+                "We take x 1 steps before the end of the run.",
+            ),
+            (
+                "We found this to be true for all of them.",
+                "We found this not to be true for all of them.",
+            ),
+            (
+                "The rate is 3.14 for the first of the runs.",
+                "The rate is 31.4 for the first of the runs.",
+            ),
+            (
+                "The rate is 1,000 for the first of the runs.",
+                "The rate is 1.000 for the first of the runs.",
+            ),
+            (
+                "We show that a < b holds for every one of them.",
+                "We show that a > b holds for every one of them.",
+            ),
+            (
+                "We show that a < b holds for every one of them.",
+                "We show that a \u{2264} b holds for every one of them.",
+            ),
+            (
+                "The bound is O(n) for the first of the runs.",
+                "The bound is o(n) for the first of the runs.",
+            ),
+            (
+                "The gain of 5% was seen in each of the runs.",
+                "The gain of 5 was seen in each of the runs.",
+            ),
+            (
+                "We set alpha to 10 and then run it to the end.",
+                "We set alpha to 100 and then run it to the end.",
+            ),
+            (
+                "We used 3 seeds for each of the runs we made.",
+                "We used 5 seeds for each of the runs we made.",
+            ),
+            (
+                "The set A is open and the rest of it is closed.",
+                "The set B is open and the rest of it is closed.",
+            ),
+            (
+                "It took 5-10 steps for the first of the runs.",
+                "It took 510 steps for the first of the runs.",
+            ),
+            (
+                "The step was 1e-3 for the first of the runs.",
+                "The step was 1e3 for the first of the runs.",
+            ),
+            (
+                "Is it so? We think it is true of all of them.",
+                "Is it so. We think it is true of all of them.",
+            ),
+        ];
+        let mut hidden = Vec::new();
+        for (was, is) in edits {
+            let mut lines = ONE.to_vec();
+            lines.insert(2, was);
+            let old = doc(&[&lines]);
+            lines[2] = is;
+            if told(&old, &doc(&[&lines])).is_empty() {
+                hidden.push((was, is));
+            }
+        }
+        assert!(hidden.is_empty(), "{hidden:#?}");
+    }
+
+    #[test]
+    fn a_cited_work_keeps_its_own_figures() {
+        let text = [
+            "We follow the first of them [1] in all that we do here.",
+            "The others [2, 3, 4, 5] differ from it in a few small ways.",
+        ];
+        let works = [
+            "[1] Adler. A tale of rivers. Field Notes, pp. 3733-3742, 2018.",
+            "[2] Birch. Notes on a quiet river. Water Papers, 1990.",
+            "[3] Cole. The harvest and the moon. Farm Letters, 2001.",
+            "[4] Dunn. Why bread rises twice. Kitchen Letters, 2010.",
+            "[5] Eames. Lighthouses of the coast. Harbour Press, 1987.",
+        ];
+        let old = citing(&text, &works);
+        for (was, is) in [
+            ("2018", "2011"),
+            ("3742", "3745"),
+            ("tale of rivers", "rivers of tale"),
+        ] {
+            let first = works[0].replace(was, is);
+            let mut works = works.to_vec();
+            works[0] = &first;
+            assert!(
+                !told(&old, &citing(&text, &works)).is_empty(),
+                "{was} => {is}"
+            );
+        }
     }
 
     #[test]

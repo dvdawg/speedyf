@@ -603,6 +603,163 @@ fn compare_files() {
     print(&out);
 }
 
+/// A small edit planted at word `k`, and what it did; none where it does not
+/// apply.
+fn plant(doc: &DocText, k: usize, kind: usize, far: usize) -> Option<(DocText, String)> {
+    let mut words: Vec<Option<crate::engine::doctext::Word>> =
+        doc.words.iter().cloned().map(Some).collect();
+    let text = doc.words[k].text.clone();
+    let number = text.chars().all(|c| c.is_ascii_digit() || c == '.');
+    let set = |words: &mut Vec<Option<crate::engine::doctext::Word>>, at: usize, to: String| {
+        if let Some(word) = words[at].as_mut() {
+            word.text = to;
+        }
+    };
+    let did = match kind {
+        0 if number => {
+            let digit = text.chars().next_back().filter(char::is_ascii_digit)?;
+            let other = char::from(b'0' + (digit as u8 - b'0' + 3) % 10);
+            let to = format!("{}{other}", &text[..text.len() - 1]);
+            set(&mut words, k, to.clone());
+            format!("number {text} => {to}")
+        }
+        1 if text.len() >= 4 && text.chars().all(char::is_alphabetic) => {
+            set(&mut words, k, "zebra".into());
+            format!("word {text} => zebra")
+        }
+        2 if text.len() >= 2 && text.chars().all(char::is_alphabetic) => {
+            words[k] = None;
+            format!("without {text}")
+        }
+        3 => {
+            // Two words, or two numbers, that trade places.
+            let other = (k + 1..(k + far).min(doc.words.len())).rev().find(|&o| {
+                let to = &doc.words[o].text;
+                let alike = |c: char| c.is_ascii_digit() || c == '.';
+                doc.lines[doc.words[o].line].page == doc.lines[doc.words[k].line].page
+                    && *to != text
+                    && if number {
+                        to.chars().all(alike) && to.len() > 1 && text.len() > 1
+                    } else {
+                        to.chars().all(char::is_alphabetic)
+                            && text.chars().all(char::is_alphabetic)
+                            && to.len().min(text.len()) >= 4
+                    }
+            })?;
+            let to = doc.words[other].text.clone();
+            set(&mut words, k, to.clone());
+            set(&mut words, other, text.clone());
+            format!("trade {text} <-> {to}, {} apart", other - k)
+        }
+        4 if matches!(
+            text.as_str(),
+            "-" | "\u{2212}" | "=" | "<" | ">" | "+" | "%"
+        ) =>
+        {
+            let numbers = |at: Option<&crate::engine::doctext::Word>| {
+                at.is_some_and(|w| w.text.starts_with(|c: char| c.is_ascii_digit()))
+            };
+            if text == "-" && !numbers(doc.words.get(k + 1)) {
+                return None;
+            }
+            words[k] = None;
+            format!("without {text}")
+        }
+        _ => return None,
+    };
+    let mut out = DocText {
+        sizes: doc.sizes.clone(),
+        ..DocText::default()
+    };
+    for line in &doc.lines {
+        let start = out.words.len();
+        let kept = words[line.words.clone()]
+            .iter_mut()
+            .filter_map(Option::take);
+        let at = out.lines.len();
+        out.words.extend(kept.map(|mut word| {
+            word.line = at;
+            word
+        }));
+        if out.words.len() > start {
+            let mut line = line.clone();
+            line.words = start..out.words.len();
+            out.lines.push(line);
+        }
+    }
+    Some((out, did))
+}
+
+/// Small edits planted one at a time in real papers, the folder of them in
+/// `SPEEDYF_COMPARE_DIR`: each has to be told, and little beside it.
+#[test]
+#[ignore]
+fn compare_planted() {
+    let Ok(dir) = std::env::var("SPEEDYF_COMPARE_DIR") else {
+        return;
+    };
+    let each: usize = (std::env::var("SPEEDYF_COMPARE_EACH").ok())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(40);
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .expect("folder")
+        .filter_map(|f| Some(f.ok()?.path()))
+        .filter(|f| f.extension().is_some_and(|e| e == "pdf"))
+        .collect();
+    files.sort();
+    let docs: Vec<(String, DocText)> = {
+        let _guard = pdfium_init::test_guard();
+        let pdfium = Pdfium::new(pdfium_init::init_bindings(&[]).expect("pdfium"));
+        files
+            .iter()
+            .map(|f| {
+                (
+                    f.file_stem().unwrap_or_default().to_string_lossy().into(),
+                    f,
+                )
+            })
+            .map(|(name, f)| (name, read(pdfium.bindings(), f)))
+            .collect()
+    };
+    let (mut all, mut missed, mut beside) = ([0; 5], [0; 5], 0);
+    for (n, (name, doc)) in docs.iter().enumerate() {
+        let mut seed = 77 + n as u64;
+        let mut draw = |below: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % below.max(1) as u64) as usize
+        };
+        for kind in 0..5 {
+            let mut done = 0;
+            for _ in 0..each * 200 {
+                if done == each {
+                    break;
+                }
+                let k = draw(doc.words.len());
+                let Some((new, did)) = plant(doc, k, kind, 4 + draw(30)) else {
+                    continue;
+                };
+                done += 1;
+                all[kind] += 1;
+                let out = compare(doc, &new);
+                if out.changes.is_empty() {
+                    missed[kind] += 1;
+                    let around = &doc.words[k.saturating_sub(6)..(k + 8).min(doc.words.len())];
+                    let around: Vec<&str> = around.iter().map(|w| w.text.as_str()).collect();
+                    let page = doc.lines[doc.words[k].line].page + 1;
+                    println!("MISSED {name} p{page} {did} | {}", around.join(" "));
+                }
+                beside += out
+                    .changes
+                    .len()
+                    .saturating_sub(if kind == 3 { 2 } else { 1 });
+            }
+        }
+    }
+    println!("planted {all:?}, missed {missed:?}, {beside} reported beside them");
+}
+
 /// A comment on words of `doc`, as the window would keep it.
 fn comment_on(doc: &DocText, words: std::ops::Range<usize>) -> Option<AnchorDto> {
     let boxes = doc.boxes(words.clone());
