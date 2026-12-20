@@ -1,0 +1,256 @@
+# SpeedyF Versions - design plan
+
+**Status:** planned 2026-12-19. Step 1 of sec. 5, the stamp check in `do_save`,
+is built. Nothing else is.
+
+**What it is:** SpeedyF noticing that a document changed, keeping your place and
+your comments when it does, and showing what is different. The first user is
+someone recompiling their own draft with the PDF open. Reading other people's
+updated papers comes after.
+
+**What it is not:** version control. No commits, no branches, no nagging. A PDF
+that never changes never shows any of this.
+
+This doc covers phase 1 (live reload and comments that survive) and phase 2
+(Compare). Later phases are listed in sec. 6 so these two do not block them.
+
+---
+
+## 1. Decisions
+
+| Question           | Decision                                                                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------ |
+| First use case     | Recompiling your own drafts                                                                      |
+| Core or extension  | Core: it needs the watcher, the engine and the comment store                                     |
+| Which files        | Any open PDF, in the library or not                                                              |
+| What is compared   | Text, not pixels: one added line reflows every page after it                                     |
+| Comments on reload | Re-attached by their quoted text. One that cannot be placed is listed as unplaced, never dropped |
+| Unsaved edits      | Never discarded by a reload, and never saved over a newer file without asking                    |
+| Network            | None in phases 1 and 2                                                                           |
+
+## 2. What is wrong today
+
+**Comments are lost on every recompile.** A review is stored under the PDF's
+`/ID[0]` plus its page count (`commands/markup.rs`, `storage_key`). Tested on
+2026-12-19 with the installed TeX: pdfLaTeX, XeLaTeX and LuaLaTeX each write a
+new `/ID[0]` on every compile, even with the source unchanged. So the key
+changes and the next load finds nothing. The old JSON is still in app data,
+under a key nothing looks up.
+
+**An open PDF does not notice the change.** `library/watch.rs` watches library
+folders only, and `reloadTabFromDisk` runs only after SpeedyF's own save.
+
+**The open document is sitting on a file being rewritten.** All three engines
+overwrite the PDF in place (same inode). The engine opens by path with
+`FPDF_LoadDocument`, which reads from the file as it needs it, so a page first
+rendered after a recompile can read new bytes at old offsets. Not reproduced
+yet; phase 1 starts with a test for it.
+
+**Saving can mix two versions.** `do_save` builds its output from the path on
+disk and has no check that the file is still the one that was opened. Edits
+made against the old pages could be applied to the new ones.
+
+## 3. Phase 1: live reload
+
+### 3.1 Noticing
+
+- Watch the parent folder of each open document, not the file, so a replace by
+  rename is seen as well as a write in place. Reuse `notify` and the
+  `Debouncer` from `library/watch.rs` (quiet, then two equal stats).
+- The library's timings (1500 ms quiet, 500 ms recheck) are slow for a
+  compile loop. Start at 300 and 200 ms and tune on a real `latexmk -pvc` run.
+- LaTeX can pause mid-write and a failed compile can leave a broken file. Open
+  the new file first; swap only if it opens and has pages. Otherwise keep the
+  old view and wait for the next event.
+- A deleted file is not an update. Keep the old view; `latexmk -C` followed by
+  a build should look like one reload.
+- SpeedyF's own saves are recognized by the stamp (mtime and size) recorded
+  when the save finishes, and ignored.
+
+### 3.2 Holding the old version
+
+The old document must stay readable while the file changes under it, both to
+keep drawing and to compare against. Recommended: files up to 64 MB are read
+into memory and opened with `FPDF_LoadMemDocument64`; larger ones stay on disk
+and are redrawn only after the swap. Low memory mode lowers the limit. The
+buffer must outlive the PDFium handle, so `close_one` frees it after closing.
+
+### 3.3 Swapping
+
+Extend `reloadTabFromDisk` rather than adding a second path:
+
+- Open the new document, then swap, then close the old one (already its order).
+- Keep zoom, rotation, the sidebar and the search query.
+- Keep the place by text: find the line at the top of the view in the new
+  document, searching outward from the same page. Fall back to the same page
+  and fraction, clamped. After a save it only returns to the page today; use
+  the same code for both.
+- Keep the old tiles up until the new visible page has rendered. No flash.
+- A protected file reopens with the password it was opened with.
+- Background tabs are marked changed and reload when activated.
+
+### 3.4 Unsaved edits
+
+If the tab is dirty, do not reload. Show a quiet line in the status area:
+"Changed on disk", with _Reload_ and _Keep mine_. _Reload_ asks before it
+discards the edits.
+
+Separately, and already built: the file's stamp and fingerprint are taken at
+open and checked before a save builds its output, and again before it replaces
+the file. A mismatch is `AppError::Changed`, and the dialog offers _Discard
+Edits and Reload_ or _Cancel_. A new modification time over the same content is
+not a change. _Save a copy_ needs the old version's bytes, so it waits for
+sec. 3.2.
+
+### 3.5 Carrying comments
+
+**Finding the old review.** Keep an index beside the reviews, mapping canonical
+path to the key last used there. On load, if the current key has no review and
+the index names another, that one is the candidate. Copy it forward under the
+new key; leave the old file alone.
+
+**Is it the same document?** A path can be reused for something unrelated
+(`download.pdf`). Carry automatically when at least half of the quoted comments
+are found in the new text. Otherwise leave the review empty and show "Comments
+from an earlier file at this path", with _Bring over_.
+
+**Placing a comment.** In order, taking the first that gives one clear answer:
+
+1. The exact quote, ignoring case, whitespace, ligatures and line-end hyphens.
+2. Several exact matches: the one whose surrounding words agree, then the one
+   nearest the old position.
+3. A close match: the quote's words aligned against a window near the old
+   position, accepted above a similarity threshold set by the tests.
+4. Otherwise unplaced.
+
+A wrong placement is worse than an unplaced one, so ties are unplaced.
+
+**Model changes** (`markup/types.ts`), all optional so old reviews still read:
+
+- `anchor.before`, `anchor.after`: about 40 characters either side of the
+  quote, recorded when the comment is written and refreshed when it is placed.
+- `anchor.near`: for a region comment, the nearest text above and below. A
+  region without it stays on its page only if that page's text is unchanged;
+  otherwise it is unplaced.
+- `unplaced: true`: the anchor is the last known one. Nothing is drawn on the
+  page. `parseMarkup` must keep these fields.
+
+**In the drawer:** an _Unplaced_ group at the end, shown only when non-empty,
+with the old quote and _Place on selection_. Exporting says how many comments
+are unplaced and puts them in the letter, not on a page.
+
+**Timing hazard.** Review saves are delayed by 500 ms and compute the key from
+the file at that moment. A save that fires after a recompile would store old
+anchors under the new key. The reload must settle pending saves under the old
+key first, so `markup_save` takes the key the review was loaded under.
+
+### 3.6 Not carried in phase 1
+
+Highlights and drawings saved into the PDF itself are part of the file, and
+the compiler throws them away with the old one. Recovering them would mean
+editing the new file. Out of scope; note it in the README.
+
+## 4. Phase 2: Compare
+
+### 4.1 Getting to it
+
+- Palette and File menu: _Compare With..._, for any two PDFs.
+- After a live reload, the status line reads "Updated - 12 changes" and opens
+  the same view. The old side is the held version from sec. 3.2, so this works
+  for the last reload in this session only. A reload with no text changes says
+  nothing.
+
+### 4.2 The diff
+
+In Rust, off the PDFium thread once the text is extracted:
+
+1. **Lines**, in reading order (`reading_order.rs`), without running heads,
+   page numbers and arXiv stamps. The order is already solved; dropping the
+   running matter needs its own rule.
+2. **Paragraphs**, joined across lines, columns and pages, hyphenation undone.
+   Each word keeps its page and boxes so a change can be drawn.
+3. **Match paragraphs.** Identical ones first, as fixed points; then the gaps
+   between them by word overlap. Splits and merges are allowed. A paragraph
+   matched out of order is "moved".
+4. **Diff words** inside each matched pair. Nearby edits join into one change,
+   so a rewritten sentence is one entry and not nine.
+5. **Headings** from `outline_gen` group the result by section.
+
+Renumbering is noise: "Theorem 3" to "Theorem 4" and "[12]" to "[13]" are
+folded into one "Renumbered references" line when nothing else in the sentence
+changed.
+
+Math is compared as a unit. An equation whose characters differ is reported as
+"equation changed", with both versions cropped. Figures are out of phase 2,
+except that a changed caption shows as text. If either file has no text layer,
+say so and stop; do not guess.
+
+### 4.3 Showing it
+
+Still open. Four layouts are mocked up, all over the same diff:
+
+- **Page snippets**: git's unified diff, with each side cut from the rendered
+  page. `-` old above `+` new, changed words tinted, unchanged parts folded.
+  Math looks right, because it is the page.
+- **Plain text**: the same as extracted text. Compact, but equations scramble.
+- **Split**: snippets side by side, aligned by paragraph. Needs width.
+- **On the page**: the new version with tints and a changes list beside it.
+
+**Suggested:** page snippets to scan, with _Show on page_ opening the fourth.
+`QuoteCrop.tsx` already draws crops of a page. The old side needs the held
+version of sec. 3.2.
+
+A moved paragraph is one line. A paragraph mostly rewritten shows old and new
+without word tints. Jumps go through normal navigation, so Back works. The
+`-` and `+` carry the meaning without the color.
+
+### 4.4 Will it be good enough
+
+This is the main risk: two-column, math-heavy papers. Before any UI, build the
+diff with a test harness in the style of the existing `*_eval.rs` files:
+
+- Synthetic pairs: compile a source, make a known edit, compile again. The
+  right answer is known exactly. Include one-column and two-column, an edit
+  that moves a page break, a swapped section and a renumbered theorem.
+- About ten real arXiv v1/v2 pairs, checked by hand. Downloaded by the
+  developer, not committed.
+- The same file against itself, and against a recompile of unchanged source:
+  zero changes. This one is a hard gate.
+
+Gate for starting the UI: every known edit found in the synthetic set, and on
+the real pairs no more than about one false change per ten reported.
+
+## 5. Build order
+
+1. Stamp check in `do_save`, with its error and dialog.
+2. Test rendering while the file is rewritten; then the in-memory open.
+3. Watcher for open documents, the swap, and keeping the place.
+4. Review path index, keyed saves, quote placement, the Unplaced group.
+5. Diff core and harness. Stop here if the gate fails.
+6. Changes list, page tints, _Compare With..._, and the "Updated" line.
+
+Steps 1 to 4 are phase 1 and ship without 5 and 6.
+
+Tests that matter most in phase 1: a recompile keeps every comment whose text
+survived; a half-written PDF never replaces a good view; a dirty tab is never
+reloaded; SpeedyF's own save does not trigger a reload; an unrelated file at
+the same path does not inherit comments.
+
+## 6. Later
+
+- **3. Versions list** for library items, from the grouping that exists
+  (`mainfile.rs`, `versions.rs`), each pair openable in Compare.
+- **4. Kept history.** Old text saved per version by default, whole PDFs only
+  if opted in, with a size cap.
+- **5. Online check** for a newer arXiv version or a published copy. Opt-in,
+  off by default, like metadata lookup.
+
+## 7. Open questions
+
+None blocks phase 1. Settled on 2026-12-19: a reload happens on its own when
+nothing is unsaved, with a setting to turn it off; and comments do not follow a
+file saved under a new name, until the Versions list.
+
+- Which Compare layout (sec. 4.3)?
+- Is 64 MB the right limit for holding a file in memory? Default: measure in
+  step 2.
