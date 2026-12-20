@@ -87,6 +87,8 @@ struct Token {
     words: Range<usize>,
     /// Letters or digits.
     says: bool,
+    /// A hyphen that stands for a minus sign.
+    minus: bool,
     /// The things it names by their numbers ("Table 3", "[4, 7]"), where
     /// those are known: its key says which they are, not their numbers.
     names: Vec<u32>,
@@ -161,6 +163,29 @@ fn hyphen(c: char) -> bool {
 
 fn is_hyphen(word: &Word) -> bool {
     word.text.chars().all(hyphen)
+}
+
+/// A hyphen that says something: a minus sign, or one between two numbers.
+/// Any other may be there only because a line broke.
+fn is_minus(words: &[Word], i: usize) -> bool {
+    let Some(next) = words.get(i + 1).filter(|_| is_hyphen(&words[i])) else {
+        return false;
+    };
+    let word = &words[i];
+    let apart = |a: &Word, b: &Word| b.at[0] - a.at[2] >= 0.12 * (a.at[3] - a.at[1]);
+    let before = i
+        .checked_sub(1)
+        .map(|k| &words[k])
+        .filter(|w| w.line == word.line);
+    let after_number = before.is_some_and(|w| w.text.starts_with(|c: char| c.is_ascii_digit()));
+    let number = next.text.starts_with(|c: char| c.is_ascii_digit());
+    if next.line != word.line {
+        return number && after_number;
+    }
+    let free = before.is_none_or(|w| {
+        apart(w, word) || !w.text.ends_with(char::is_alphanumeric) || w.text.chars().count() == 1
+    });
+    number && (free || after_number) || before.is_some_and(|w| apart(w, word)) && apart(word, next)
 }
 
 impl<'a> Text<'a> {
@@ -252,12 +277,18 @@ impl<'a> Text<'a> {
             {
                 end += 2;
             }
-            let text = key_text(&words[i..end]);
+            let minus = end == i + 1 && is_minus(words, i);
+            let text = if minus {
+                "\u{2212}".to_string()
+            } else {
+                key_text(&words[i..end])
+            };
             let next = keys.len() as u32;
             tokens.push(Token {
                 key: *keys.entry(text).or_insert(next),
                 words: i..end,
                 says,
+                minus,
                 names: Vec::new(),
                 cites: false,
             });
@@ -1149,6 +1180,8 @@ fn hush_spelling(x: &Text, m: &mut Match, y: &Text) {
             .map(|token| {
                 if token.cites {
                     format!("\u{1}{}", token.key)
+                } else if token.minus {
+                    "\u{2212}".to_string()
                 } else {
                     key_text(&t.doc.words[token.words.clone()])
                 }
@@ -2614,6 +2647,75 @@ pub fn compare(old: &DocText, new: &DocText) -> Comparison {
     tell_traded(x, y, &sure, &moved, m);
     // The same words in the same place after all.
     hush_spelling(x, m, y);
+    #[cfg(test)]
+    if std::env::var("AUDIT_QUIET").is_ok() {
+        let ctx = |t: &Text, i: usize, n: usize| {
+            t.text(i.saturating_sub(4)..(i + n + 4).min(t.tokens.len()))
+                .replace('\n', " ")
+        };
+        let page = |t: &Text, i: usize| t.rows[t.row[i]].page + 1;
+        for (i, j) in m.a.iter().enumerate().filter_map(|(i, j)| Some((i, (*j)?))) {
+            let (u, v) = (x.word(i), y.word(j));
+            if key_text(&x.doc.words[x.tokens[i].words.clone()])
+                != key_text(&y.doc.words[y.tokens[j].words.clone()])
+            {
+                println!(
+                    "AQ pair p{} {u} => {v} | {} | {}",
+                    page(x, i),
+                    ctx(x, i, 1),
+                    ctx(y, j, 1)
+                );
+            }
+        }
+        let quiet = |t: &Text, q: &[bool], this: &[Option<usize>], side: &str| {
+            let mut i = 0;
+            while i < q.len() {
+                let from = i;
+                while i < q.len() && q[i] && this[i].is_none() {
+                    i += 1;
+                }
+                if i > from {
+                    println!(
+                        "AQ quiet {side} p{} {} | {}",
+                        page(t, from),
+                        t.text(from..i),
+                        ctx(t, from, i - from)
+                    );
+                } else {
+                    i += 1;
+                }
+            }
+        };
+        quiet(x, &m.quiet_a, &m.a, "old");
+        quiet(y, &m.quiet_b, &m.b, "new");
+        let mut i = 0;
+        while i < sure.len() {
+            let from = i;
+            while i < sure.len()
+                && m.a[i].is_some()
+                && m.a[i] != sure[i]
+                && (i == from || m.a[i] == m.a[i - 1].map(|j| j + 1))
+            {
+                i += 1;
+            }
+            if i > from {
+                let j = m.a[from].unwrap_or(0);
+                let inside = moved.iter().any(|(ra, _)| ra.contains(&from));
+                if !inside && a[from..i] == b[j..j + i - from] {
+                    println!(
+                        "AQ place p{}->p{} {} | {} | {}",
+                        page(x, from),
+                        page(y, j),
+                        x.text(from..i),
+                        ctx(x, from, i - from),
+                        ctx(y, j, i - from)
+                    );
+                }
+            } else {
+                i += 1;
+            }
+        }
+    }
 
     let mut found: Vec<((usize, usize), DocChange)> = Vec::new();
     let groups = group(x, y, m.edits());
@@ -3217,6 +3319,87 @@ mod tests {
         }
         let old = table("First 4 18", "Second 7 26");
         assert!(!told(&old, &table("First 7 18", "Second 4 26")).is_empty());
+    }
+
+    #[test]
+    fn small_edits_that_change_the_meaning_are_told() {
+        let edits = [
+            (
+                "The slope was -0.5 in the last run of the day.",
+                "The slope was 0.5 in the last run of the day.",
+            ),
+            (
+                "The slope was \u{2212}0.5 in the last run of the day.",
+                "The slope was 0.5 in the last run of the day.",
+            ),
+            (
+                "We take x - 1 steps before the end of the run.",
+                "We take x 1 steps before the end of the run.",
+            ),
+            (
+                "We found this to be true for all of them.",
+                "We found this not to be true for all of them.",
+            ),
+            (
+                "The rate is 3.14 for the first of the runs.",
+                "The rate is 31.4 for the first of the runs.",
+            ),
+            (
+                "The rate is 1,000 for the first of the runs.",
+                "The rate is 1.000 for the first of the runs.",
+            ),
+            (
+                "We show that a < b holds for every one of them.",
+                "We show that a > b holds for every one of them.",
+            ),
+            (
+                "We show that a < b holds for every one of them.",
+                "We show that a \u{2264} b holds for every one of them.",
+            ),
+            (
+                "The bound is O(n) for the first of the runs.",
+                "The bound is o(n) for the first of the runs.",
+            ),
+            (
+                "The gain of 5% was seen in each of the runs.",
+                "The gain of 5 was seen in each of the runs.",
+            ),
+            (
+                "We set alpha to 10 and then run it to the end.",
+                "We set alpha to 100 and then run it to the end.",
+            ),
+            (
+                "We used 3 seeds for each of the runs we made.",
+                "We used 5 seeds for each of the runs we made.",
+            ),
+            (
+                "The set A is open and the rest of it is closed.",
+                "The set B is open and the rest of it is closed.",
+            ),
+            (
+                "It took 5-10 steps for the first of the runs.",
+                "It took 510 steps for the first of the runs.",
+            ),
+            (
+                "The step was 1e-3 for the first of the runs.",
+                "The step was 1e3 for the first of the runs.",
+            ),
+            (
+                "Is it so? We think it is true of all of them.",
+                "Is it so. We think it is true of all of them.",
+            ),
+        ];
+        let mut hidden = Vec::new();
+        for (was, is) in edits {
+            let mut lines = ONE.to_vec();
+            lines.insert(2, was);
+            let old = doc(&[&lines]);
+            lines[2] = is;
+            if told(&old, &doc(&[&lines])).is_empty() {
+                hidden.push((was, is));
+            }
+        }
+        assert!(hidden.is_empty(), "{hidden:#?}");
     }
 
     #[test]
