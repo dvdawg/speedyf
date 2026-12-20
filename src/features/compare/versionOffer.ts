@@ -152,7 +152,18 @@ export function startVersionOffers(): () => void {
         const key = `${tab.id}\n${path}`;
         const first = !told.has(key);
         told.add(key);
-        void look(tab, first);
+        // Two files opened at once: the first was not in front long enough
+        // to be known. It is now, before this one looks for it.
+        const behind = tabsStore.state.tabs.filter((t) => {
+          const d = t.documentStore.state;
+          const fresh = d.loaded && d.path && !looked.has(d.docId);
+          return t.id !== tab.id && fresh && d.pages.length <= MAX_PAGES;
+        });
+        behind.forEach((t) => looked.add(t.documentStore.state.docId));
+        void (async () => {
+          for (const t of behind) await look(t, false);
+          await look(tab, first);
+        })();
       }, AFTER_MS);
     });
     return dispose;

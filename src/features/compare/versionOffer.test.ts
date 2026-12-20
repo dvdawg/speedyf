@@ -130,6 +130,19 @@ it('brings up the same two files a few times at most, and keeps the menu item', 
   }
 });
 
+it('knows a file opened with it, before looking for its versions', async () => {
+  const order: string[] = [];
+  find.mockImplementation((_doc: number, path: string) => {
+    order.push(path);
+    return Promise.resolve(path.endsWith('v2.pdf') ? V1 : null);
+  });
+  openTab('/p/paper-v1.pdf');
+  openTab('/p/paper-v2.pdf');
+  await settle();
+  expect(order).toEqual(['/p/paper-v1.pdf', '/p/paper-v2.pdf']);
+  expect(statusMessage()?.text).toBe('You have an earlier version: paper-v1.pdf - 4 changes');
+});
+
 it('leaves alone a tab passed by, and a book', async () => {
   openTab('/p/a.pdf');
   openTab('/p/book.pdf', 900);
