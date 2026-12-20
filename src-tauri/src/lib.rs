@@ -207,6 +207,8 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .on_window_event(windows::on_window_event)
+        // Before setup: macOS hands over the PDF a launch was for ahead of it.
+        .manage(windows::Windows::default())
         .setup(|app| {
             let mut hints = Vec::new();
             if let Ok(resources) = app.path().resource_dir() {
@@ -283,7 +285,6 @@ pub fn run() {
                 commands::projectfiles::ProjectFiles::start(app.handle().clone(), library_dir);
             app.manage(commands::projectfiles::ProjectFilesState(project_files));
             app.manage(EngineState(engine));
-            app.manage(windows::Windows::default());
             app.manage(present::Presenting::default());
             app.manage(markup_capture::PrintJobs::default());
             app.manage(commands::markup::MarkupKeys::default());

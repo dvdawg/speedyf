@@ -191,22 +191,34 @@ pub fn target_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
         })
 }
 
+impl Registry {
+    /// The paths, if the window `label` is there to be told of them now.
+    /// Otherwise they are kept until it asks.
+    fn open_in(&mut self, label: &str, paths: Vec<String>) -> Option<Vec<String>> {
+        if self.ready.contains(label) {
+            return Some(paths);
+        }
+        let waiting = self.pending_opens.entry(label.into()).or_default();
+        waiting.extend(paths);
+        None
+    }
+}
+
 pub fn deliver_opens(app: &tauri::AppHandle, paths: Vec<String>) {
-    let Some(window) = target_window(app) else {
+    let window = target_window(app);
+    // With no window yet the app is still starting: the first will be "main".
+    let label = window.as_ref().map_or("main", |w| w.label());
+    let now = {
+        let state = app.state::<Windows>();
+        let mut registry = state.0.lock().unwrap();
+        registry.open_in(label, paths)
+    };
+    if let Some(paths) = now {
+        let _ = app.emit_to(label, "file-open-requested", paths);
+    }
+    let Some(window) = window else {
         return;
     };
-    let state = app.state::<Windows>();
-    let mut registry = state.0.lock().unwrap();
-    if registry.ready.contains(window.label()) {
-        let _ = app.emit_to(window.label(), "file-open-requested", paths);
-    } else {
-        registry
-            .pending_opens
-            .entry(window.label().into())
-            .or_default()
-            .extend(paths);
-    }
-    drop(registry);
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
@@ -935,6 +947,18 @@ fn disambiguate(entries: &mut [(String, Option<&str>)]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_opened_before_its_window_is_there_waits_for_it() {
+        let mut registry = Registry::default();
+        let (a, b) = (vec!["/a.pdf".to_string()], vec!["/b.pdf".to_string()]);
+        assert_eq!(registry.open_in("main", a.clone()), None);
+        assert_eq!(registry.open_in("main", b.clone()), None);
+        assert_eq!(registry.pending_opens["main"], ["/a.pdf", "/b.pdf"]);
+        registry.ready.insert("main".into());
+        assert_eq!(registry.open_in("main", b.clone()), Some(b));
+        assert_eq!(registry.pending_opens["main"].len(), 2);
+    }
 
     #[test]
     fn app_quit_cancelled_owes_the_system_nothing() {
