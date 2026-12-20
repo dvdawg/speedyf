@@ -11,7 +11,15 @@ import type { TabRecord } from '../../stores/tabsStore';
 import type { TopBox } from '../../types/engine';
 import PageView from '../viewer/PageView';
 import { changesOf, currentChange, oldPageSize, oldVersion } from './compareStore';
-import { hasOld, leafFor, marksOn, textRight, toneOf, type PlacedChange } from './geometry';
+import {
+  describeChange,
+  hasOld,
+  leafFor,
+  marksOn,
+  textRight,
+  toneOf,
+  type PlacedChange,
+} from './geometry';
 import { registerMarks } from './marksOnScreen';
 import PageStrip from './PageStrip';
 import { closeOpenings, isOpenAt, keptWhole, openingId, toggleChange } from './reveal';
@@ -267,7 +275,7 @@ function PageChanges(props: Props & { page: number }) {
                   classList={{ 'is-current': current() }}
                   style={css(rectOf(bar))}
                   tabIndex={i() === 0 && c.page === props.page ? 0 : -1}
-                  aria-label={describe(c)}
+                  aria-label={describeChange(c.change)}
                   aria-expanded={hasOld(c.change) ? isOpenAt(props.tab, c.id) : undefined}
                   onClick={() => toggleChange(props.tab, c.id, spotOf(bar))}
                 />
@@ -278,12 +286,4 @@ function PageChanges(props: Props & { page: number }) {
       }}
     </For>
   );
-}
-
-const VERB = { changed: 'Changed', added: 'Added', removed: 'Removed', moved: 'Moved' } as const;
-
-function describe({ change }: PlacedChange): string {
-  const text = change.newText || change.oldText;
-  const said = change.broken ? 'Broken reference' : VERB[change.kind];
-  return `${said}: ${text.length > 80 ? `${text.slice(0, 80)}...` : text}`;
 }

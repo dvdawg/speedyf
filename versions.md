@@ -341,6 +341,34 @@ the page it offers the newer one, and opens it to compare.
 
 Folders are not searched: macOS would ask for access to Downloads.
 
+### 4.7 Figures
+
+Built: `engine/artwork.rs`, `picture.rs` and `figure_changes.rs`. Of a figure, the
+words are only its labels: a curve drawn again says nothing, and a tick moved
+says too much. So the figures themselves are compared.
+
+- **Where a figure is:** from what is drawn on the page (lines, fills, images)
+  near its caption, not from the gaps in the text. Of 479 figures in 67 papers,
+  464 are found; most of the rest are sentences that name a figure.
+- **Which is which:** by the words of the captions, and the same number counts
+  for a little. A figure that was renumbered is still the same figure.
+- **Looked at:** both are drawn small and grey, softened, and laid over each
+  other, and square by square what still differs after a shift of up to three
+  points is counted. When that says they differ, they are drawn again at one
+  size, and panel by panel when both have the same panels, so moved panels or
+  a rescaled figure do not count.
+- **What is said:** a figure that looks the same is not spoken of, unless its
+  labels have other words. A figure that does not is one change, "Figure 3
+  changed", with its bar down the margin and no tint over the picture. Opening
+  it shows the old figure, whole, above the new one. A new or removed figure is
+  one change, with its caption. Text to be read in a figure, such as a prompt in
+  a frame, is still compared word by word.
+- **Measured** on 218 figure pairs in 11 papers: a redrawn plot, a scale bar
+  added, a recolored panel are found; moved labels and small shifts are not.
+  It adds at most 0.3 s to a comparison.
+- **Not done:** saying what in the figure changed (an axis, a curve). Scans are
+  not looked at.
+
 ## 5. Build order
 
 1. Stamp check in `do_save`, with its error and dialog.

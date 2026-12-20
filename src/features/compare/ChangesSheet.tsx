@@ -21,7 +21,7 @@ import {
   oldVersion,
   renumberedNote,
 } from './compareStore';
-import { stripsOf, toneOf, type PlacedChange, type Strip } from './geometry';
+import { describeChange, stripsOf, toneOf, type PlacedChange, type Strip } from './geometry';
 import PageStrip from './PageStrip';
 import { showOnPage } from './reveal';
 
@@ -98,8 +98,12 @@ export default function ChangesSheet(props: { tab: TabRecord }) {
                 classList={{ 'is-current': currentChange(props.tab) === c.id }}
                 data-change={c.id}
                 title="Show on the page"
-                aria-label={`Page ${c.page + 1}. ${c.change.oldText ? `Old: ${c.change.oldText}. ` : ''}${
-                  c.change.newText ? `New: ${c.change.newText}` : 'Removed'
+                aria-label={`Page ${c.page + 1}. ${
+                  c.change.figure
+                    ? describeChange(c.change)
+                    : `${c.change.oldText ? `Old: ${c.change.oldText}. ` : ''}${
+                        c.change.newText ? `New: ${c.change.newText}` : 'Removed'
+                      }`
                 }`}
                 onClick={() => showOnPage(props.tab, c.id)}
               >

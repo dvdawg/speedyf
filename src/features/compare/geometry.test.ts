@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeLine, DocChange, TopBox } from '../../types/engine';
-import { acrossOf, cropOf, leafFor, marksOn, placeChanges, stripsOf, textRight } from './geometry';
+import {
+  acrossOf,
+  cropOf,
+  describeChange,
+  leafFor,
+  marksOn,
+  placeChanges,
+  stripsOf,
+  textRight,
+} from './geometry';
 
 const line = (page: number, at: TopBox, words: TopBox[] = []): ChangeLine => ({ page, at, words });
 const change = (c: Partial<DocChange>): DocChange => ({
@@ -12,6 +21,7 @@ const change = (c: Partial<DocChange>): DocChange => ({
   newText: 'new',
   oldText: 'old',
   broken: false,
+  figure: false,
   ...c,
 });
 const upright = { widthPt: 612, heightPt: 792, rotation: 0 as const };
@@ -29,6 +39,34 @@ it('follows pages that were moved, and lets go of deleted ones', () => {
     [2, 0],
     [0, 2],
   ]);
+});
+
+describe('a figure', () => {
+  const figure = (c: Partial<DocChange> = {}) =>
+    change({
+      at: [72, 200, 540, 420],
+      newLines: [line(0, [72, 200, 540, 420])],
+      oldLines: [line(0, [72, 190, 540, 400])],
+      newText: 'Figure 3',
+      oldText: 'Figure 3',
+      figure: true,
+      ...c,
+    });
+  it('is told by its name', () => {
+    expect(describeChange(figure())).toBe('Figure 3 changed');
+    expect(describeChange(figure({ kind: 'added', oldText: '' }))).toBe('Figure 3 added');
+    expect(describeChange(change({}))).toBe('Changed: new');
+  });
+  it('has its bar down the whole of it, and no tint over the picture', () => {
+    const m = marksOn(figure(), 0, 612, 540);
+    expect(m.tints).toEqual([]);
+    expect(m.bars).toEqual([[546, 200, 546, 420]]);
+  });
+  it('opens the old one, all of it, above the new one', () => {
+    const opened = leaf(figure());
+    expect(opened?.opening.at).toBe(198.5);
+    expect(opened?.opening.size).toBe(213);
+  });
 });
 
 describe('marks', () => {

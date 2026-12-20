@@ -103,6 +103,16 @@ function runsOf(lines: readonly ChangeLine[]): ChangeLine[][] {
   return out;
 }
 
+const VERB = { changed: 'Changed', added: 'Added', removed: 'Removed', moved: 'Moved' } as const;
+
+/** What a change is, in a few words: "Figure 3 changed", "Removed: the". */
+export function describeChange(change: DocChange): string {
+  const text = change.newText || change.oldText;
+  if (change.figure) return `${text} ${VERB[change.kind].toLowerCase()}`;
+  const said = change.broken ? 'Broken reference' : VERB[change.kind];
+  return `${said}: ${text.length > 80 ? `${text.slice(0, 80)}...` : text}`;
+}
+
 /** Lines to cut from a page in one piece. */
 export interface Strip {
   page: number;

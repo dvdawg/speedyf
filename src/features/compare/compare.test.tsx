@@ -55,6 +55,7 @@ const change = (page: number, y: number, c: Partial<DocChange> = {}): DocChange 
   newText: 'new words',
   oldText: 'old words',
   broken: false,
+  figure: false,
   ...c,
 });
 const RESULT: Comparison = {
