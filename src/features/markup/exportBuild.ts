@@ -136,6 +136,7 @@ function stubHtml(entry: Entry, opts: BuildInput, size: number, to: string): str
 function summaryHtml(opts: BuildInput, size: number): string {
   return (
     `<div class="mk-summary" style="font-size:${size}px">` +
+    `<div class="mk-summary-head">Overall</div>` +
     `${renderBody(opts.summary, { math: opts.math, cite: opts.cite, links: true })}</div>`
   );
 }

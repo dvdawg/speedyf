@@ -10,7 +10,7 @@
 //!      URI links over where they now sit (a form XObject has no annotations);
 //!   3. comment marks become real annotations (highlight, strikeout, square),
 //!      and each comment's number is drawn into the page by its phrase
-//!      (`MarkKind::Label`: a filled pill and the number, page content, so it
+//!      (`MarkKind::Label`: a small tag with the number, page content, so it
 //!      prints and matches its note's badge in the margin);
 //!   4. feedback sheets (the frontend sends them only as a last resort, for
 //!      notes a margin cannot hold) are appended as pages;
@@ -55,7 +55,11 @@ const MAX_HTML_BYTES: usize = 64 << 20;
 const MAX_CONTENTS_CHARS: usize = 20_000;
 /// A label is a comment number: a few characters at most.
 const MAX_LABEL_CHARS: usize = 6;
-/// A label's number, as a share of its pill's height.
+/// How much of its ink is in a label's ground, and how round its corners
+/// are, as a share of its height.
+const LABEL_WASH: f32 = 0.16;
+const LABEL_CORNER_SHARE: f32 = 0.2;
+/// A label's number, as a share of its tag's height.
 const LABEL_TEXT_SHARE: f32 = 0.78;
 /// Helvetica's cap (and digit) height, as a share of the font size.
 const HELVETICA_CAP: f32 = 0.718;
@@ -1051,8 +1055,9 @@ fn add_mark(
     Ok(())
 }
 
-/// A number by a phrase (`MarkKind::Label`): a pill filled with `rgb`, its
-/// ends round, and `text` centred on it in white Helvetica Bold. Both are
+/// A number by a phrase (`MarkKind::Label`): a small tag, `text`
+/// in `rgb` on a pale wash of it (`wash` in kindColors.ts), as the badge of
+/// its note is. Both are
 /// built in display space and mapped to user space with the page's own
 /// display-to-user matrix, so they sit upright on screen on a rotated page.
 pub(crate) fn draw_label(
@@ -1072,7 +1077,7 @@ pub(crate) fn draw_label(
         );
     };
     let (x0, y0, x1, y1) = (r.x, r.y, r.x + r.w, r.y + r.h);
-    let rad = (r.h / 2.0).min(r.w / 2.0);
+    let rad = r.h.min(r.w) * LABEL_CORNER_SHARE;
     // Bezier handle for a quarter circle.
     let k = rad * 0.552_284_8;
     let path = b.FPDFPageObj_CreateNewPath(x0 + rad, y0);
@@ -1088,7 +1093,8 @@ pub(crate) fn draw_label(
     b.FPDFPath_LineTo(path, x0, y0 + rad);
     b.FPDFPath_BezierTo(path, x0, y0 + rad - k, x0 + rad - k, y0, x0 + rad, y0);
     b.FPDFPath_Close(path);
-    b.FPDFPageObj_SetFillColor(path, rgb[0] as u32, rgb[1] as u32, rgb[2] as u32, 255);
+    let wash = rgb.map(|c| (255.0 - (255.0 - c as f32) * LABEL_WASH).round() as u32);
+    b.FPDFPageObj_SetFillColor(path, wash[0], wash[1], wash[2], 255);
     b.FPDFPath_SetDrawMode(path, FILL_ALTERNATE, 0);
     transform(path, &to_user);
     b.FPDFPage_InsertObject(page, path);
@@ -1099,7 +1105,7 @@ pub(crate) fn draw_label(
         return Err(AppError::Internal("cannot create a label's text".into()));
     }
     b.FPDFText_SetText_str(obj, text);
-    b.FPDFPageObj_SetFillColor(obj, 255, 255, 255, 255);
+    b.FPDFPageObj_SetFillColor(obj, rgb[0] as u32, rgb[1] as u32, rgb[2] as u32, 255);
     let (mut l, mut bo, mut ri, mut t) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
     let width = if b.FPDFPageObj_GetBounds(obj, &mut l, &mut bo, &mut ri, &mut t) != 0 {
         ri - l

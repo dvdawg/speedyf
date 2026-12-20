@@ -6,8 +6,10 @@
  *
  * Everything hangs off .mk-sheet so nothing leaks anywhere else. Colours
  * are the app's tokens at their light values (white paper): --ink
- * #1c2127, --ink-muted #5c6570, --line #d5d9df, --surface-sunken #eceef1, --surface
- * #f6f7f9; the kinds use --danger, --accent, --warn and --ink-muted. Blocks
+ * #1c2127, --ink-muted #5c6570, --line #d5d9df; the kinds use --accent, --warn
+ * and --ink-muted. The faces are the app's, registered by whoever loads this
+ * (printEntry.ts; the app itself when measuring). The strip is white: a grey
+ * one costs ink and prints as a smudge. Blocks
  * are spaced with padding, never margin, so measured heights add up. */
 
 /* The print page itself: one sheet at a time at its top-left corner. */
@@ -33,7 +35,13 @@ body {
   padding: 0;
   background: #ffffff;
   color: #1c2127;
-  font-family: Charter, 'Iowan Old Style', 'Palatino', Georgia, 'Times New Roman', serif;
+  font-family:
+    'IBM Plex Sans Variable',
+    -apple-system,
+    'Helvetica Neue',
+    Helvetica,
+    Arial,
+    sans-serif;
   font-size: 10.5px;
   line-height: 1.5;
   text-align: left;
@@ -82,12 +90,12 @@ body {
 }
 
 .mk-sheet code {
-  font-family: Menlo, 'SF Mono', Consolas, monospace;
+  font-family: 'IBM Plex Mono', Menlo, Consolas, monospace;
   font-size: 0.88em;
 }
 
 .mk-sheet .mk-math-raw {
-  font-family: Menlo, 'SF Mono', Consolas, monospace;
+  font-family: 'IBM Plex Mono', Menlo, Consolas, monospace;
   font-size: 0.88em;
 }
 
@@ -114,14 +122,14 @@ body {
   color: #5c6570;
   text-decoration: line-through;
   text-decoration-color: #c62828;
-  text-decoration-thickness: 0.8px;
+  text-decoration-thickness: 0.5px;
 }
 
 .mk-sheet .mk-ins {
   color: #1c2127;
   text-decoration: underline;
   text-decoration-color: #694fe3;
-  text-decoration-thickness: 0.8px;
+  text-decoration-thickness: 0.5px;
   text-underline-offset: 1.5px;
 }
 
@@ -143,7 +151,13 @@ body {
   padding: 0 3px;
   border: 0.6px solid currentColor;
   border-radius: 2px;
-  font-family: -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  font-family:
+    'IBM Plex Sans Variable',
+    -apple-system,
+    'Helvetica Neue',
+    Helvetica,
+    Arial,
+    sans-serif;
   font-size: 6.5px;
   font-weight: 600;
   line-height: 9px;
@@ -166,12 +180,10 @@ body {
 /* ---------- the margin strip ---------- */
 
 .mk-margin {
-  background: #f6f7f9;
-  border-left: 0.75px solid #d5d9df;
+  border-left: 0.5px solid #d5d9df;
   color: #1c2127;
-  font-family: -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif;
   font-size: 7.4px;
-  line-height: 1.34;
+  line-height: 1.38;
 }
 
 /* A note: its number, then its words. The size is set per page (a crowded
@@ -182,38 +194,39 @@ body {
   column-gap: 0.62em;
   align-items: start;
   color: #1c2127;
-  font-family: -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  line-height: 1.34;
+  line-height: 1.38;
 }
 
 .mk-sheet .mk-badge {
   display: inline-block;
   min-width: 1.72em;
-  height: 1.3em;
-  margin-top: 0.03em;
+  height: 1.4em;
   padding: 0 0.36em;
-  border-radius: 0.65em;
-  background: #5c6570;
-  color: #ffffff;
-  font-size: 0.9em;
-  font-weight: 700;
-  line-height: 1.3em;
+  border-radius: 0.25em;
+  background: #e8eaeb;
+  color: #5c6570;
+  font-size: 0.92em;
+  font-weight: 600;
+  line-height: 1.4em;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
-/* The number is white on the kind's colour, the same as its marker on the
- * page. */
+/* The number in its kind's ink on a pale wash of it, the same as its marker
+ * on the page. */
 .mk-sheet .mk-badge.mk-k-comment {
-  background: #694fe3;
+  background: #e7e3fb;
+  color: #694fe3;
 }
 
 .mk-sheet .mk-badge.mk-k-question {
-  background: #a15c00;
+  background: #f0e5d6;
+  color: #a15c00;
 }
 
 .mk-sheet .mk-badge.mk-k-typo {
-  background: #5c6570;
+  background: #e5e6e8;
+  color: #5c6570;
 }
 
 .mk-sheet .mk-note-text {
@@ -249,6 +262,15 @@ body {
 }
 
 /* The Overall summary, at the head of the first page's margin. */
+.mk-margin .mk-summary-head {
+  padding-bottom: 0.3em;
+  color: #5c6570;
+  font-size: 0.86em;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
 .mk-margin .mk-summary {
   padding-bottom: 0.55em;
   border-bottom: 0.5px solid #d5d9df;
@@ -261,10 +283,6 @@ body {
 }
 
 /* ---------- a page of notes continued (a last resort) ---------- */
-
-.mk-feedback {
-  font-family: -apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif;
-}
 
 .mk-feedback .mk-cont-head {
   padding-bottom: 8px;

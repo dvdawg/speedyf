@@ -9,6 +9,10 @@
  * not run either.
  */
 import 'katex/dist/katex.min.css';
+// The notes are set in the app's own faces.
+import '@fontsource-variable/ibm-plex-sans/wght.css';
+import '@fontsource-variable/ibm-plex-sans/wght-italic.css';
+import '@fontsource/ibm-plex-mono/400.css';
 import './print.css';
 import { markupPrintApi, type PrintSheet } from '../../lib/transport/markup';
 
