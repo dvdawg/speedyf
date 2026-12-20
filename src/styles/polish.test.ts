@@ -14,6 +14,12 @@ const system = readFileSync(
   'utf8'
 ).replace(/\/\*[\s\S]*?\*\//g, '');
 
+it('draws no ring round a container focused from script', () => {
+  expect(blocks(css, "[tabindex='-1']:focus {")).toEqual([
+    expect.stringContaining('outline: none'),
+  ]);
+});
+
 /** The bodies of every block opened by `head`, braces matched. */
 function blocks(source: string, head: string): string[] {
   const out: string[] = [];

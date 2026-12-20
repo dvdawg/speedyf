@@ -215,6 +215,12 @@ svg {
   outline: none;
 }
 
+/* A container focused from script, as the pages are after a click: WebKit
+   would ring it all round. */
+[tabindex='-1']:focus {
+  outline: none;
+}
+
 /* One focus ring for everything the keyboard can reach. Zero specificity,
    so a control's own focus rule wins; marks on the page keep their outline
    (see .annot-keyboard-target), and containers focused from script
