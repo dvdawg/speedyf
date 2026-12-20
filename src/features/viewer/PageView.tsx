@@ -187,15 +187,17 @@ export default function PageView(props: Props) {
     const scaleX = devW() / Math.max(1, cssW());
     const scaleY = devH() / Math.max(1, cssH());
     const margin = 768;
+    // Down the part that moved, from where it has gone.
+    const from = top() + (moved()?.shift ?? 0) * vp.state.zoom;
     const x0 = Math.max(0, (vp.state.scrollLeft - left()) * scaleX - margin);
     const x1 = Math.min(
       devW(),
       (vp.state.scrollLeft + vp.state.containerW - left()) * scaleX + margin
     );
-    const y0 = Math.max(0, (vp.state.scrollTop - top()) * scaleY - margin);
+    const y0 = Math.max(0, (vp.state.scrollTop - from) * scaleY - margin);
     const y1 = Math.min(
       devH(),
-      (vp.state.scrollTop + vp.state.containerH - top()) * scaleY + margin
+      (vp.state.scrollTop + vp.state.containerH - from) * scaleY + margin
     );
     if (x1 <= 0 || x0 >= devW() || y1 <= 0 || y0 >= devH()) return [];
     return allTiles().filter(
