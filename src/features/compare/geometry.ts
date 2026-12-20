@@ -128,6 +128,21 @@ export function textRight(runs: readonly { x: number; w: number }[], width: numb
   return rights[Math.floor(0.97 * (rights.length - 1))]!;
 }
 
+/** Whether a change has old lines to open the page for. */
+export const hasOld = (change: DocChange) => change.kind !== 'moved' && change.oldLines.length > 0;
+
+/** What of a change's line is to be seen, across the page: the line and its
+ * bar, or only the words that differ when that is more than `room`. */
+export function acrossOf(change: DocChange, width: number, room: number): [number, number] {
+  const [x0, , x1] = change.at;
+  const end = Math.min(width, x1 + BAR_GAP + 3);
+  const line = change.newLines[0] ?? change.oldLines[0];
+  if (end - x0 <= room || !line || line.words.length === 0) return [x0, end];
+  const by = change.newLines.length > 0 ? 0 : x0 - line.at[0];
+  const words = unionOf(line.words);
+  return [words[0] + by, words[2] + by];
+}
+
 /** An opening, with the old strips that go in it. Each is cut as wide as
  * what moves, its column over the column it replaces. */
 export interface OldLeaf {
@@ -144,7 +159,7 @@ export function leafFor(
   geom: PageGeom
 ): OldLeaf | null {
   const { change } = placed;
-  if (change.kind === 'moved' || change.oldLines.length === 0 || geom.rotation !== 0) return null;
+  if (!hasOld(change) || geom.rotation !== 0) return null;
   const width = geom.widthPt;
   const [left, y0, right] = change.at;
   const whole = isWhole(change.at, width);

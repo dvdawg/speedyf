@@ -9,14 +9,12 @@ import { grownBy, pieceUnder, shiftAt } from '../../lib/coordinates/openings';
 import { engine } from '../../lib/transport/engine';
 import type { TabRecord } from '../../stores/tabsStore';
 import type { TopBox } from '../../types/engine';
-import { toolState } from '../annotations/toolStore';
-import { preparing } from '../prepare/prepareStore';
 import PageView from '../viewer/PageView';
 import { changesOf, currentChange, oldPageSize, oldVersion } from './compareStore';
-import { leafFor, marksOn, textRight, toneOf, type PlacedChange } from './geometry';
+import { hasOld, leafFor, marksOn, textRight, toneOf, type PlacedChange } from './geometry';
 import { registerMarks } from './marksOnScreen';
 import PageStrip from './PageStrip';
-import { isOpenAt, openingId, toggleChange } from './reveal';
+import { closeOpenings, isOpenAt, keptWhole, openingId, toggleChange } from './reveal';
 
 interface Props {
   tab: TabRecord;
@@ -69,12 +67,9 @@ export default function CompareLayer(props: Props) {
     if (openings.length === 0) return;
     const geoms = props.geoms;
     const whole =
-      vp.state.editMode ||
-      vp.state.editingText !== null ||
-      toolState.active !== 'select' ||
-      preparing(tab) ||
+      keptWhole(tab) !== null ||
       openings.some((o) => doc.pages[o.page]?.id !== o.pageId || geoms[o.page]?.rotation !== 0);
-    if (whole) untrack(() => vp.setState('openings', []));
+    if (whole) untrack(() => closeOpenings(tab));
   });
   onCleanup(() => vp.setState('openings', []));
 
@@ -222,15 +217,16 @@ function PageChanges(props: Props & { page: number }) {
     w: r.w + 2 * REACH,
     h: r.h,
   });
+  const spotOf = (at: TopBox) => ({ page: props.page, at });
   const areas = createMemo(() =>
     here().map((c) => {
       const m = marks(c);
       return {
         id: c.id,
         rects: [
-          ...m.tints.map(rectOf),
-          ...m.bars.map((bar) => around(rectOf(bar))),
-          ...(m.line ? [rectOf(m.line)] : []),
+          ...m.tints.map((box) => ({ ...rectOf(box), spot: spotOf(box) })),
+          ...m.bars.map((box) => ({ ...around(rectOf(box)), spot: spotOf(box) })),
+          ...(m.line ? [{ ...rectOf(m.line), spot: spotOf(m.line) }] : []),
         ],
       };
     })
@@ -272,8 +268,8 @@ function PageChanges(props: Props & { page: number }) {
                   style={css(rectOf(bar))}
                   tabIndex={i() === 0 && c.page === props.page ? 0 : -1}
                   aria-label={describe(c)}
-                  aria-expanded={isOpenAt(props.tab, c.id)}
-                  onClick={() => toggleChange(props.tab, c.id)}
+                  aria-expanded={hasOld(c.change) ? isOpenAt(props.tab, c.id) : undefined}
+                  onClick={() => toggleChange(props.tab, c.id, spotOf(bar))}
                 />
               )}
             </For>

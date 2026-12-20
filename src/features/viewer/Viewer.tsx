@@ -372,8 +372,16 @@ function ViewerContent(props: { tab: TabRecord }) {
     lastGestureAt = 0;
   };
 
+  /** What the press a click came from was on. A drag ends in a click on
+   * whatever holds both its ends. */
+  let pressed: EventTarget | null = null;
+  const onPress = (e: PointerEvent) => {
+    pressed = e.target;
+  };
+
   onMount(() => {
     zoom.registerScroller(scroller);
+    scroller.addEventListener('pointerdown', onPress, true);
     const ro = new ResizeObserver((entries) => {
       const r = entries[0]?.contentRect;
       if (!r) return;
@@ -410,6 +418,7 @@ function ViewerContent(props: { tab: TabRecord }) {
     window.visualViewport?.addEventListener('resize', dprListener);
     onCleanup(() => {
       ro.disconnect();
+      scroller.removeEventListener('pointerdown', onPress, true);
       scroller.removeEventListener('wheel', onWheel);
       scroller.removeEventListener('gesturestart', onGestureStart as EventListener);
       scroller.removeEventListener('gesturechange', onGestureChange as EventListener);
@@ -514,7 +523,7 @@ function ViewerContent(props: { tab: TabRecord }) {
       // A click on a change opens the page there. The text under it stays
       // selectable, so the marks themselves take no clicks.
       onClick={(e) => {
-        if (comparing(props.tab)) clickChangeAt(props.tab, scroller, e);
+        if (comparing(props.tab)) clickChangeAt(props.tab, scroller, e, pressed);
       }}
       // A native menu for the page and the text selected on it. An
       // annotation's own menu (AnnotationLayer) has already claimed its
