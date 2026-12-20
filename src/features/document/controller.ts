@@ -156,7 +156,9 @@ export async function saveDocument(
     // baked in; undo history restarts clean).
     await reloadTabFromDisk(tab, dest, saved.reopenPassword ?? undefined);
     tab.viewport.requestScrollToPage(
-      Math.min(rememberPage, tab.documentStore.state.pages.length - 1)
+      Math.min(rememberPage, tab.documentStore.state.pages.length - 1),
+      undefined,
+      { replaced: true }
     );
     return true;
   } catch (e) {
@@ -202,7 +204,11 @@ export async function offerReload(tab: TabRecord): Promise<void> {
   for (;;) {
     try {
       await reloadTabFromDisk(tab, path, password, false);
-      tab.viewport.requestScrollToPage(Math.min(page, tab.documentStore.state.pages.length - 1));
+      tab.viewport.requestScrollToPage(
+        Math.min(page, tab.documentStore.state.pages.length - 1),
+        undefined,
+        { replaced: true }
+      );
       return;
     } catch (e) {
       if (!isEngineError(e) || e.code !== 'password') {
@@ -247,6 +253,15 @@ let carryReview: CarryReview = async () => null;
 
 export function carryReviewsWith(carry: CarryReview): void {
   carryReview = carry;
+}
+
+let flush: () => Promise<void> = async () => undefined;
+
+/** Settles once every comment is written down, before a tab or window goes. */
+export const flushReviews = (): Promise<void> => flush();
+
+export function flushReviewsWith(fn: () => Promise<void>): void {
+  flush = fn;
 }
 
 /** Reopens `dest` from disk into `tab`'s own stores in place, without

@@ -7,26 +7,37 @@
  * change, so SpeedyF's own saves never come through here.
  *
  * A tab in the background waits until it is brought forward. */
-import { createEffect, createRoot, on, untrack } from 'solid-js';
+import { createEffect, createRoot, on, onCleanup, untrack } from 'solid-js';
 import { engine, isEngineError } from '../../lib/transport/engine';
 import { activeTab, tabsStore, type TabRecord } from '../../stores/tabsStore';
 import { modal } from '../../stores/modalStore';
 import { settings } from '../../stores/settings';
 import { flashStatus } from '../../stores/statusMessage';
-import { draft, editing, prepareCarry, reviewFor } from '../markup/markupStore';
+import { draft, editing, flushSaves, prepareCarry, reviewFor } from '../markup/markupStore';
 import { preparing } from '../prepare/prepareStore';
 import { presentingDocId } from '../present/presentStore';
 import { printState } from '../print/printStore';
 import { certState } from '../sign/certificate/certStore';
 import { announceChanges, holdVersion } from '../compare/compareStore';
+import { windowTransferPending } from '../windows/windowController';
 import { captureView } from '../viewer/navHistory';
-import { adoptDocument, carryReviewsWith, offerReload, type CarryReview } from './controller';
+import {
+  adoptDocument,
+  carryReviewsWith,
+  flushReviewsWith,
+  offerReload,
+  type CarryReview,
+} from './controller';
 
 /** How long the offer stays: the reader may be looking at their editor. */
 const OFFER_MS = 20_000;
+/** A document just put in a tab is given this long to come to rest at its
+ * place before it is replaced again. */
+const REST_MS = 100;
 
-/** Engine ids of documents whose file has changed and that still show the
- * old version. */
+/** Engine ids of documents whose file has changed since they were opened.
+ * Some are no tab's here: another window's, or one that is about to be, as
+ * the engine watches a file from before a tab has it. */
 const changed = new Set<number>();
 /** Those being reopened right now. */
 const reopening = new Set<number>();
@@ -37,6 +48,8 @@ function busy(tab: TabRecord): boolean {
   const doc = tab.documentStore.state;
   return (
     tab.opening ||
+    // On its way to another window, document and all.
+    windowTransferPending() ||
     doc.saving ||
     tab.viewport.state.editingText !== null ||
     draft()?.path === doc.path ||
@@ -105,7 +118,8 @@ export async function reloadChanged(tab: TabRecord): Promise<boolean> {
     const at = moved ?? now;
     if (at) {
       const page = Math.min(at.page, meta.pageCount - 1);
-      tab.viewport.requestRestoreView(page, page === at.page ? at.fraction : 0, left);
+      const fraction = page === at.page ? at.fraction : 0;
+      tab.viewport.requestRestoreView(page, fraction, left, { replaced: true });
     }
     return true;
   } catch (e) {
@@ -143,16 +157,16 @@ function settle(tab: TabRecord): void {
 
 /** The engine says the file behind `docId` is not what was opened. */
 export function documentChanged(docId: number): void {
-  const tab = tabsStore.state.tabs.find((t) => t.documentStore.state.docId === docId);
-  if (!tab) return; // another window's
   changed.add(docId);
-  if (tab.id === tabsStore.state.activeId) settle(tab);
+  const tab = activeTab();
+  if (tab?.documentStore.state.docId === docId) settle(tab);
 }
 
 /** Listen for changes, for as long as the window lives. Returns the way to
  * stop. */
 export function startLiveReload(): () => void {
   carryReviewsWith(carryReopened);
+  flushReviewsWith(flushSaves);
   let stop: (() => void) | undefined;
   let stopped = false;
   void engine
@@ -174,6 +188,20 @@ export function startLiveReload(): () => void {
         () => {
           const tab = untrack(activeTab);
           if (tab) untrack(() => settle(tab));
+        }
+      )
+    );
+    // It may have changed again before the tab had it.
+    createEffect(
+      on(
+        () => activeTab()?.documentStore.state.docId,
+        (docId) => {
+          if (docId === undefined || !changed.has(docId)) return;
+          const timer = setTimeout(() => {
+            const tab = activeTab();
+            if (tab?.documentStore.state.docId === docId) settle(tab);
+          }, REST_MS);
+          onCleanup(() => clearTimeout(timer));
         }
       )
     );

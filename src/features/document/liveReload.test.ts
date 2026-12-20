@@ -27,6 +27,8 @@ import {
 } from '../markup/markupStore';
 import type { Anchor, MarkupComment } from '../markup/types';
 import type { PlacedAnchor } from '../../types/engine';
+import { setWindowTransferPending } from '../windows/windowController';
+import { flushReviews } from './controller';
 import { documentChanged, startLiveReload } from './liveReload';
 
 const PATH = '/tmp/draft.pdf';
@@ -114,6 +116,7 @@ afterEach(() => {
   resetMarkupForTest();
   dismissStatus();
   updateSettings({ liveReload: true });
+  setWindowTransferPending(false);
   vi.restoreAllMocks();
 });
 
@@ -280,4 +283,74 @@ it('waits for a dialog to be answered', async () => {
   resolveConfirm(true);
   await settled();
   expect(idOf(tab)).toBe(id);
+});
+
+it('leaves a document alone while its tab moves to another window', async () => {
+  const tab = openTab();
+  const old = idOf(tab);
+  const { id, spy } = reopens(5);
+  setWindowTransferPending(true);
+  documentChanged(old);
+  await settled();
+  expect(spy).not.toHaveBeenCalled();
+  // The move fell through.
+  setWindowTransferPending(false);
+  await vi.waitFor(() => expect(idOf(tab)).toBe(id));
+});
+
+it('drops a reload that a move to another window overtook', async () => {
+  const tab = openTab();
+  const old = idOf(tab);
+  let finish!: (v: { meta: ReturnType<typeof meta>; place: null }) => void;
+  vi.spyOn(engine, 'reopenDocument').mockReturnValue(new Promise((r) => (finish = r)));
+  documentChanged(old);
+  setWindowTransferPending(true);
+  const late = nextDoc++;
+  finish({ meta: meta(late, 5), place: null });
+  await settled();
+  expect(idOf(tab)).toBe(old);
+  removeTab(tab.id);
+  expect(engine.close).toHaveBeenCalledExactlyOnceWith(late);
+});
+
+it('sees a second write that came while the first was being read', async () => {
+  const tab = openTab();
+  const old = idOf(tab);
+  const second = nextDoc++;
+  const third = nextDoc++;
+  let finish!: (v: { meta: ReturnType<typeof meta>; place: null }) => void;
+  const spy = vi
+    .spyOn(engine, 'reopenDocument')
+    .mockReturnValueOnce(new Promise((r) => (finish = r)))
+    .mockResolvedValue({ meta: meta(third, 4), place: null });
+  documentChanged(old);
+  // The engine watches the new version before the tab shows it.
+  documentChanged(second);
+  finish({ meta: meta(second, 5), place: null });
+  await vi.waitFor(() => expect(idOf(tab)).toBe(third));
+  expect(spy.mock.calls.map(([id]) => id)).toEqual([old, second]);
+});
+
+it('sees a write to a document that was still on its way here', async () => {
+  documentChanged(nextDoc);
+  const next = nextDoc + 1;
+  vi.spyOn(engine, 'reopenDocument').mockResolvedValue({ meta: meta(next, 5), place: null });
+  const tab = openTab();
+  nextDoc = next + 1;
+  await vi.waitFor(() => expect(idOf(tab)).toBe(next));
+});
+
+it('has the comments written down before a tab or window goes', async () => {
+  openTab();
+  const save = vi.fn(async () => undefined);
+  setMarkupTransport({
+    load: async () => ({ key: 'id-1-1', json: null, earlier: null }),
+    save,
+  } as never);
+  ensureLoaded(PATH);
+  await settled();
+  addComment(PATH, commentAt('c1', 1, 'some words'));
+  expect(save).not.toHaveBeenCalled();
+  await flushReviews();
+  expect(save).toHaveBeenCalledOnce();
 });

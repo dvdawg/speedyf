@@ -30,7 +30,7 @@ import { askPassword, showError } from '../../stores/modalStore';
 import { clearImagePreviews } from '../editor/editorActions';
 import { clearSignatures } from '../signatures/signatureStore';
 import { clearFormFields } from '../forms/formStore';
-import { guardUnsaved, hydrateAnnotations, hydrateSizes } from './controller';
+import { flushReviews, guardUnsaved, hydrateAnnotations, hydrateSizes } from './controller';
 import { recentStore } from '../../stores/recentStore';
 import {
   removeWindowSession,
@@ -491,6 +491,8 @@ async function handOffTab(id: string, target: HandOffTarget): Promise<void> {
         caseSensitive: tab.searchStore.state.caseSensitive,
       },
     };
+    // The other window reads the review from the disk.
+    await flushReviews();
     const docId = snapshot.document.state.docId;
     if (target.kind === 'new') {
       await invoke('detach_tab', { docId, snapshot, position: target.position ?? null });
@@ -585,8 +587,8 @@ export async function prepareWindowClose(): Promise<void> {
   saveCurrentSession();
   flushSidebar();
   await recordBounds(windowLabel());
-  // Notes typed in the last half second are saved before the window goes.
-  await flushNotes();
+  // Notes and comments of the last half second are saved before it goes.
+  await Promise.all([flushNotes(), flushReviews()]);
   if (await desktop.isQuitting()) return;
   const documents = (await getAllWindows()).filter((w) => isDocumentWindow(w.label));
   if (documents.length > 1) removeWindowSession(windowLabel());

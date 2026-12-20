@@ -84,7 +84,7 @@ it('reloads the original, not the save target, and stays near the page', async (
   expect(open).toHaveBeenCalledWith('/tmp/draft.pdf', undefined);
   expect(tab.documentStore.state.docId).toBe(9);
   expect(tab.documentStore.state.saving).toBe(false);
-  expect(requestScrollToPage).toHaveBeenCalledWith(1);
+  expect(requestScrollToPage).toHaveBeenCalledWith(1, undefined, { replaced: true });
 });
 
 it('asks for the password of a protected file, and keeps the old view if none is given', async () => {
