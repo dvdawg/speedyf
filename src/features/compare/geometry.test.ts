@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChangeLine, DocChange, TopBox } from '../../types/engine';
-import { cropOf, leafFor, marksOn, placeChanges, stripsOf, textRight } from './geometry';
+import { acrossOf, cropOf, leafFor, marksOn, placeChanges, stripsOf, textRight } from './geometry';
 
 const line = (page: number, at: TopBox, words: TopBox[] = []): ChangeLine => ({ page, at, words });
 const change = (c: Partial<DocChange>): DocChange => ({
@@ -121,4 +121,18 @@ describe('a crop', () => {
 it('finds where the text ends past a stray overhang', () => {
   const runs = Array.from({ length: 60 }, () => ({ x: 100, w: 400 }));
   expect(textRight([...runs, { x: 590, w: 10 }], 612)).toBe(500);
+});
+
+it('shows a line across with its bar, or its words when there is less room', () => {
+  const words: TopBox[] = [
+    [60, 0, 90, 10],
+    [120, 0, 150, 10],
+  ];
+  const own = line(0, [54, 0, 300, 10], words);
+  const c = change({ at: [54, 0, 300, 10], newLines: [own], oldLines: [] });
+  expect(acrossOf(c, 612, 300)).toEqual([54, 309]);
+  expect(acrossOf(c, 612, 200)).toEqual([60, 150]);
+  // Words taken out, of a column that now stands 10 further right.
+  const gone = change({ at: [64, 0, 310, 10], newLines: [], oldLines: [own] });
+  expect(acrossOf(gone, 612, 200)).toEqual([70, 160]);
 });

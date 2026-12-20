@@ -35,6 +35,7 @@ import {
 } from './compareStore';
 import { closeCompare, goToChange, stepChange, toggleChange } from './reveal';
 import { canGoBack, goBack, jumpToPage, resetNavHistory } from '../viewer/navHistory';
+import { runCommand } from '../../app/commands';
 import { adoptDocument } from '../document/controller';
 import { smartCopyForSelection } from '../../lib/text/copySelection';
 
@@ -141,6 +142,7 @@ afterEach(() => {
   setActiveId(null);
   resetCompareForTest();
   resetNavHistory();
+  document.getSelection()?.removeAllRanges();
   dismissStatus();
   selectTool('select');
   vi.restoreAllMocks();
@@ -581,4 +583,256 @@ it('leaves "Changes only" on any jump, but not when the file is reloaded', async
   setChangesOnly(tab, true);
   tab.viewport.requestRestoreView(1, 0, 0, { replaced: true });
   expect(changesOnly(tab)).toBe(true);
+});
+
+/* ---- where an opening is, and what stays still ---- */
+
+/** A change from the foot of the left column to the top of the right one. */
+const acrossColumns = (top: number): DocChange => {
+  const left: TopBox = [54, top, 300, top + 10];
+  const right: TopBox = [318, 72, 558, 82];
+  return change(0, top, {
+    at: left,
+    newLines: [
+      { page: 0, at: left, words: [[60, top, 100, top + 10]] },
+      { page: 0, at: right, words: [[320, 72, 360, 82]] },
+    ],
+    oldLines: [{ page: 0, at: left, words: [] }],
+  });
+};
+async function showing(changes: DocChange[]) {
+  vi.mocked(engine.compareDocuments).mockResolvedValue({ ...RESULT, changes });
+  const tab = openTab();
+  await reload(tab);
+  const view = mount(tab);
+  await showChanges(tab, 'held');
+  await rendered();
+  const viewer = view.container.querySelector('.viewer')!;
+  return { tab, view, viewer };
+}
+/** Closed, and scrolled to `top`. */
+function restAtTop(tab: TabRecord, top: number) {
+  tab.zoom.setOpenings([], () => top);
+}
+
+it('holds the line clicked, though the page opens in the other column', async () => {
+  const { tab, viewer } = await showing([acrossColumns(300)]);
+  restAtTop(tab, 20);
+  // The word in the right column, which an opening in the left one leaves.
+  fireEvent.click(viewer, { button: 0, clientX: 94 + 330, clientY: 24 + 77 - 20 });
+  expect(opening(tab)).toMatchObject([{ at: 298.5, x1: 309, open: 1 }]);
+  expect(viewer.scrollTop).toBe(20);
+});
+
+it('goes to the old lines when they would open out of sight', async () => {
+  const { tab, viewer } = await showing([acrossColumns(690)]);
+  const lineAt = () => 24 + 690 + opening(tab)[0]!.size - viewer.scrollTop;
+  restAtTop(tab, 20);
+  fireEvent.click(viewer, { button: 0, clientX: 94 + 330, clientY: 24 + 77 - 20 });
+  expect(lineAt()).toBeCloseTo(0.42 * 600, 5);
+
+  // Its first line is scrolled away, and a later one is clicked.
+  const long = change(0, 300, {
+    newLines: [300, 312, 324, 336].map((y) => ({ page: 0, at: at(y), words: [[100, y, 160, y]] })),
+  });
+  cleanup();
+  const next = await showing([long]);
+  restAtTop(next.tab, 350);
+  fireEvent.click(next.viewer, { button: 0, clientX: 94 + 130, clientY: 24 + 336 - 350 });
+  expect(opening(next.tab)).toHaveLength(1);
+  const top = 24 + 300 + opening(next.tab)[0]!.size - next.viewer.scrollTop;
+  expect(top).toBeCloseTo(0.42 * 600, 5);
+});
+
+it('brings a change into view sideways, and only when it is out of it', async () => {
+  const right: TopBox = [318, 300, 558, 310];
+  const inRight = change(0, 300, {
+    at: right,
+    newLines: [{ page: 0, at: right, words: [[320, 300, 360, 310]] }],
+  });
+  const { tab, viewer } = await showing([inRight]);
+  expect(viewer.scrollLeft).toBe(0);
+  tab.viewport.setState('zoom', 3);
+  viewer.scrollLeft = 0;
+  goToChange(tab, 0);
+  // 24 + 3 * 318 to 24 + 3 * 567, in 800.
+  expect(viewer.scrollLeft).toBe(24 + 3 * 567 + 24 - 800);
+  viewer.scrollLeft = 940;
+  goToChange(tab, 0);
+  expect(viewer.scrollLeft).toBe(940);
+});
+
+it('lets go of an open change without moving the page when a tool is taken', async () => {
+  const { tab, viewer } = await showing(RESULT.changes);
+  const { size } = opening(tab)[0]!;
+  tab.zoom.setOpenings(opening(tab), () => 200);
+  selectTool('highlight');
+  expect(opening(tab)).toEqual([]);
+  expect(viewer.scrollTop).toBeCloseTo(200 - size, 5);
+
+  // The change is further down than the window: what is above it stays.
+  selectTool('select');
+  goToChange(tab, 1);
+  tab.zoom.setOpenings(opening(tab), () => 0);
+  tab.viewport.setState('containerH', 300);
+  selectTool('highlight');
+  expect(opening(tab)).toEqual([]);
+  expect(viewer.scrollTop).toBe(0);
+});
+
+it('says why the old text is not shown while a tool is out', async () => {
+  const { tab } = await showing(RESULT.changes);
+  selectTool('highlight');
+  dismissStatus();
+  stepChange(tab, 1);
+  expect(opening(tab)).toEqual([]);
+  expect(statusMessage()?.text).toBe('Choose the Select Tool to see the old text');
+  selectTool('select');
+  tab.viewport.setState('editMode', true);
+  goToChange(tab, 0);
+  expect(statusMessage()?.text).toBe('Turn off Edit Mode to see the old text');
+});
+
+it('says a bar opens only where there is something to open', async () => {
+  const { view } = await showing([
+    change(0, 300),
+    change(0, 400, { kind: 'added', oldLines: [] }),
+    change(0, 500, { kind: 'moved' }),
+  ]);
+  const bars = [...view.container.querySelectorAll('.viewer .cmp-bar')];
+  expect(bars.map((b) => b.getAttribute('aria-expanded'))).toEqual(['true', null, null]);
+});
+
+it('draws the tiles of what an opening moved from where it has gone', async () => {
+  // Forty lines taken out, on a page large enough to be drawn in tiles.
+  const taken = Array.from({ length: 40 }, (_, i) => ({
+    page: 0,
+    at: at(100 + 12 * i),
+    words: [],
+  }));
+  const { tab, viewer } = await showing([
+    change(0, 200, { kind: 'removed', newLines: [], oldLines: taken }),
+  ]);
+  tab.viewport.setState({ zoom: 1.39, dpr: 2, containerW: 900, containerH: 800 });
+  await vi.waitFor(() =>
+    expect(viewer.querySelector('[data-opening] .page .page-tile')).not.toBeNull()
+  );
+  tab.zoom.setOpenings(opening(tab), () => 24 + 1400);
+  const { size } = opening(tab)[0]!;
+  // The first line of the page still in the window, in the tiles' pixels.
+  const first = (1400 / 1.39 - size) * 3;
+  const tops = [...viewer.querySelectorAll('[data-opening] .page .page-tile')].map((img) =>
+    Number(new URL(img.getAttribute('src')!).searchParams.get('ty'))
+  );
+  expect(Math.min(...tops)).toBeLessThanOrEqual(first);
+});
+
+/* ---- annotations among the changes ---- */
+
+function highlight(tab: TabRecord, y: number) {
+  const { id } = tab.documentStore.state.pages[0]!;
+  const [y0, y1] = [792 - y - 10, 792 - y];
+  tab.documentStore.apply({
+    type: 'addAnnot',
+    annot: {
+      id: `h${y}`,
+      pageId: id,
+      kind: 'highlight',
+      rect: { x: 100, y: y0, w: 60, h: 10 },
+      color: '#ffee00',
+      opacity: 0.5,
+      quads: [
+        {
+          p1: { x: 100, y: y1 },
+          p2: { x: 160, y: y1 },
+          p3: { x: 100, y: y0 },
+          p4: { x: 160, y: y0 },
+        },
+      ],
+    } as never,
+  });
+}
+
+it('leaves a click on an annotation to it, and the end of a drag of one', async () => {
+  const { tab, viewer } = await showing(RESULT.changes);
+  highlight(tab, 300);
+  restAtTop(tab, 0);
+  const spot = { button: 0, clientX: 94 + 130, clientY: 24 + 305 };
+  const mark = viewer.querySelector('.annot-highlight')!;
+  fireEvent.click(mark, spot);
+  expect(opening(tab)).toEqual([]);
+  // Let go over the text, the click is on what holds both.
+  mark.dispatchEvent(new Event('pointerdown'));
+  fireEvent.click(viewer, spot);
+  expect(opening(tab)).toEqual([]);
+  viewer.dispatchEvent(new Event('pointerdown'));
+  fireEvent.click(viewer, spot);
+  expect(opening(tab)).toHaveLength(1);
+});
+
+it('closes the page under an annotation that moved, which can then be pressed', async () => {
+  const { tab, viewer } = await showing(RESULT.changes);
+  highlight(tab, 400);
+  tab.zoom.setOpenings(opening(tab), () => 100);
+  const { size } = opening(tab)[0]!;
+  const px = (v: string) => parseFloat(v) || 0;
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const page = this.closest<HTMLElement>('section.page');
+    if (!page) return new DOMRect(0, 0, 800, 600);
+    const [left, top] = [px(page.style.left), px(page.style.top) - viewer.scrollTop];
+    if (this === page) return new DOMRect(left, top, px(page.style.width), px(page.style.height));
+    const { style } = this as HTMLElement;
+    return new DOMRect(
+      left + px(style.left),
+      top + px(style.top),
+      px(style.width),
+      px(style.height)
+    );
+  });
+  const moved = viewer.querySelector('[data-opening] .page .text-layer')!;
+  const mark = () => viewer.querySelector('.annot-highlight')!.getBoundingClientRect();
+  const y = 24 + 400 + size - 100;
+  fireEvent.click(moved, { button: 0, clientX: 94 + 130, clientY: y + 60 }); // beside it
+  expect(opening(tab)).toHaveLength(1);
+  fireEvent.click(moved, { button: 0, clientX: 94 + 130, clientY: y + 5 });
+  expect(opening(tab)).toEqual([]);
+  expect(mark().top).toBeCloseTo(y, 5);
+});
+
+/* ---- the sheet ---- */
+
+it('scrolls the sheet to its change once it is as wide as it will be', async () => {
+  const { tab } = await showing(RESULT.changes);
+  goToChange(tab, 1);
+  setChangesOnly(tab, true);
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(700);
+  const widths: string[] = [];
+  vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+    widths.push(this.closest<HTMLElement>('.cmp-sheet')!.style.width);
+  });
+  render(() => <ChangesSheet tab={tab} />);
+  expect(widths).toEqual(['652px']);
+});
+
+it('asks for the strips of the sheet as they near, and for those on a page at once', async () => {
+  const { tab, viewer } = await showing(RESULT.changes);
+  expect(viewer.querySelector('.cmp-old img')!.hasAttribute('loading')).toBe(false);
+  const sheet = render(() => <ChangesSheet tab={tab} />);
+  const strips = [...sheet.container.querySelectorAll('img')];
+  expect(strips.length).toBeGreaterThan(0);
+  expect(strips.every((img) => img.getAttribute('loading') === 'lazy')).toBe(true);
+});
+
+it('scrolls the sheet by Page Down and Page Up, with the keys on it', async () => {
+  const { tab } = await showing(RESULT.changes);
+  setChangesOnly(tab, true);
+  const sheet = render(() => <ChangesSheet tab={tab} />);
+  const scroller = sheet.container.querySelector('.cmp-sheet-scroll')!;
+  expect(document.activeElement).toBe(scroller);
+  vi.spyOn(scroller, 'clientHeight', 'get').mockReturnValue(500);
+  runCommand('nav.nextPage', { tab });
+  expect(changesOnly(tab)).toBe(true);
+  expect(scroller.scrollTop).toBe(450);
+  runCommand('nav.previousPage', { tab });
+  expect(scroller.scrollTop).toBe(0);
 });
