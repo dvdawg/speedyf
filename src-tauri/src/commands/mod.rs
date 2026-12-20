@@ -5,6 +5,7 @@
 use crate::engine::anchors::{self, AnchorDto, PlaceDto};
 use crate::engine::compare::{self, Comparison};
 use crate::engine::doctext::DocText;
+use crate::engine::figure_changes;
 use crate::engine::reader_ocr;
 use crate::engine::types::*;
 use crate::engine::{EngineHandle, Work};
@@ -137,7 +138,27 @@ pub async fn compare_documents(
     // Again, with any page recognized meanwhile.
     let old = doc_text(&state.0, old_doc_id).await?;
     let new = doc_text(&state.0, new_doc_id).await?;
-    with_text(move || compare::compare(&old, &new)).await
+    let engine = state.0.clone();
+    with_text(move || {
+        let mut out = compare::compare(&old, &new);
+        // Off the event loop: this thread may wait for the engine.
+        let draw = |side: usize, src: u32, at: [f32; 4], along: Option<f32>| {
+            let doc = docs[side];
+            let made =
+                engine.call_blocking(Priority::TextExtract, doc, move |respond| Work::Picture {
+                    doc,
+                    src,
+                    at,
+                    along,
+                    respond,
+                });
+            made.ok().flatten()
+        };
+        let seen = figure_changes::see(&old.figures, &new.figures, draw);
+        figure_changes::tell(&mut out, &old, &new, &seen);
+        out
+    })
+    .await
 }
 
 /// Another version of an open document among those opened before and those

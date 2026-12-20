@@ -46,6 +46,8 @@ pub struct DocChange {
     pub new_text: String,
     pub old_text: String,
     pub broken: bool,
+    /// A figure as a whole: its picture changed, or it came or went.
+    pub figure: bool,
 }
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -2694,6 +2696,7 @@ pub fn compare(old: &DocText, new: &DocText) -> Comparison {
                 new_text: y.text(span(&g.b)),
                 old_text: x.text(span(&g.a)),
                 broken,
+                figure: false,
             },
         ));
     }
@@ -2710,6 +2713,7 @@ pub fn compare(old: &DocText, new: &DocText) -> Comparison {
                 new_text: y.text(rb.clone()),
                 old_text: x.text(ra.clone()),
                 broken: false,
+                figure: false,
             },
         ));
     }

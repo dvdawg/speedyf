@@ -951,6 +951,9 @@ export interface DocChange {
   oldText: string;
   /** Now holds an unresolved reference ("??"). */
   broken: boolean;
+  /** A figure as a whole, its label in the texts: its picture changed, or
+   * it came or went. Its one line on each side spans the figure. */
+  figure: boolean;
 }
 
 export interface Comparison {

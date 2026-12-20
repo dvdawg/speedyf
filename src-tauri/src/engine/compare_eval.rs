@@ -28,8 +28,10 @@ fn read(b: &dyn PdfiumLibraryBindings, path: &Path) -> DocText {
             let size = render::page_display_size(b, raw, i).unwrap_or([612.0, 792.0]);
             let page = b.FPDF_LoadPage(raw, i);
             let runs = text::extract_page(b, page, size[0], size[1]).runs;
+            let drawn = crate::engine::artwork::drawings(b, page, size[0], size[1]);
+            let figures = crate::engine::figure_changes::of_page(i as u32, size, &runs, &drawn);
             b.FPDF_ClosePage(page);
-            let page = PageText::new(i as u32, size, runs);
+            let page = PageText::new(i as u32, size, runs).with_figures(figures);
             if std::env::var("SPEEDYF_COMPARE_RUNS").is_ok() {
                 print_runs(&page);
             }
@@ -588,12 +590,32 @@ fn compare_files() {
     let reading = start.elapsed();
     let new = read(b, Path::new(last));
     let start = Instant::now();
-    let out = compare(&old, &new);
+    let mut out = compare(&old, &new);
+    let compared = start.elapsed();
+    let docs = [first, last].map(|p| render::open_document(b, p, None).expect("opens"));
+    let draw = |side: usize, src: u32, at: [f32; 4], along: Option<f32>| {
+        let doc = docs[side];
+        let size = render::page_display_size(b, doc, src as i32)?;
+        let page = b.FPDF_LoadPage(doc, src as i32);
+        let at = crate::engine::figure_changes::flipped(at, size[1]);
+        let drawn = crate::engine::picture::raster(b, page, size, at, along);
+        b.FPDF_ClosePage(page);
+        drawn
+    };
+    let seen = crate::engine::figure_changes::see(&old.figures, &new.figures, draw);
+    crate::engine::figure_changes::tell(&mut out, &old, &new, &seen);
+    docs.into_iter().for_each(|doc| b.FPDF_CloseDocument(doc));
+    let figures = seen.iter().filter(|s| s.2 == Some(true)).count();
     println!(
-        "{} pages, {} words; read in {reading:.2?}, compared in {:.2?}",
+        "{} figures, {} paired, {figures} changed; compared in {compared:.2?}, looked in {:.2?}",
+        new.figures.len(),
+        seen.len(),
+        start.elapsed() - compared
+    );
+    println!(
+        "{} pages, {} words; read in {reading:.2?}, compared in {compared:.2?}",
         old.sizes.len(),
         old.words.len(),
-        start.elapsed()
     );
     if std::env::var("SPEEDYF_COMPARE_ROWS").is_ok() {
         for doc in [&old, &new] {
