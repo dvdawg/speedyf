@@ -18,6 +18,7 @@
  *
  * The store is initialized here and never disposed: it subscribes to
  * library:changed once, and the reader's Paper panel shares it. */
+import { startColumnResize } from '../../components/columnResize';
 import { createEffect, createSignal, onCleanup, onMount, Show } from 'solid-js';
 import LaunchToggle from './LaunchToggle';
 import DetailColumn from './ProjectPane';
@@ -58,20 +59,9 @@ export default function ProjectsScreen() {
 
   let detailColumn: HTMLElement | undefined;
   const startResize = (e: PointerEvent) => {
-    if (e.button !== 0 || !detailColumn) return;
-    e.preventDefault();
+    if (!detailColumn) return;
     const right = detailColumn.getBoundingClientRect().right;
-    const move = (ev: PointerEvent) => setDetailWidth(right - ev.clientX);
-    const finish = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', finish);
-      window.removeEventListener('pointercancel', finish);
-      document.body.classList.remove('is-resizing-sidebar');
-    };
-    document.body.classList.add('is-resizing-sidebar');
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', finish);
-    window.addEventListener('pointercancel', finish);
+    startColumnResize(e, (x) => setDetailWidth(right - x));
   };
   const onResizeKey = (e: KeyboardEvent) => {
     const step = e.shiftKey ? 40 : 10;

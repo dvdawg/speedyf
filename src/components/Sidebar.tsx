@@ -2,6 +2,7 @@
  * formal environments, figures, your own notes, or the paper's place in your
  * library) plus whichever content is currently selected. */
 import { createEffect, For, Show } from 'solid-js';
+import { startColumnResize } from './columnResize';
 import IconButton from './IconButton';
 import { IconFigure, IconList, IconNote, IconPages, IconQed } from './icons';
 import { ui, setUi, extensionPanelId, resetSidebarWidth, setSidebarWidth } from '../stores/uiStore';
@@ -31,21 +32,8 @@ export default function Sidebar() {
    * not have to be "un-accumulated" when the pointer comes back.
    */
   const startResize = (e: PointerEvent) => {
-    e.preventDefault();
     const left = aside.getBoundingClientRect().left;
-    const move = (ev: PointerEvent) => setSidebarWidth(ev.clientX - left);
-    const finish = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', finish);
-      window.removeEventListener('pointercancel', finish);
-      document.body.classList.remove('is-resizing-sidebar');
-    };
-    // The document underneath is full of selectable text; without this a drag
-    // that strays over it selects a paragraph on the way past.
-    document.body.classList.add('is-resizing-sidebar');
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', finish);
-    window.addEventListener('pointercancel', finish);
+    startColumnResize(e, (x) => setSidebarWidth(x - left));
   };
 
   /** Keyboard resizing, because a drag handle nobody can reach is not a

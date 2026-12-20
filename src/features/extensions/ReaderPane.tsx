@@ -8,6 +8,7 @@
  * for why not drag and drop). It shows only while the document on screen
  * meets the pane's `when`. */
 import { createMemo, createResource, For, onCleanup, onMount, Show } from 'solid-js';
+import { startColumnResize } from '../../components/columnResize';
 import IconButton from '../../components/IconButton';
 import { IconClose } from '../../components/icons';
 import { engine } from '../../lib/transport/engine';
@@ -58,19 +59,8 @@ export function ReaderPaneDrawer() {
 
   let aside!: HTMLElement;
   const startResize = (e: PointerEvent) => {
-    e.preventDefault();
     const right = aside.getBoundingClientRect().right;
-    const move = (ev: PointerEvent) => setPaneWidth(right - ev.clientX);
-    const finish = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', finish);
-      window.removeEventListener('pointercancel', finish);
-      document.body.classList.remove('is-resizing-sidebar');
-    };
-    document.body.classList.add('is-resizing-sidebar');
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', finish);
-    window.addEventListener('pointercancel', finish);
+    startColumnResize(e, (x) => setPaneWidth(right - x));
   };
   const onHandleKey = (e: KeyboardEvent) => {
     const step = e.shiftKey ? 40 : 10;

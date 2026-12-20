@@ -6,6 +6,7 @@
  * It takes the place of an extension's drawer (one drawer at a time), at
  * the same width, resized the same way. */
 import { createEffect, createMemo, createSignal, For, onMount, Show } from 'solid-js';
+import { startColumnResize } from '../../components/columnResize';
 import IconButton from '../../components/IconButton';
 import { IconChevronDown, IconChevronRight, IconClose, IconRegion } from '../../components/icons';
 import { formatShortcut } from '../../app/shortcutLabel';
@@ -112,19 +113,8 @@ function Drawer(props: { path: string }) {
 
   let aside!: HTMLElement;
   const startResize = (e: PointerEvent) => {
-    e.preventDefault();
     const right = aside.getBoundingClientRect().right;
-    const move = (ev: PointerEvent) => setPaneWidth(right - ev.clientX);
-    const finish = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', finish);
-      window.removeEventListener('pointercancel', finish);
-      document.body.classList.remove('is-resizing-sidebar');
-    };
-    document.body.classList.add('is-resizing-sidebar');
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', finish);
-    window.addEventListener('pointercancel', finish);
+    startColumnResize(e, (x) => setPaneWidth(right - x));
   };
 
   return (
