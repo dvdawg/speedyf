@@ -27,6 +27,7 @@ import {
   comparing,
   heldVersion,
   holdVersion,
+  nothingToShow,
   pickedFile,
   resetCompareForTest,
   setChangesOnly,
@@ -38,6 +39,7 @@ import { canGoBack, goBack, jumpToPage, resetNavHistory } from '../viewer/navHis
 import { runCommand } from '../../app/commands';
 import { adoptDocument } from '../document/controller';
 import { smartCopyForSelection } from '../../lib/text/copySelection';
+import { applyOcrProgress } from '../ocr/ocrStore';
 
 const dialog = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: dialog.open, save: vi.fn() }));
@@ -835,4 +837,35 @@ it('scrolls the sheet by Page Down and Page Up, with the keys on it', async () =
   expect(scroller.scrollTop).toBe(450);
   runCommand('nav.previousPage', { tab });
   expect(scroller.scrollTop).toBe(0);
+});
+
+/* ---- scans ---- */
+
+it('waits for scanned pages to be read, then compares', async () => {
+  const tab = openTab();
+  const { old } = await reload(tab);
+  const scans = { code: 'unsupported', message: 'some scanned pages have not been recognized yet' };
+  const compare = vi.mocked(engine.compareDocuments).mockRejectedValue(scans);
+  vi.spyOn(engine, 'getOcrStatus').mockImplementation((id) =>
+    Promise.resolve(
+      id === old ? { done: 2, total: 2, pages: [0, 1] } : { done: 1, total: 2, pages: [0] }
+    )
+  );
+  await showChanges(tab, 'held');
+  expect(nothingToShow(tab)).toBe('Waiting for scanned pages to be read');
+  expect(compare).toHaveBeenCalledTimes(1);
+
+  compare.mockResolvedValue(RESULT);
+  applyOcrProgress({ docId: docOf(tab), done: 2, total: 2, recognized: 2, page: 1 });
+  await vi.waitFor(() => expect(nothingToShow(tab)).toBeNull());
+  expect(compare).toHaveBeenCalledTimes(2);
+});
+
+it('says so when comparing fails for another reason, and leaves it there', async () => {
+  const tab = openTab();
+  await reload(tab);
+  const compare = vi.mocked(engine.compareDocuments).mockRejectedValue(new Error('no'));
+  await showChanges(tab, 'held');
+  expect(nothingToShow(tab)).toBe('Could not compare');
+  expect(compare).toHaveBeenCalledTimes(1);
 });

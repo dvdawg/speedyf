@@ -21,12 +21,17 @@ import { engine, isEngineError } from '../../lib/transport/engine';
 import { activeTab, tabsStore, type TabRecord } from '../../stores/tabsStore';
 import { askPassword, showError } from '../../stores/modalStore';
 import { flashStatus } from '../../stores/statusMessage';
+import { ocrCounts, refreshOcrStatus } from '../ocr/ocrStore';
 import { countLabel, placeChanges, type PlacedChange } from './geometry';
 
 /** How long the offer to look stays, as a reload's own offer does. */
 const OFFER_MS = 20_000;
 
 export type Which = 'held' | 'file';
+
+/** `scans`: the text of some scanned pages is OCR's and that of others is
+ * still to come. */
+type Failure = 'failed' | 'scans';
 
 /** The old side: an open engine document of its own. */
 export interface OldVersion {
@@ -56,8 +61,8 @@ interface Session {
   setShown: (v: Which | null) => void;
   found: Accessor<Found | null>;
   setFound: (v: Found | null) => void;
-  failed: Accessor<boolean>;
-  setFailed: (v: boolean) => void;
+  failed: Accessor<Failure | null>;
+  setFailed: (v: Failure | null) => void;
   /** a change's id */
   current: Accessor<number | null>;
   setCurrent: (v: number | null) => void;
@@ -83,7 +88,7 @@ function sessionOf(tab: TabRecord): Session {
     const [file, setFile] = createSignal<OldVersion | null>(null);
     const [shown, setShown] = createSignal<Which | null>(null);
     const [found, setFound] = createSignal<Found | null>(null);
-    const [failed, setFailed] = createSignal(false);
+    const [failed, setFailed] = createSignal<Failure | null>(null);
     const [current, setCurrent] = createSignal<number | null>(null);
     const [only, setOnly] = createSignal(false);
     const old = () => (shown() === 'held' ? held() : shown() === 'file' ? file() : null);
@@ -145,7 +150,9 @@ export const comparisonOf = (tab: TabRecord): Comparison | null => sessionOf(tab
 
 /** Why there are no changes to show, in plain words; null when there are. */
 export function nothingToShow(tab: TabRecord): string | null {
-  if (sessionOf(tab).failed()) return 'Could not compare';
+  const failed = sessionOf(tab).failed();
+  if (failed === 'scans') return 'Waiting for scanned pages to be read';
+  if (failed) return 'Could not compare';
   const result = comparisonOf(tab);
   if (!result) return 'Comparing...';
   if (result.noText.length === 2) return 'No text to compare in either version';
@@ -227,7 +234,7 @@ async function compare(tab: TabRecord, old: OldVersion): Promise<Comparison | nu
   if (had && had.oldDoc === old.docId && had.newDoc === newDoc) return had.result;
   const of = `${old.docId}:${newDoc}`;
   if (s.asking?.of === of) return s.asking.answer;
-  s.setFailed(false);
+  s.setFailed(null);
   const wanted = () => s.asking?.of === of && tab.documentStore.state.docId === newDoc;
   const answer = engine.compareDocuments(old.docId, newDoc).then(
     (result) => {
@@ -236,10 +243,13 @@ async function compare(tab: TabRecord, old: OldVersion): Promise<Comparison | nu
       s.setFound({ oldDoc: old.docId, newDoc, result });
       return result;
     },
-    () => {
+    async (e: unknown) => {
+      const scans = isEngineError(e) && e.code === 'unsupported';
+      // How far each has got, to know when to try again.
+      if (scans) await Promise.all([refreshOcrStatus(old.docId), refreshOcrStatus(newDoc)]);
       if (!wanted()) return null;
       s.asking = null;
-      s.setFailed(true);
+      s.setFailed(scans ? 'scans' : 'failed');
       return null;
     }
   );
@@ -275,7 +285,7 @@ export async function showChanges(tab: TabRecord, which: Which): Promise<void> {
   if (!old || !isOpen(tab)) return;
   tab.viewport.setState('openings', []);
   s.setCurrent(null);
-  s.setFailed(false);
+  s.setFailed(null);
   s.setShown(which);
   const result = await compare(tab, old);
   if (!result || oldVersion(tab)?.docId !== old.docId) return;
@@ -287,7 +297,7 @@ export function stopComparing(tab: TabRecord): void {
   s.setShown(null);
   s.setOnly(false);
   s.setCurrent(null);
-  s.setFailed(false);
+  s.setFailed(null);
   close(s.file());
   s.setFile(null);
 }
@@ -335,6 +345,11 @@ export async function compareWithFile(tab: TabRecord): Promise<void> {
   }
 }
 
+const allRead = (docId: number): boolean => {
+  const { done, total } = ocrCounts(docId);
+  return done >= total;
+};
+
 /** Follow the tabs for as long as the window lives: one that goes takes its
  * old versions with it, and one whose document is replaced while comparing
  * (a reload, a save) is compared again. */
@@ -362,6 +377,17 @@ export function startCompare(): () => void {
           if (old && found?.newDoc !== docId) void compare(tab, old);
         }
       });
+    });
+    // Scanned pages have been read meanwhile: compared after all.
+    createEffect(() => {
+      for (const tab of tabsStore.state.tabs) {
+        const s = sessionOf(tab);
+        const old = s.old();
+        if (s.failed() !== 'scans' || !old) continue;
+        if (!allRead(old.docId) || !allRead(tab.documentStore.state.docId)) continue;
+        const which = untrack(s.shown);
+        if (which) untrack(() => void showChanges(tab, which));
+      }
     });
     return dispose;
   });
