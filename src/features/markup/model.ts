@@ -137,11 +137,68 @@ export function parseMarkup(json: string | null | undefined): MarkupDoc {
   const comments = Array.isArray(o.comments)
     ? o.comments.map(readComment).filter((c): c is MarkupComment => c !== null)
     : [];
-  return { version: MARKUP_VERSION, summary: str(o.summary), comments };
+  return {
+    version: MARKUP_VERSION,
+    summary: str(o.summary),
+    comments,
+    ...(o.earlier ? { earlier: parseMarkup(JSON.stringify(o.earlier)) } : {}),
+  };
+}
+
+/** Nothing has been written in it, nor is anything waiting in it. */
+export function isBlank(doc: MarkupDoc | null | undefined): boolean {
+  return !doc || (doc.comments.length === 0 && !doc.summary.trim() && isBlank(doc.earlier));
+}
+
+/** Two summaries as one; nothing twice. */
+export function joinSummaries(a: string, b: string): string {
+  if (!b.trim() || a.includes(b.trim())) return a;
+  return a.trim() ? `${a.trimEnd()}\n\n${b.trim()}` : b;
+}
+
+/** Reviews as one, a comment in several as the first has it. Null when there
+ * is nothing in them. */
+export function joinReviews(...docs: readonly (MarkupDoc | null | undefined)[]): MarkupDoc | null {
+  const out = emptyMarkup();
+  const add = (doc: MarkupDoc | null | undefined): void => {
+    if (!doc) return;
+    const known = new Set(out.comments.map((c) => c.id));
+    out.comments.push(...doc.comments.filter((c) => !known.has(c.id)));
+    out.summary = joinSummaries(out.summary, doc.summary);
+    add(doc.earlier);
+  };
+  docs.forEach(add);
+  return isBlank(out) ? null : out;
+}
+
+/** Two saved reviews of one file as one, what waits in either still waiting. */
+export function mergeStored(a: MarkupDoc, b: MarkupDoc): MarkupDoc {
+  const alone = (doc: MarkupDoc): MarkupDoc => ({ ...doc, earlier: null });
+  const own = joinReviews(alone(a), alone(b)) ?? emptyMarkup();
+  const earlier = notIn(own, joinReviews(a.earlier, b.earlier));
+  return earlier ? { ...own, earlier } : own;
+}
+
+/** What `old` has that `doc` does not. Null when that is nothing. */
+export function notIn(doc: MarkupDoc, old: MarkupDoc | null): MarkupDoc | null {
+  if (!old) return null;
+  const known = new Set(doc.comments.map((c) => c.id));
+  const left: MarkupDoc = {
+    version: old.version,
+    summary: joinSummaries(doc.summary, old.summary) === doc.summary ? '' : old.summary,
+    comments: old.comments.filter((c) => !known.has(c.id)),
+  };
+  return isBlank(left) ? null : left;
 }
 
 export function serializeMarkup(doc: MarkupDoc): string {
-  return JSON.stringify({ version: MARKUP_VERSION, summary: doc.summary, comments: doc.comments });
+  const { summary, comments, earlier } = doc;
+  return JSON.stringify({
+    version: MARKUP_VERSION,
+    summary,
+    comments,
+    ...(earlier && !isBlank(earlier) ? { earlier } : {}),
+  });
 }
 
 /* ---- entries and groups ---- */

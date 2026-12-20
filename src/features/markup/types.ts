@@ -86,6 +86,9 @@ export interface MarkupDoc {
   /** The "Overall" paragraph, Markdown. */
   summary: string;
   comments: MarkupComment[];
+  /** A review of another file at the same path, not taken over yet: kept
+   * with this one, which is now the last written for the path. */
+  earlier?: MarkupDoc | null;
 }
 
 export function emptyMarkup(): MarkupDoc {

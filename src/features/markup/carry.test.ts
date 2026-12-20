@@ -94,6 +94,27 @@ function open(docId: number) {
   setActiveId(tab.id);
 }
 
+/** Saves that wait to be let through. */
+function saveGate(hold: (done: () => void) => void) {
+  const load = vi.fn(async () => ({
+    key: fileKey,
+    json: disk.get(fileKey) ?? null,
+    earlier: null,
+  }));
+  store.setMarkupTransport({
+    load,
+    save: (_path, key, json) =>
+      new Promise<void>((resolve) =>
+        hold(() => {
+          disk.set(key, json);
+          resolve();
+        })
+      ),
+    exportPdf: async () => ({ path: '', pages: 0, links: 0 }),
+  });
+  return { load };
+}
+
 /** Reviewing starts, with whatever is on the disk. */
 async function begin() {
   store.startReviewing();
@@ -318,4 +339,214 @@ it('takes half of the quoted comments as the same document', () => {
   expect(enoughFound(words, [null, null, at])).toBe(false);
   expect(enoughFound([region], [at])).toBe(true);
   expect(enoughFound([], [])).toBe(false);
+});
+
+/* ---- an earlier review, until it is taken over ---- */
+
+const three = () => review(comment('one'), comment('two'), comment('three'));
+const ids = () => now().map((c) => c.id);
+
+it('still offers the earlier review after any number of recompiles', async () => {
+  disk.set('id-a-4', three());
+  await begin();
+  await recompile('id-x-9', [1, 2], false);
+  await recompile('id-y-9', [2, 3], false);
+  await recompile('id-z-9', [3, 4], true);
+  await tick(600);
+  expect(now()).toEqual([]);
+  expect(store.reviewFor(PATH)).toMatchObject({ offered: true });
+  expect(indexed).toBe('id-a-4');
+  expect([...disk.keys()]).toEqual(['id-a-4']);
+  // And takes it back by itself once its words are there again.
+  placeAnchors.mockImplementation(finds('one', 'two', 'three'));
+  await recompile('id-b-4', [4, 5]);
+  await tick();
+  expect(ids()).toEqual(['one', 'two', 'three']);
+  expect(store.reviewFor(PATH)).toMatchObject({ offered: false, earlier: null });
+});
+
+it('loses nothing when recompiled before the old comments are placed', async () => {
+  disk.set('id-old-4', three());
+  indexed = 'id-old-4';
+  placeAnchors.mockReturnValue(new Promise(() => undefined));
+  await begin();
+  expect(store.reviewFor(PATH)).toMatchObject({ offered: false });
+  placeAnchors.mockImplementation(finds('one', 'two'));
+  await recompile('id-b-4', [1, 2]);
+  await tick();
+  expect(now().map((c) => [c.id, !!c.unplaced])).toEqual([
+    ['one', false],
+    ['two', false],
+    ['three', true],
+  ]);
+});
+
+it('keeps the offer through comments, recompiles and a restart', async () => {
+  disk.set('id-a-4', three());
+  await begin();
+  await recompile('id-x-9', [1, 2], false);
+  await tick();
+  store.addComment(PATH, comment('new'));
+  await tick(600);
+  expect(onDisk('id-x-9')).toHaveLength(1);
+  await recompile('id-y-9', [2, 3]);
+  await tick(600);
+  expect(ids()).toEqual(['new']);
+
+  store.resetMarkupForTest();
+  await begin();
+  expect(ids()).toEqual(['new']);
+  expect(store.reviewFor(PATH)!.earlier!.comments).toHaveLength(3);
+
+  // A file with neither: both are on offer, and none is lost.
+  await recompile('id-w-9', [3, 4], false);
+  await tick();
+  await store.bringOver(PATH);
+  expect(ids().sort()).toEqual(['new', 'one', 'three', 'two']);
+});
+
+it('offers what was written on another file when the first comes back', async () => {
+  disk.set('id-a-4', three());
+  await begin();
+  await recompile('id-x-9', [1, 2], false);
+  await tick();
+  store.addComment(PATH, comment('new'));
+  await recompile('id-a-4', [2, 3], false);
+  await tick();
+  expect(ids()).toEqual(['one', 'two', 'three']);
+  expect(store.reviewFor(PATH)!.earlier!.comments.map((c) => c.id)).toEqual(['new']);
+});
+
+it('never writes down a review nobody began', async () => {
+  await begin();
+  await recompile('id-b-4', [1, 2]);
+  await recompile('id-c-4', [2, 3], false);
+  await tick(600);
+  expect(disk.size).toBe(0);
+});
+
+it('places a comment that came while the new version was being read', async () => {
+  disk.set('id-a-4', review(comment('one')));
+  await begin();
+  let answer!: (places: (PlacedAnchor | null)[]) => void;
+  placeAnchors.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  const landing = recompile('id-b-4', [1, 2]);
+  await tick();
+  store.addComment(PATH, comment('late'));
+  placeAnchors.mockImplementation(finds('one', 'late'));
+  answer([{ ...toEngineAnchor(anchor(0, 'words of one')), page: 1 }]);
+  await landing;
+  await tick();
+  expect(now().map((c) => [c.id, c.anchor.page, !!c.unplaced])).toEqual([
+    ['one', 1, false],
+    ['late', 1, false],
+  ]);
+});
+
+/* ---- a tab that goes ---- */
+
+const leave = () => removeTab(tabsStore.state.tabs[0]!.id);
+
+it('reads the review again when the file is reopened', async () => {
+  disk.set('id-a-4', review(comment('one')));
+  await begin();
+  store.updateComment(PATH, 'one', { body: 'last words' });
+  leave();
+  expect(store.reviewFor(PATH)).toBeNull();
+  await tick();
+  expect(onDisk('id-a-4')[0]!.body).toBe('last words');
+
+  fileKey = 'id-b-4';
+  placeAnchors.mockImplementation(finds('one'));
+  open(2);
+  await begin();
+  expect(now()).toMatchObject([{ id: 'one', body: 'last words', anchor: { page: 1 } }]);
+});
+
+it('waits for the last save when the file is reopened at once', async () => {
+  disk.set('id-a-4', review(comment('one')));
+  await begin();
+  let written!: () => void;
+  const { load } = saveGate((done) => (written = done));
+  store.updateComment(PATH, 'one', { body: 'last words' });
+  leave();
+  open(2);
+  store.ensureLoaded(PATH);
+  await tick();
+  expect(load).not.toHaveBeenCalled();
+  written();
+  await tick();
+  expect(now()).toMatchObject([{ id: 'one', body: 'last words' }]);
+});
+
+it('keeps what could not be saved when the tab closed', async () => {
+  disk.set('id-a-4', review(comment('one')));
+  await begin();
+  saveWorks = false;
+  store.addComment(PATH, comment('two'));
+  leave();
+  await tick();
+  saveWorks = true;
+  open(2);
+  placeAnchors.mockImplementation(finds('two'));
+  await begin();
+  expect(ids()).toEqual(['one', 'two']);
+  await tick(600);
+  expect(onDisk('id-a-4')).toHaveLength(2);
+});
+
+it('writes a moved review under its new key even when the tab closes at once', async () => {
+  disk.set('id-a-4', review(comment('one')));
+  await begin();
+  placeAnchors.mockImplementation(finds('one'));
+  fileKey = 'id-b-4';
+  const ready = store.prepareCarry(PATH, 1, 2, true);
+  await tick();
+  (await ready)();
+  leave();
+  await tick(600);
+  expect(onDisk('id-b-4')).toMatchObject([{ id: 'one', anchor: { page: 1 } }]);
+});
+
+it('keeps the review while another tab has the file', async () => {
+  disk.set('id-a-4', review(comment('one')));
+  open(7);
+  await begin();
+  const before = store.reviewFor(PATH)!.version;
+  leave();
+  expect(store.reviewFor(PATH)!.version).toBe(before);
+});
+
+it('keeps the offer apart when the tab closes right after a recompile', async () => {
+  disk.set('id-a-4', three());
+  await begin();
+  await recompile('id-x-9', [1, 2], false);
+  await tick();
+  store.addComment(PATH, comment('new'));
+  await tick(600);
+  disk.set('id-y-9', review(comment('theirs')));
+  fileKey = 'id-y-9';
+  const ready = store.prepareCarry(PATH, 2, 3, true);
+  await tick();
+  (await ready)();
+  leave();
+  await tick(600);
+  const saved = parseMarkup(disk.get('id-y-9'));
+  expect(saved.comments.map((c) => c.id)).toEqual(['new', 'theirs']);
+  expect(saved.earlier!.comments).toHaveLength(3);
+});
+
+it('says when everything is written down', async () => {
+  disk.set('id-a-4', review(comment('one')));
+  await begin();
+  let written!: () => void;
+  saveGate((done) => (written = done));
+  store.updateComment(PATH, 'one', { body: 'last words' });
+  let done = false;
+  const flushed = store.flushSaves().then(() => (done = true));
+  await tick();
+  expect(done).toBe(false);
+  written();
+  await flushed;
+  expect(onDisk('id-a-4')[0]!.body).toBe('last words');
 });

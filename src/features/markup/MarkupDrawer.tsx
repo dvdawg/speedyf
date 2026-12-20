@@ -179,7 +179,7 @@ function Drawer(props: { path: string }) {
             ready={review()?.status === 'ready'}
           />
 
-          <Show when={review()?.earlier}>
+          <Show when={review()?.offered}>
             <p class="mk-note-line">
               Comments from an earlier file at this path{' '}
               <button

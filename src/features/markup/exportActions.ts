@@ -156,7 +156,7 @@ export async function exportMarkupPdf(): Promise<string | null> {
   exporting = true;
   flashStatus('Exporting the review...', { ms: 60_000 });
   try {
-    flushSaves();
+    void flushSaves();
     const result = await exportReview(review.path, review.doc, dest);
     const name = result.path.split(/[\\/]/).pop() ?? result.path;
     const lost = review.doc.comments.filter((c) => c.unplaced).length;
