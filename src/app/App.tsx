@@ -2,6 +2,7 @@ import { createEffect, onCleanup, onMount, Show } from 'solid-js';
 import { startLiveReload } from '../features/document/liveReload';
 import ChangesSheet from '../features/compare/ChangesSheet';
 import { changesOnly, startCompare } from '../features/compare/compareStore';
+import { startVersionOffers } from '../features/compare/versionOffer';
 import { createSignal, For } from 'solid-js';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -177,6 +178,7 @@ export default function App() {
 
     const stopLiveReload = startLiveReload();
     const stopCompare = startCompare();
+    const stopVersionOffers = startVersionOffers();
     // A scanned page's text was recognized: its text layer is fetched
     // again (PageView keys on the page's OCR version) and an active search
     // in its tab runs again over the new text.
@@ -327,6 +329,7 @@ export default function App() {
       unlistenProgress?.();
       stopLiveReload();
       stopCompare();
+      stopVersionOffers();
       unlistenOcr?.();
       unlistenOpen?.();
       unlistenDrop?.();

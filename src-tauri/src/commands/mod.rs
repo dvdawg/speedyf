@@ -9,8 +9,11 @@ use crate::engine::reader_ocr;
 use crate::engine::types::*;
 use crate::engine::{EngineHandle, Work};
 use crate::errors::{AppError, AppResult};
+use crate::library::identifiers::{arxiv_stamp, strip_version};
+use crate::library::{content_fingerprint, file_stamp, kin};
 use std::path::PathBuf;
 use std::sync::Arc;
+use tauri::Manager;
 
 pub mod certsign;
 pub mod citations;
@@ -135,6 +138,57 @@ pub async fn compare_documents(
     let old = doc_text(&state.0, old_doc_id).await?;
     let new = doc_text(&state.0, new_doc_id).await?;
     with_text(move || compare::compare(&old, &new)).await
+}
+
+/// Another version of an open document among those opened before and those
+/// in the library (`library::kin`). It is remembered for the next one.
+#[tauri::command]
+pub async fn find_version(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, EngineState>,
+    doc_id: DocId,
+    path: String,
+) -> AppResult<Option<kin::Kin>> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| AppError::Io(format!("no app data folder: {e}")))?;
+    let path = std::path::Path::new(&path).canonicalize()?;
+    let (Some(content), Some((modified, _))) = (content_fingerprint(&path), file_stamp(&path))
+    else {
+        return Ok(None);
+    };
+    let text = doc_text(&state.0, doc_id).await?;
+    // The stamp up the side of the first page is left out of the text.
+    let first = state
+        .0
+        .call_async(Priority::TextExtract, doc_id, move |respond| {
+            Work::TextLayout {
+                doc: doc_id,
+                src: 0,
+                respond,
+            }
+        })
+        .await?;
+    let library = state.0.library_entries();
+    with_text(move || {
+        let words: Vec<&str> = text.words.iter().map(|w| w.text.as_str()).collect();
+        let Some(sketch) = kin::sketch(&words.join(" ")) else {
+            return Ok(None);
+        };
+        let runs = first.runs.iter().map(|r| (r.start, r.text.as_str()));
+        let stamp = arxiv_stamp(&kin::joined(runs));
+        let this = kin::Seen {
+            path,
+            content,
+            sketch,
+            arxiv: stamp.as_ref().map(|s| strip_version(&s.id).to_owned()),
+            version: stamp.and_then(|s| s.version),
+            modified,
+        };
+        kin::find(&dir, &this, library)
+    })
+    .await?
 }
 
 /// What each comment's place is known by in the document it was made on.

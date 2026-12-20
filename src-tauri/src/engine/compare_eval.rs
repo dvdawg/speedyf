@@ -886,3 +886,123 @@ fn anchors_synthetic() {
     }
     assert!(wrong.is_empty(), "{} to look at", wrong.len());
 }
+
+/// Which of the files in `SPEEDYF_COMPARE_DIR` are taken for versions of one
+/// another (`library::kin`). Their names say: `paper-v1.pdf`, `paper-v2.pdf`.
+#[test]
+#[ignore = "needs SPEEDYF_COMPARE_DIR"]
+fn versions_are_found() {
+    use crate::library::identifiers::{arxiv_stamp, strip_version};
+    use crate::library::kin::{joined, pick, sketch, Seen};
+    let Ok(dir) = std::env::var("SPEEDYF_COMPARE_DIR") else {
+        return;
+    };
+    let _guard = pdfium_init::test_guard();
+    let pdfium = Pdfium::new(pdfium_init::init_bindings(&[]).expect("pdfium"));
+    let b = pdfium.bindings();
+    let mut files: Vec<PathBuf> = (std::fs::read_dir(dir).expect("folder"))
+        .filter_map(|f| Some(f.ok()?.path()))
+        .filter(|f| f.extension().is_some_and(|e| e == "pdf"))
+        .collect();
+    files.sort();
+    let (mut seen, mut slowest) = (Vec::new(), 0.0_f32);
+    for (k, path) in files.iter().enumerate() {
+        let doc = read(b, path);
+        let raw = render::open_document(b, &path.to_string_lossy(), None).expect("opens");
+        let size = render::page_display_size(b, raw, 0).unwrap_or([612.0, 792.0]);
+        let page = b.FPDF_LoadPage(raw, 0);
+        let first = text::extract_page(b, page, size[0], size[1]).runs;
+        let first = joined(first.iter().map(|r| (r.start, r.text.as_str())));
+        b.FPDF_ClosePage(page);
+        b.FPDF_CloseDocument(raw);
+        let words: Vec<&str> = doc.words.iter().map(|w| w.text.as_str()).collect();
+        let text = words.join(" ");
+        let started = Instant::now();
+        let Some(sketch) = sketch(&text) else {
+            println!("too short: {}", path.display());
+            continue;
+        };
+        slowest = slowest.max(started.elapsed().as_secs_f32());
+        let stamp = arxiv_stamp(&first);
+        seen.push(Seen {
+            // Told by the text alone: no name says a version.
+            path: format!("/x/{k}.pdf").into(),
+            content: k.to_string(),
+            sketch,
+            arxiv: stamp.as_ref().map(|s| strip_version(&s.id).to_owned()),
+            version: stamp.and_then(|s| s.version),
+            modified: 0,
+        });
+    }
+    let name = |path: &Path| -> String {
+        let k: usize = (path.file_stem().and_then(|s| s.to_str()))
+            .and_then(|s| s.parse().ok())
+            .expect("ours");
+        files[k]
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into()
+    };
+    let paper = |name: &str| name.rsplit_once("-v").map_or(name, |n| n.0).to_owned();
+    let (mut found, mut missed, mut wrong, mut turned) = (0, 0, 0, 0);
+    for with_ids in [true, false] {
+        for this in &seen {
+            let mut all = seen.clone();
+            let mut this = this.clone();
+            if !with_ids {
+                all.iter_mut().for_each(|s| s.arxiv = None);
+                this.arxiv = None;
+            }
+            let mine = name(&this.path);
+            let has = all
+                .iter()
+                .any(|s| s.path != this.path && paper(&name(&s.path)) == paper(&mine));
+            match pick(&this, all.iter()) {
+                Some(kin) if paper(&name(&kin.path)) == paper(&mine) => {
+                    found += 1;
+                    if with_ids && this.version.is_some() && kin.newer != (name(&kin.path) > mine) {
+                        turned += 1;
+                        println!("turned {mine} {}", name(&kin.path));
+                    }
+                }
+                Some(kin) => {
+                    wrong += 1;
+                    println!("wrong {mine} taken for {}", name(&kin.path));
+                }
+                None if has => {
+                    missed += 1;
+                    println!("missed {mine} (with ids: {with_ids})");
+                }
+                None => {}
+            }
+        }
+    }
+    let stamped = seen.iter().filter(|s| s.version.is_some()).count();
+    println!(
+        "{} files, {stamped} stamped; found {found}, missed {missed}, wrong {wrong}, wrong way round {turned}; slowest sketch {:.0} ms",
+        seen.len(),
+        1000.0 * slowest
+    );
+    assert_eq!((wrong, turned), (0, 0));
+}
+
+/// The links on the first page of `SPEEDYF_LINKS`, as they are drawn.
+#[test]
+#[ignore = "needs SPEEDYF_LINKS"]
+fn links_of_a_page() {
+    let Ok(path) = std::env::var("SPEEDYF_LINKS") else {
+        return;
+    };
+    let _guard = pdfium_init::test_guard();
+    let pdfium = Pdfium::new(pdfium_init::init_bindings(&[]).expect("pdfium"));
+    let b = pdfium.bindings();
+    let raw = render::open_document(b, &path, None).expect("opens");
+    let page = b.FPDF_LoadPage(raw, 0);
+    let size = render::page_display_size(b, raw, 0).expect("size");
+    let boxes = text::extract_page(b, page, size[0], size[1]).boxes;
+    let words = b.FPDFText_LoadPage(page);
+    for link in crate::engine::links::extract_links(b, raw, page, words, size, &boxes, 1) {
+        println!("{:.1?} {:?}", link.rect, link.target);
+    }
+}

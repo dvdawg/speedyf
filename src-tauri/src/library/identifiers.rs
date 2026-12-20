@@ -20,7 +20,7 @@ use crate::engine::types::CitationIdDto;
 const FIRST_NEW_STYLE_YYMM: u32 = 704;
 
 /// A `vN` suffix off an id, when it has one.
-fn strip_version(id: &str) -> &str {
+pub fn strip_version(id: &str) -> &str {
     match id.rfind(['v', 'V']) {
         Some(at)
             if at > 0

@@ -17,7 +17,7 @@ import {
 } from 'solid-js';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import type { Comparison } from '../../types/engine';
-import { engine, isEngineError } from '../../lib/transport/engine';
+import { engine, isEngineError, type KnownVersion } from '../../lib/transport/engine';
 import { activeTab, tabsStore, type TabRecord } from '../../stores/tabsStore';
 import { askPassword, showError } from '../../stores/modalStore';
 import { flashStatus } from '../../stores/statusMessage';
@@ -56,6 +56,9 @@ interface Session {
   setHeld: (v: OldVersion | null) => void;
   file: Accessor<OldVersion | null>;
   setFile: (v: OldVersion | null) => void;
+  /** another version of the document in the tab, found by itself */
+  known: Accessor<KnownVersion | null>;
+  setKnown: (v: KnownVersion | null) => void;
   /** which is being compared with, or null when not comparing */
   shown: Accessor<Which | null>;
   setShown: (v: Which | null) => void;
@@ -86,6 +89,7 @@ function sessionOf(tab: TabRecord): Session {
   const session = createRoot((dispose) => {
     const [held, setHeld] = createSignal<OldVersion | null>(null);
     const [file, setFile] = createSignal<OldVersion | null>(null);
+    const [known, setKnown] = createSignal<KnownVersion | null>(null);
     const [shown, setShown] = createSignal<Which | null>(null);
     const [found, setFound] = createSignal<Found | null>(null);
     const [failed, setFailed] = createSignal<Failure | null>(null);
@@ -107,6 +111,8 @@ function sessionOf(tab: TabRecord): Session {
       setHeld,
       file,
       setFile,
+      known,
+      setKnown,
       shown,
       setShown,
       found,
@@ -140,6 +146,7 @@ export const changesOnly = (tab: TabRecord): boolean => comparing(tab) && sessio
 export const comparedWith = (tab: TabRecord): Which | null => sessionOf(tab).shown();
 export const heldVersion = (tab: TabRecord): OldVersion | null => sessionOf(tab).held();
 export const pickedFile = (tab: TabRecord): OldVersion | null => sessionOf(tab).file();
+export const knownVersion = (tab: TabRecord): KnownVersion | null => sessionOf(tab).known();
 export const changesOf = (tab: TabRecord): PlacedChange[] => sessionOf(tab).changes();
 export const currentChange = (tab: TabRecord): number | null => sessionOf(tab).current();
 
@@ -169,6 +176,10 @@ export function renumberedNote(tab: TabRecord): string | null {
 /** The size of a page of the old version. */
 export function oldPageSize(old: OldVersion, page: number): readonly [number, number] {
   return old.sizes[page] ?? old.estimated;
+}
+
+export function setKnownVersion(tab: TabRecord, known: KnownVersion | null): void {
+  sessionOf(tab).setKnown(known);
 }
 
 export function setCurrentChange(tab: TabRecord, id: number | null): void {
@@ -308,11 +319,15 @@ export async function compareWithFile(tab: TabRecord): Promise<void> {
     multiple: false,
     filters: [{ name: 'PDF documents', extensions: ['pdf'] }],
   });
-  if (typeof picked !== 'string') return;
+  if (typeof picked === 'string') await compareWithPath(tab, picked);
+}
+
+/** Compare the tab's document with the PDF at `path` as the old side. */
+export async function compareWithPath(tab: TabRecord, path: string): Promise<void> {
   let password: string | undefined;
   for (;;) {
     try {
-      const meta = await engine.open(picked, password);
+      const meta = await engine.open(path, password);
       if (!isOpen(tab)) {
         void engine.close(meta.docId);
         return;

@@ -1,7 +1,8 @@
 /** Comparing two versions, in the palette and the File menu. */
 import type { Command, CommandCtx } from '../../app/commands';
 import type { TabRecord } from '../../stores/tabsStore';
-import { changesOnly, compareWithFile, heldVersion, showChanges } from './compareStore';
+import { changesOnly, compareWithFile, heldVersion, knownVersion } from './compareStore';
+import { compareKnown } from './versionOffer';
 
 const loaded = (ctx: CommandCtx) =>
   ctx.tab?.documentStore.state.loaded === true && !ctx.tab.documentStore.state.saving;
@@ -31,10 +32,13 @@ export const COMPARE_COMMANDS: Command[] = [
     title: 'Show Changes Since Last Version',
     group: 'File',
     keywords: ['diff', 'compare', 'recompiled', 'updated'],
-    enabled: (ctx) => loaded(ctx) && ctx.tab !== null && heldVersion(ctx.tab) !== null,
-    disabledReason: 'needs a document that was reloaded after its file changed',
+    enabled: (ctx) =>
+      loaded(ctx) &&
+      ctx.tab !== null &&
+      (heldVersion(ctx.tab) !== null || knownVersion(ctx.tab) !== null),
+    disabledReason: 'no other version of this document is known',
     run: (ctx) => {
-      if (ctx.tab) void showChanges(ctx.tab, 'held');
+      if (ctx.tab) void compareKnown(ctx.tab);
     },
   },
 ];

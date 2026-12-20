@@ -94,6 +94,14 @@ export interface SearchProgress {
 
 /** How far an open document's OCR has got (macOS only; elsewhere nothing
  * is ever recognized). */
+/** Another version of a document, as a file. */
+export interface KnownVersion {
+  path: string;
+  name: string;
+  /** it came after the document asked about */
+  newer: boolean;
+}
+
 export interface OcrStatus {
   /** pages that needed OCR and have been read, or could not be */
   done: number;
@@ -143,6 +151,9 @@ export interface EngineApi {
   ): Promise<{ meta: DocMeta; place: [number, number] | null }>;
   /** What changed from one open document to another. */
   compareDocuments(oldDocId: number, newDocId: number): Promise<Comparison>;
+  /** Another version of an open document, among those opened before and those
+   * in the library; null when none is known. */
+  findVersion(docId: number, path: string): Promise<KnownVersion | null>;
   /** What each anchor is known by in the document it was made on; null when
    * there is no text to know it by. */
   describeAnchors(docId: number, anchors: PlacedAnchor[]): Promise<(AnchorPlace | null)[]>;
@@ -407,6 +418,7 @@ export const engine: EngineApi = {
   open: (path, password) => invoke('open_document', { path, password: password ?? null }),
   reopenDocument: (docId, place) => invoke('reopen_document', { docId, place }),
   compareDocuments: (oldDocId, newDocId) => invoke('compare_documents', { oldDocId, newDocId }),
+  findVersion: (docId, path) => invoke('find_version', { docId, path }),
   describeAnchors: (docId, anchors) => invoke('describe_anchors', { docId, anchors }),
   placeAnchors: (docId, anchors) => invoke('place_anchors', { docId, anchors }),
   close: (docId) => invoke('close_document', { docId }),

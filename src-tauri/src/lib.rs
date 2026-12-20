@@ -467,6 +467,7 @@ pub fn run() {
             commands::open_document,
             commands::reopen_document,
             commands::compare_documents,
+            commands::find_version,
             commands::describe_anchors,
             commands::place_anchors,
             commands::close_document,

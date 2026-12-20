@@ -881,6 +881,11 @@ impl Drop for OwnedLookupActivity {
 pub struct EngineHandle(pub Arc<EngineShared>);
 
 impl EngineHandle {
+    /// Every document in the library.
+    pub fn library_entries(&self) -> Vec<LibraryEntry> {
+        self.0.library.lock().all_entries()
+    }
+
     /// Spawn the engine thread. `hints` are extra directories to search for
     /// the PDFium dynamic library (e.g. the Tauri resource dir).
     pub fn start(hints: Vec<PathBuf>, low_memory: bool, app_data_dir: Option<PathBuf>) -> Self {

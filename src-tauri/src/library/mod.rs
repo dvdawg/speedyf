@@ -29,6 +29,7 @@ pub mod health;
 pub mod identifiers;
 pub mod influence;
 pub mod journal;
+pub mod kin;
 pub mod lookup;
 pub mod mainfile;
 pub mod merge;

@@ -314,6 +314,33 @@ Not reported, on purpose:
 Known to be wrong at times: labels in figures, matrices, captions beside each
 other, footnote numbers that shifted, and citation numbers in table cells.
 
+### 4.6 Offering it
+
+Built: `library/kin.rs` and `compare/versionOffer.ts`. Nobody should have to
+look for the other file. A moment after a document comes to the front, SpeedyF
+looks for another version of it among the documents opened before (the last 400)
+and those in the library, and says so in the status bar: "You have an earlier
+version: paper-v1.pdf - 42 changes", with _Show changes_. With the older one on
+the page it offers the newer one, and opens it to compare.
+
+- **Known by its words, not its name.** A sketch of each document's phrases is
+  kept in `seen.json`, not its text. Nothing is opened to find a match, and
+  nothing goes online.
+- **Which is newer:** the arXiv stamp, then `v1` and `v2` in the names, then when
+  the files were written.
+- **Quiet.** Nothing is said when the words are the same. The same two files are
+  brought up once per window and three times in all; after that the version
+  stays in the File menu and under _Compared with_.
+- **Measured** on 67 papers by text alone and with their stamps
+  (`versions_are_found`), and on a library of 395: no two different papers taken
+  for one. Short texts (under 200 phrases) and books over 400 pages are left out.
+- **Not found:** a file never opened here and not in the library, a paper
+  rewritten almost whole, and a draft written over while it was closed, as the
+  old one is gone. Filled-in forms that share all their words can be taken for
+  versions.
+
+Folders are not searched: macOS would ask for access to Downloads.
+
 ## 5. Build order
 
 1. Stamp check in `do_save`, with its error and dialog.

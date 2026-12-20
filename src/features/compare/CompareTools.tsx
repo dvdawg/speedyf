@@ -9,8 +9,10 @@ import {
   changesOnly,
   comparedWith,
   compareWithFile,
+  compareWithPath,
   currentChange,
   heldVersion,
+  knownVersion,
   nothingToShow,
   pickedFile,
   renumberedNote,
@@ -34,12 +36,21 @@ export default function CompareTools(props: { tab: TabRecord }) {
   const none = () => list().length === 0;
   const at = () => list().findIndex((c) => c.id === currentChange(props.tab));
 
+  /** An earlier version that was found, unless it is the file on show. */
+  const earlier = () => {
+    const known = knownVersion(props.tab);
+    return known && !known.newer && pickedFile(props.tab)?.name !== known.name ? known : null;
+  };
+
   const choose = (select: HTMLSelectElement) => {
     const value = select.value;
     // The choice shown is the one in force: picking a file may be cancelled.
     select.value = comparedWith(props.tab) ?? 'held';
     if (value === 'pick') void compareWithFile(props.tab);
-    else if (value !== comparedWith(props.tab)) {
+    else if (value === 'known') {
+      const known = earlier();
+      if (known) void compareWithPath(props.tab, known.path);
+    } else if (value !== comparedWith(props.tab)) {
       void showChanges(props.tab, value === 'file' ? 'file' : 'held');
     }
   };
@@ -61,6 +72,7 @@ export default function CompareTools(props: { tab: TabRecord }) {
           <Show when={pickedFile(props.tab)}>
             {(old) => <option value="file">{old().name}</option>}
           </Show>
+          <Show when={earlier()}>{(known) => <option value="known">{known().name}</option>}</Show>
           <option value="pick">another PDF...</option>
         </select>
       </label>
