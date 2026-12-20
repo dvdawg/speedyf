@@ -21,6 +21,10 @@ import { VIEW_PADDING } from '../../stores/viewportStore';
 import type { AnchorPoint } from '../../lib/coordinates/coords';
 import { bucketForScale, wheelZoomFactor } from '../../lib/coordinates/coords';
 import { pageIndexAt, visibleRange } from '../../lib/coordinates/layout';
+import { squeezed, stretched } from '../../lib/coordinates/openings';
+import CompareLayer, { CompareBacking } from '../compare/CompareLayer';
+import { comparing } from '../compare/compareStore';
+import { clickChangeAt } from '../compare/reveal';
 import PageView from './PageView';
 import { openFromDialog } from '../document/tabsController';
 import { IconOpen } from '../../components/icons';
@@ -196,7 +200,7 @@ function ViewerContent(props: { tab: TabRecord }) {
     const heightPt = rotation % 180 === 0 ? geom.heightPt : geom.widthPt;
     vp.setState('selectionAnchor', {
       page,
-      y: heightPt - (contentY - pageTop) / vp.state.zoom,
+      y: heightPt - squeezed(vp.state.openings, page, (contentY - pageTop) / vp.state.zoom),
     });
   };
   // A PDF selection copies as one fragment per positioned run: broken lines,
@@ -437,9 +441,11 @@ function ViewerContent(props: { tab: TabRecord }) {
       const top = l.tops[req.page];
       const height = l.heights[req.page];
       if (top === undefined || height === undefined) return;
+      const down = (req.fraction ?? 0) * height + (req.offsetCss ?? 0);
+      const { openings, zoom: z } = vp.state;
       scroller.scrollTop = Math.max(
         0,
-        top - VIEW_PADDING + (req.fraction ?? 0) * height + (req.offsetCss ?? 0)
+        top - VIEW_PADDING + (openings.length ? stretched(openings, req.page, down / z) * z : down)
       );
       if (req.left !== undefined) scroller.scrollLeft = req.left;
     };
@@ -473,6 +479,11 @@ function ViewerContent(props: { tab: TabRecord }) {
       onMouseUp={(e) => {
         if (navigateForMouseButton(e.button, props.tab)) e.preventDefault();
       }}
+      // A click on a change opens the page there. The text under it stays
+      // selectable, so the marks themselves take no clicks.
+      onClick={(e) => {
+        if (comparing(props.tab)) clickChangeAt(props.tab, scroller, e);
+      }}
       // A native menu for the page and the text selected on it. An
       // annotation's own menu (AnnotationLayer) has already claimed its
       // right-clicks; a text field keeps the system's Cut/Copy/Paste.
@@ -490,6 +501,9 @@ function ViewerContent(props: { tab: TabRecord }) {
         class="viewer-canvas"
         style={{ height: `${layout().totalH}px`, width: `${layout().totalW}px` }}
       >
+        <Show when={comparing(props.tab)}>
+          <CompareBacking tab={props.tab} layout={layout()} pages={indices()} />
+        </Show>
         <For each={indices()}>
           {(i) => (
             <Show when={geoms()[i]}>
@@ -502,6 +516,15 @@ function ViewerContent(props: { tab: TabRecord }) {
             </Show>
           )}
         </For>
+        <Show when={comparing(props.tab)}>
+          <CompareLayer
+            tab={props.tab}
+            layout={layout()}
+            geoms={geoms()}
+            pages={indices()}
+            scaleMilli={renderScaleMilli()}
+          />
+        </Show>
       </div>
     </div>
   );

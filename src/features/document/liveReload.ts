@@ -18,6 +18,7 @@ import { preparing } from '../prepare/prepareStore';
 import { presentingDocId } from '../present/presentStore';
 import { printState } from '../print/printStore';
 import { certState } from '../sign/certificate/certStore';
+import { announceChanges, holdVersion } from '../compare/compareStore';
 import { captureView } from '../viewer/navHistory';
 import { adoptDocument, carryReviewsWith, offerReload, type CarryReview } from './controller';
 
@@ -93,8 +94,11 @@ export async function reloadChanged(tab: TabRecord): Promise<boolean> {
     changed.delete(docId);
     const query = tab.viewport.state.searchOpen ? tab.searchStore.state.query : '';
     const left = tab.viewport.state.scrollLeft;
-    void adoptDocument(tab, meta);
+    // The version it replaces is kept to compare with, in place of any before.
+    const holding = holdVersion(tab);
+    void adoptDocument(tab, meta, { keepPrevious: true });
     carry?.();
+    void holding.then((held) => (held ? announceChanges(tab) : undefined));
     if (activeTab()?.id === tab.id) void engine.setActiveDocument(meta.docId);
     void engine.startIndexing(meta.docId);
     if (query) tab.searchStore.setQuery(query);

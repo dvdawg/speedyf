@@ -4,6 +4,7 @@
  * One instance per open tab (see tabsStore.ts); `createZoomController()` is
  * the factory, with a temporary module-level singleton kept below until the
  * tab-registry wiring lands. */
+import { grownBy, type Opening } from '../../lib/coordinates/openings';
 import type { DocumentStore } from '../document/documentStore';
 import { clampZoom, PAGE_GAP, VIEW_PADDING, type ViewportStore } from '../../stores/viewportStore';
 import type { AnchorPoint, PageGeom, ScrollPos } from '../../lib/coordinates/coords';
@@ -20,6 +21,11 @@ export interface ZoomController {
   zoomStep(direction: 1 | -1): void;
   applyFit(mode: 'fit-page' | 'fit-width'): void;
   refreshFit(): void;
+  /** Opens the pages as given and scrolls to where `top` says, in the one
+   * frame: a step of a motion that keeps a line still on screen. */
+  setOpenings(openings: readonly Opening[], top: (layout: Layout) => number): void;
+  /** Where the view really is (the store lags the DOM by up to a frame). */
+  scrollTop(): number;
 }
 
 export function createZoomController(doc: DocumentStore, vp: ViewportStore): ZoomController {
@@ -34,7 +40,13 @@ export function createZoomController(doc: DocumentStore, vp: ViewportStore): Zoo
   }
 
   function layoutFor(zoom: number, geoms: PageGeom[] = pagesGeom()): Layout {
+    const { openings } = vp.state;
+    const grown =
+      openings.length > 0
+        ? new Map(openings.map((o) => [o.page, grownBy(openings, o.page) * zoom]))
+        : undefined;
     return layoutPages(geoms, zoom, {
+      grown,
       gap: PAGE_GAP,
       padding: VIEW_PADDING,
       containerW: vp.state.containerW,
@@ -108,6 +120,14 @@ export function createZoomController(doc: DocumentStore, vp: ViewportStore): Zoo
     }
   }
 
+  function setOpenings(openings: readonly Opening[], top: (layout: Layout) => number) {
+    vp.setState('openings', openings);
+    const next = Math.max(0, top(layoutFor(vp.state.zoom)));
+    // Both in one frame, outside any batch: see setZoomAnchored.
+    if (scroller) scroller.scrollTop = next;
+    vp.setState('scrollTop', scroller ? scroller.scrollTop : next);
+  }
+
   return {
     registerScroller(el: HTMLElement | null) {
       scroller = el;
@@ -118,5 +138,7 @@ export function createZoomController(doc: DocumentStore, vp: ViewportStore): Zoo
     zoomStep,
     applyFit,
     refreshFit,
+    setOpenings,
+    scrollTop: () => scroller?.scrollTop ?? vp.state.scrollTop,
   };
 }

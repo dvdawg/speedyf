@@ -1,5 +1,7 @@
 import { createEffect, onCleanup, onMount, Show } from 'solid-js';
 import { startLiveReload } from '../features/document/liveReload';
+import ChangesSheet from '../features/compare/ChangesSheet';
+import { changesOnly, startCompare } from '../features/compare/compareStore';
 import { createSignal, For } from 'solid-js';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
@@ -167,6 +169,7 @@ export default function App() {
       });
 
     const stopLiveReload = startLiveReload();
+    const stopCompare = startCompare();
 
     // Files the OS asked us to open (double-click, "Open With", Dock drop):
     // drain anything that arrived before we were ready to listen (cold
@@ -290,6 +293,7 @@ export default function App() {
       stopUpdates?.();
       unlistenProgress?.();
       stopLiveReload();
+      stopCompare();
       unlistenOpen?.();
       unlistenDrop?.();
       unlistenClose?.();
@@ -330,7 +334,12 @@ export default function App() {
                           </Show>
                           <main class="app-main">
                             <ContextHeader />
-                            <Viewer />
+                            <div class="viewer-area">
+                              <Viewer />
+                              <Show when={visible() && changesOnly(tab)}>
+                                <ChangesSheet tab={tab} />
+                              </Show>
+                            </div>
                           </main>
                           <Show when={tab.viewport.state.searchOpen && visible()}>
                             <SearchPanel />

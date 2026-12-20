@@ -32,6 +32,16 @@ export interface LayerEntry {
   model: () => TextModel;
   geom: () => PageGeom;
   zoom: () => number;
+  /** One of several layers of an opened page (TextLayer's `part`). */
+  part?: () => { order: number; covers: (x: number, y: number) => boolean } | undefined;
+}
+
+/** Whether the point is in what this layer shows of its page. */
+function covers(entry: LayerEntry, clientX: number, clientY: number): boolean {
+  const part = entry.part?.();
+  if (!part) return true;
+  const at = pagePoint(entry, clientX, clientY);
+  return part.covers(at.x, entry.geom().heightPt - at.y);
 }
 
 const layers = new Set<LayerEntry>();
@@ -104,7 +114,8 @@ function layerAt(root: Element, clientX: number, clientY: number): LayerEntry | 
     const r = entry.layer.getBoundingClientRect();
     const dx = Math.max(0, r.left - clientX, clientX - r.right);
     const dy = Math.max(0, r.top - clientY, clientY - r.bottom);
-    const distance = Math.hypot(dx, dy);
+    // The parts of an opened page lie over one another.
+    const distance = Math.hypot(dx, dy) + (covers(entry, clientX, clientY) ? 0 : 0.5);
     if (distance < bestDistance) {
       bestDistance = distance;
       best = entry;
@@ -138,7 +149,13 @@ function locate(node: Node | null, offset: number): Located | null {
 
 /** Document order of two positions: pages first, then runs, then offsets. */
 function compare(a: Located, b: Located): number {
-  return a.entry.page - b.entry.page || a.pos.run - b.pos.run || a.pos.offset - b.pos.offset;
+  const part = (at: Located) => at.entry.part?.()?.order ?? 0;
+  return (
+    a.entry.page - b.entry.page ||
+    part(a) - part(b) ||
+    a.pos.run - b.pos.run ||
+    a.pos.offset - b.pos.offset
+  );
 }
 
 function wordBounds(at: Located): [Located, Located] {

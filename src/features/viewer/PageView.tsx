@@ -14,8 +14,17 @@ import {
   onCleanup,
   Show,
   useContext,
+  type JSX,
 } from 'solid-js';
 import type { Layout } from '../../lib/coordinates/layout';
+import {
+  inPiece,
+  pieceClip,
+  pieceUnder,
+  stillClip,
+  type Piece,
+} from '../../lib/coordinates/openings';
+import type { TextRunDto } from '../../types/engine';
 import type { PageGeom, TileRect } from '../../lib/coordinates/coords';
 import { tileGrid } from '../../lib/coordinates/coords';
 import { RENDER_RETRIES, renderUrl, retryUrl } from '../../lib/rendering/renderSource';
@@ -44,11 +53,29 @@ import { TabContext } from '../../app/TabContext';
 const TILE_THRESHOLD_PX = 4_000_000;
 const TILE_SIZE = 1024;
 
+/** The raster each mounted page shows. An opened page's moved part is another
+ * view of the same page, and starts from it rather than from nothing. */
+const shownRaster = new Map<string, { satisfies: string; src: string }>();
+
+/** Layers that are edited in belong to the part of the page that stays; the
+ * moved part draws them and no more, so nothing is edited in two places. */
+function Quiet(props: { when: boolean; children: JSX.Element }) {
+  return (
+    <Show when={props.when} fallback={props.children}>
+      <div style={{ display: 'contents' }} inert>
+        {props.children}
+      </div>
+    </Show>
+  );
+}
+
 interface Props {
   index: number;
   layout: Layout;
   geom: PageGeom;
   scaleMilli: number;
+  /** This is what the opening of this id moved (lib/coordinates/openings). */
+  movedBy?: string;
 }
 
 export default function PageView(props: Props) {
@@ -57,6 +84,27 @@ export default function PageView(props: Props) {
   const doc = tab.documentStore.state;
   const page = () => doc.pages[props.index];
   const srcIndex = () => page()?.srcIndex ?? null;
+
+  /** The page as opened, in parts: null when it is whole. */
+  const parts = createMemo<{ own: Piece | null; moved: Piece[] } | null>(() => {
+    const open = vp.state.openings.filter((o) => o.page === props.index && o.open > 0);
+    if (open.length === 0) return null;
+    const moved = open
+      .map((o) => pieceUnder(open, o.id))
+      .filter((piece): piece is Piece => piece !== null);
+    return { own: props.movedBy ? pieceUnder(open, props.movedBy) : null, moved };
+  });
+  const shows = (x: number, y: number): boolean => {
+    const p = parts();
+    if (!p) return true;
+    return p.own ? inPiece(p.own, x, y) : !p.moved.some((piece) => inPiece(piece, x, y));
+  };
+  const clip = () => {
+    const own = parts()?.own;
+    const { widthPt, heightPt } = props.geom;
+    if (own) return pieceClip(own, widthPt, heightPt, vp.state.zoom);
+    return stillClip(vp.state.openings, props.index, widthPt, heightPt, vp.state.zoom);
+  };
 
   const cssW = () => props.layout.widths[props.index] ?? 0;
   const cssH = () => props.layout.heights[props.index] ?? 0;
@@ -152,14 +200,28 @@ export default function PageView(props: Props) {
 
   // Progressive swap: keep the last loaded raster on screen until the newer
   // one has actually decoded (the browser CSS-scales the old one meanwhile).
-  const [displayed, setDisplayed] = createSignal<string | null>(null);
+  // A tab's page and document are fixed for a mounted part of an opened page.
+  // eslint-disable-next-line solid/reactivity
+  const rasterKey = `${doc.docId}:${props.index}`;
+  // eslint-disable-next-line solid/reactivity
+  const inherited = props.movedBy ? shownRaster.get(rasterKey) : undefined;
+  const [displayed, setDisplayed] = createSignal<string | null>(inherited?.src ?? null);
   const [pageRenderError, setPageRenderError] = createSignal(false);
   /** Tiles clear their own failure on a later success, so the warning tracks
    * what is actually missing rather than latching on the first hole. */
   const renderError = createMemo(() => pageRenderError() || failedTiles().size > 0);
+  let noted: string | null = null;
+  const noteRaster = (satisfies: string, src: string) => {
+    if (props.movedBy) return;
+    noted = `${doc.docId}:${props.index}`;
+    shownRaster.set(noted, { satisfies, src });
+  };
+  onCleanup(() => {
+    if (noted) shownRaster.delete(noted);
+  });
   /** The fullUrl() that displayed() satisfies. displayed() may carry a retry
    * suffix, so it is not comparable with fullUrl() directly. */
-  let loadedFor: string | null = null;
+  let loadedFor: string | null = inherited?.satisfies ?? null;
   createEffect(() => {
     const url = fullUrl();
     if (!url || loadedFor === url) return;
@@ -174,6 +236,7 @@ export default function PageView(props: Props) {
       // Mount the URL that actually decoded: the webview holds those bytes,
       // where the plain URL would replay the empty response that failed.
       setDisplayed(img.src);
+      noteRaster(url, img.src);
     };
     img.onerror = () => {
       if (cancelled) return;
@@ -206,6 +269,30 @@ export default function PageView(props: Props) {
       }
     }
   );
+
+  /** The runs this part shows. The array is the page's own while it is whole,
+   * so nothing is rebuilt for a page that was never opened. */
+  const ownRuns = createMemo(
+    () => {
+      const runs = textLayout()?.runs ?? [];
+      const p = parts();
+      if (!p) return runs;
+      const mine = (r: TextRunDto) => shows(r.x + r.w / 2, props.geom.heightPt - r.y - r.h / 2);
+      return runs.filter(mine);
+    },
+    undefined,
+    {
+      // Opening further moves the same runs.
+      equals: (a, b) => a === b || (a.length === b.length && a.every((run, i) => run === b[i])),
+    }
+  );
+  const runOrder = createMemo(
+    () => new Map((parts() ? (textLayout()?.runs ?? []) : []).map((run, i) => [run, i]))
+  );
+  const textPart = createMemo(() => {
+    const own = parts()?.own;
+    return parts() ? { order: own ? own.from : 0, covers: shows } : undefined;
+  });
 
   /** The page's display equations, which a selection takes whole. Asked
    * at the engine's idle priority, and cached there and here (the same
@@ -250,10 +337,12 @@ export default function PageView(props: Props) {
     <section
       class="page"
       style={{
-        top: `${top()}px`,
+        top: `${top() + (parts()?.own?.shift ?? 0) * vp.state.zoom}px`,
         left: `${left()}px`,
         width: `${cssW()}px`,
         height: `${cssH()}px`,
+        'clip-path': clip(),
+        visibility: props.movedBy && !parts()?.own ? 'hidden' : undefined,
       }}
       aria-label={`Page ${props.index + 1}`}
       data-page-index={props.index}
@@ -333,7 +422,9 @@ export default function PageView(props: Props) {
       >
         <Show when={textLayout()}>
           <TextLayer
-            runs={textLayout()!.runs}
+            runs={ownRuns()}
+            part={textPart()}
+            orderOf={(run) => runOrder().get(run) ?? 0}
             pageWidthPt={props.geom.widthPt}
             pageHeightPt={props.geom.heightPt}
             rotation={props.geom.rotation}
@@ -384,22 +475,24 @@ export default function PageView(props: Props) {
             )}
           </For>
         </div>
-        <Show when={srcIndex() !== null && !preparing(tab)}>
-          <FormLayer
-            docId={doc.docId}
-            src={srcIndex()!}
-            pageHeightPt={props.geom.heightPt}
-            zoom={vp.state.zoom}
-          />
-        </Show>
-        <Show when={srcIndex() !== null && page() && !preparing(tab)}>
-          <SignatureFieldLayer
-            docId={doc.docId}
-            src={srcIndex()!}
-            page={page()!}
-            zoom={vp.state.zoom}
-          />
-        </Show>
+        <Quiet when={props.movedBy !== undefined}>
+          <Show when={srcIndex() !== null && !preparing(tab)}>
+            <FormLayer
+              docId={doc.docId}
+              src={srcIndex()!}
+              pageHeightPt={props.geom.heightPt}
+              zoom={vp.state.zoom}
+            />
+          </Show>
+          <Show when={srcIndex() !== null && page() && !preparing(tab)}>
+            <SignatureFieldLayer
+              docId={doc.docId}
+              src={srcIndex()!}
+              page={page()!}
+              zoom={vp.state.zoom}
+            />
+          </Show>
+        </Quiet>
         <Show when={srcIndex() !== null}>
           <CitationLayer
             docId={doc.docId}
@@ -443,33 +536,35 @@ export default function PageView(props: Props) {
             zoom={vp.state.zoom}
           />
         </Show>
-        <Show when={page()}>
-          <AnnotationLayer
-            page={page()!}
-            geom={props.geom}
-            zoom={vp.state.zoom}
-            runs={textLayout()?.runs ?? []}
-            equations={equationBlocks() ?? []}
-          />
-        </Show>
-        <Show when={srcIndex() !== null && page()}>
-          <PrepareLayer
-            pageId={page()!.id}
-            src={srcIndex()!}
-            geom={props.geom}
-            zoom={vp.state.zoom}
-          />
-        </Show>
-        <Show when={certState.placing && page()}>
-          <CertPlaceLayer
-            docId={doc.docId}
-            page={page()!}
-            pageIndex={props.index}
-            widthPt={props.geom.widthPt}
-            heightPt={props.geom.heightPt}
-            zoom={vp.state.zoom}
-          />
-        </Show>
+        <Quiet when={props.movedBy !== undefined}>
+          <Show when={page()}>
+            <AnnotationLayer
+              page={page()!}
+              geom={props.geom}
+              zoom={vp.state.zoom}
+              runs={textLayout()?.runs ?? []}
+              equations={equationBlocks() ?? []}
+            />
+          </Show>
+          <Show when={srcIndex() !== null && page()}>
+            <PrepareLayer
+              pageId={page()!.id}
+              src={srcIndex()!}
+              geom={props.geom}
+              zoom={vp.state.zoom}
+            />
+          </Show>
+          <Show when={certState.placing && page()}>
+            <CertPlaceLayer
+              docId={doc.docId}
+              page={page()!}
+              pageIndex={props.index}
+              widthPt={props.geom.widthPt}
+              heightPt={props.geom.heightPt}
+              zoom={vp.state.zoom}
+            />
+          </Show>
+        </Quiet>
       </div>
     </section>
   );

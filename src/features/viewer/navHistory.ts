@@ -14,6 +14,7 @@
  *
  * Kept apart from the document's undo/redo: returning to a reading position
  * must never touch the document itself. */
+import { squeezed } from '../../lib/coordinates/openings';
 import { createSignal } from 'solid-js';
 import { pageIndexAt } from '../../lib/coordinates/layout';
 import { VIEW_PADDING, type ViewportStore } from '../../stores/viewportStore';
@@ -118,7 +119,9 @@ export function captureView(tab: TabRecord): NavEntry | null {
     page,
     pageId: doc.pages[page]?.id ?? null,
     src: doc.pages[page]?.srcIndex ?? null,
-    fraction: (vp.scrollTop - top + VIEW_PADDING) / height,
+    fraction:
+      (squeezed(vp.openings, page, (vp.scrollTop - top + VIEW_PADDING) / vp.zoom) * vp.zoom) /
+      height,
     zoom: vp.zoom,
     fitMode: vp.fitMode,
     scrollLeft: vp.scrollLeft,
