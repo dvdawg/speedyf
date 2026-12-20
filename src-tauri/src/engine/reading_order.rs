@@ -492,6 +492,13 @@ fn side_matter(
     }
 }
 
+/// Whether each run is a running head or foot, or a page number.
+pub(crate) fn running(runs: &[TextRun], page_h: f32) -> Vec<bool> {
+    let all: Vec<&TextRun> = runs.iter().collect();
+    let margin = running_matter(runs, page_h, median_height(&all));
+    margin.into_iter().map(|m| m != Margin::Body).collect()
+}
+
 /// Which runs are running heads and feet: a line or two at the very top or
 /// bottom of the page, in type no larger than the body's, set apart from
 /// everything else on it.

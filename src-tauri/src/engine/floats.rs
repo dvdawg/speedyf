@@ -14,7 +14,7 @@
 //!
 //! PDFium-free, like `preview` and `figures`.
 
-use super::artwork::{self, Bounds, Drawing};
+use super::artwork::{self, Art, Bounds, Drawing};
 use super::figures::parse_caption;
 use super::preview::{column_bounds, page_columns, segments, Interval};
 use super::types::TextRun;
@@ -213,7 +213,7 @@ struct Page<'a> {
     rows: Vec<TextRun>,
     blocks: Vec<CaptionBlock>,
     /// The picture of each, where the page has one drawn.
-    art: Vec<Option<Bounds>>,
+    art: Vec<Option<Art>>,
     page_w: f32,
     page_h: f32,
 }
@@ -228,7 +228,24 @@ impl Page<'_> {
             page_w: page_w.max(1.0),
             page_h: page_h.max(1.0),
         };
-        page.art = artwork::of_captions(drawn, &page.blocks, runs, &page.prose());
+        // A running head over a figure is not one of its labels. It is set
+        // in the middle of the page or at an edge of the text, and the titles
+        // of a figure at the top of a page are not.
+        let prose = page.prose();
+        let left = prose.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
+        let right = prose.iter().map(|p| p[2]).fold(f32::NEG_INFINITY, f32::max);
+        let head = |r: &TextRun| {
+            let middle = r.x + r.w / 2.0;
+            (middle - page.page_w / 2.0).abs() < 0.05 * page.page_w
+                || (r.x - left).abs() < 3.0
+                || (r.x + r.w - right).abs() < 3.0
+        };
+        let running = crate::engine::reading_order::running(runs, page.page_h);
+        let labels: Vec<TextRun> = (runs.iter().zip(running))
+            .filter(|&(r, running)| !(running && head(r)))
+            .map(|(r, _)| r.clone())
+            .collect();
+        page.art = artwork::of_captions(drawn, &page.blocks, &labels, &prose);
         page
     }
 
@@ -262,7 +279,7 @@ impl Page<'_> {
         }
         let k = self.blocks.iter().position(|b| b == block)?;
         let caption = [block.x0, block.bottom, block.x1, block.top];
-        let [x0, y0, x1, y1] = artwork::union(self.art[k]?, caption);
+        let [x0, y0, x1, y1] = artwork::union(self.art[k].as_ref()?.at, caption);
         let (x0, y0) = ((x0 - PADDING_PT).max(0.0), (y0 - PADDING_PT).max(0.0));
         let (x1, y1) = (
             (x1 + PADDING_PT).min(self.page_w),
@@ -606,7 +623,7 @@ pub fn drawn_figures(
     drawn: &[Drawing],
     page_w_pt: f32,
     page_h_pt: f32,
-) -> Vec<(CaptionBlock, Bounds)> {
+) -> Vec<(CaptionBlock, Art)> {
     let page = Page::new(runs, drawn, page_w_pt, page_h_pt);
     page.blocks
         .into_iter()

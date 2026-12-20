@@ -197,6 +197,55 @@ pub fn drawings(b: &dyn PdfiumLibraryBindings, page: FPDF_PAGE, w: f32, h: f32) 
     out
 }
 
+/// A figure as it is drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Art {
+    /// With the labels around it.
+    pub at: Bounds,
+    /// Its drawings without them, each that stands apart.
+    pub panels: Vec<Bounds>,
+}
+
+impl Art {
+    /// Add a panel. A figure stands over its caption or under it, not both:
+    /// when there is one over it, what was taken from under it is not its.
+    /// What reaches into its caption from over it, or from under it, ends
+    /// there: a frame drawn round the whole float, the box of an image.
+    fn cut_at(&mut self, caption: &CaptionBlock) {
+        let cut = |at: &mut Bounds| {
+            let across = at[0] < caption.x1 && caption.x0 < at[2];
+            let over = at[3] > caption.top && at[1] < caption.top && at[1] >= caption.bottom - 2.0;
+            let under =
+                at[1] < caption.bottom && at[3] > caption.bottom && at[3] <= caption.top + 2.0;
+            if across && over {
+                at[1] = caption.top;
+            } else if across && under {
+                at[3] = caption.bottom;
+            }
+        };
+        cut(&mut self.at);
+        self.panels.iter_mut().for_each(cut);
+        self.panels.retain(|p| p[2] > p[0] && p[3] > p[1]);
+    }
+
+    fn add(to: &mut Option<Art>, at: Bounds, caption: &CaptionBlock) {
+        let over = |at: &Bounds| at[1] >= caption.top - 6.0;
+        if let Some(art) = to.as_mut().filter(|_| !caption.table_like && over(&at)) {
+            art.panels.retain(|p| p[3] > caption.bottom + 6.0);
+            match art.panels.iter().copied().reduce(union) {
+                Some(rest) => art.at = rest,
+                None => *to = None,
+            }
+        }
+        let art = to.get_or_insert(Art {
+            at,
+            panels: Vec::new(),
+        });
+        art.at = union(art.at, at);
+        art.panels.push(at);
+    }
+}
+
 /// Drawings that stand together.
 #[derive(Clone, Debug)]
 struct Picture {
@@ -321,8 +370,8 @@ pub fn of_captions(
     captions: &[CaptionBlock],
     runs: &[TextRun],
     prose: &[Bounds],
-) -> Vec<Option<Bounds>> {
-    let mut out: Vec<Option<Bounds>> = vec![None; captions.len()];
+) -> Vec<Option<Art>> {
+    let mut out: Vec<Option<Art>> = vec![None; captions.len()];
     if captions.is_empty() || drawings.is_empty() {
         return out;
     }
@@ -336,14 +385,15 @@ pub fn of_captions(
         .filter(|&k| out[k].is_none() && !captions[k].table_like)
         .collect();
     if !without.is_empty() {
-        let given: Vec<Bounds> = out.iter().copied().flatten().collect();
+        let given: Vec<Bounds> = out.iter().flatten().map(|art| art.at).collect();
         let free = (drawings.iter()).filter(|d| !given.iter().any(|&g| near(g, d.at, 1.0)));
         let loose = pictures(free, &apart, APART_PT);
         give(loose, captions, &without, &apart, &mut out);
     }
-    for (k, at) in out.iter_mut().enumerate() {
-        if let Some(at) = at {
-            *at = with_labels(*at, k, captions, runs, prose);
+    for (k, art) in out.iter_mut().enumerate() {
+        if let Some(art) = art {
+            art.at = with_labels(art.at, k, captions, runs, prose);
+            art.cut_at(&captions[k]);
         }
     }
     out
@@ -355,20 +405,21 @@ fn give(
     captions: &[CaptionBlock],
     to: &[usize],
     apart: &[Bounds],
-    out: &mut [Option<Bounds>],
+    out: &mut [Option<Art>],
 ) {
+    let reach = |art: &Option<Art>| art.as_ref().map(|art| art.at);
     // Beside its caption, when no other is near over or under it.
     left.retain(|picture| {
         let of = to
             .iter()
             .find(|&&k| out[k].is_none() && beside(picture.at, &captions[k]));
         let other = to.iter().any(|&k| {
-            distance(picture.at, &captions[k], out[k], apart).is_some_and(|far| far < 100.0)
+            distance(picture.at, &captions[k], reach(&out[k]), apart).is_some_and(|far| far < 100.0)
         });
         let Some(&k) = of.filter(|_| !other) else {
             return true;
         };
-        out[k] = Some(picture.at);
+        Art::add(&mut out[k], picture.at, &captions[k]);
         false
     });
     // The nearest first: a figure of several rows is found row by row.
@@ -378,7 +429,8 @@ fn give(
             for &k in to {
                 let drawn = captions[k].table_like && picture.is_drawn();
                 let cost = if drawn { 60.0 } else { 0.0 };
-                let far = distance(picture.at, &captions[k], out[k], apart).map(|far| far + cost);
+                let far =
+                    distance(picture.at, &captions[k], reach(&out[k]), apart).map(|far| far + cost);
                 if let Some(far) = far.filter(|&far| nearest.is_none_or(|n| far < n.0)) {
                     nearest = Some((far, i, k));
                 }
@@ -388,9 +440,6 @@ fn give(
             return;
         };
         let picture = left.swap_remove(i);
-        let mut add = |to: usize, at: Bounds| {
-            out[to] = Some(out[to].map_or(at, |o| union(o, at)));
-        };
         // Figures side by side, drawn close: each drawing is of the caption
         // it is over.
         let first = &captions[best];
@@ -404,9 +453,10 @@ fn give(
             })
             .collect();
         if level.len() < 2 {
-            add(best, picture.at);
+            Art::add(&mut out[best], picture.at, first);
             continue;
         }
+        let mut split: Vec<Option<Bounds>> = vec![None; captions.len()];
         for part in &picture.parts {
             let middle = (part.at[0] + part.at[2]) / 2.0;
             let off = |k: usize| {
@@ -414,7 +464,12 @@ fn give(
                 (c.x0 - middle).max(middle - c.x1).max(0.0)
             };
             if let Some(&k) = level.iter().min_by(|&&a, &&b| off(a).total_cmp(&off(b))) {
-                add(k, part.at);
+                split[k] = Some(split[k].map_or(part.at, |at| union(at, part.at)));
+            }
+        }
+        for (k, at) in split.into_iter().enumerate() {
+            if let Some(at) = at {
+                Art::add(&mut out[k], at, &captions[k]);
             }
         }
     }
@@ -501,6 +556,17 @@ mod tests {
         ]
     }
 
+    fn places(
+        drawings: &[Drawing],
+        captions: &[CaptionBlock],
+        runs: &[TextRun],
+        prose: &[Bounds],
+    ) -> Vec<Option<Bounds>> {
+        (of_captions(drawings, captions, runs, prose).into_iter())
+            .map(|art| art.map(|art| art.at))
+            .collect()
+    }
+
     fn run(text: &str, x: f32, y: f32, w: f32) -> TextRun {
         TextRun {
             text: text.into(),
@@ -524,7 +590,7 @@ mod tests {
             run("Title", 250.0, 611.0, 40.0),
             run("Heading", 100.0, 625.0, 60.0),
         ];
-        let found = of_captions(&plot(165.0, 440.0, 400.0, 600.0), &captions, &runs, &[]);
+        let found = places(&plot(165.0, 440.0, 400.0, 600.0), &captions, &runs, &[]);
         assert_eq!(found, [Some([150.0, 408.0, 400.0, 619.0])]);
     }
 
@@ -536,7 +602,7 @@ mod tests {
         ];
         let mut drawn = plot(100.0, 502.0, 300.0, 600.0);
         drawn.extend(plot(100.0, 302.0, 300.0, 489.0));
-        let found = of_captions(&drawn, &captions, &[], &[]);
+        let found = places(&drawn, &captions, &[], &[]);
         assert_eq!(found[0], Some([100.0, 502.0, 300.0, 600.0]));
         assert_eq!(found[1], Some([100.0, 302.0, 300.0, 489.0]));
         // Side by side, and drawn close together.
@@ -546,7 +612,7 @@ mod tests {
         ];
         let mut drawn = plot(100.0, 510.0, 298.0, 600.0);
         drawn.extend(plot(304.0, 510.0, 500.0, 600.0));
-        let found = of_captions(&drawn, &captions, &[], &[]);
+        let found = places(&drawn, &captions, &[], &[]);
         assert_eq!(found[0], Some([100.0, 510.0, 298.0, 600.0]));
         assert_eq!(found[1], Some([304.0, 510.0, 500.0, 600.0]));
     }
@@ -567,14 +633,33 @@ mod tests {
             part(150.0, 270.0),
             part(200.0, 270.0),
         ];
-        let found = of_captions(&circuit, &captions, &[], &[]);
+        let found = places(&circuit, &captions, &[], &[]);
         assert_eq!(found, [None, Some([150.0, 220.0, 220.0, 290.0])]);
+    }
+
+    #[test]
+    fn a_figure_ends_at_its_caption() {
+        let captions = [caption("Figure 1", 100.0, 500.0, 400.0)];
+        // Its frame reaches down over the caption's first line.
+        let drawn = plot(100.0, 395.0, 500.0, 600.0);
+        let found = places(&drawn, &captions, &[], &[]);
+        assert_eq!(found, [Some([100.0, 400.0, 500.0, 600.0])]);
+    }
+
+    #[test]
+    fn a_table_close_under_a_caption_is_not_its_figure() {
+        let captions = [caption("Figure 1", 100.0, 500.0, 400.0)];
+        // The table is the nearer: its figure's names of parts are between.
+        let mut drawn = plot(100.0, 480.0, 500.0, 600.0);
+        drawn.extend(plot(100.0, 330.0, 500.0, 385.0));
+        let found = places(&drawn, &captions, &[], &[]);
+        assert_eq!(found, [Some([100.0, 480.0, 500.0, 600.0])]);
     }
 
     #[test]
     fn a_caption_may_stand_beside_its_figure() {
         let captions = [caption("Figure 1", 330.0, 520.0, 515.0)];
-        let found = of_captions(&plot(60.0, 400.0, 315.0, 520.0), &captions, &[], &[]);
+        let found = places(&plot(60.0, 400.0, 315.0, 520.0), &captions, &[], &[]);
         assert_eq!(found, [Some([60.0, 400.0, 315.0, 520.0])]);
     }
 
@@ -591,9 +676,11 @@ mod tests {
             drawn.extend(plot(100.0, y, 280.0, y + 135.0));
             drawn.extend(plot(320.0, y, 500.0, y + 135.0));
         }
-        let found = of_captions(&drawn, &captions, &[], &[]);
+        let found = places(&drawn, &captions, &[], &[]);
         assert_eq!(found[0], Some([100.0, 710.0, 500.0, 780.0]));
         assert_eq!(found[1], Some([100.0, 220.0, 500.0, 675.0]));
+        let art = of_captions(&drawn, &captions, &[], &[]).swap_remove(1);
+        assert_eq!(art.map(|art| art.panels.len()), Some(6));
     }
 
     #[test]
@@ -601,13 +688,13 @@ mod tests {
         let captions = [caption("Figure 1", 100.0, 500.0, 400.0)];
         let drawn = plot(100.0, 500.0, 500.0, 600.0);
         let prose = [[100.0, 450.0, 500.0, 460.0]];
-        assert_eq!(of_captions(&drawn, &captions, &[], &prose), [None]);
+        assert_eq!(places(&drawn, &captions, &[], &prose), [None]);
         // A table's rules are the table's.
         let captions = [
             caption("Table 1", 100.0, 500.0, 480.0),
             caption("Figure 1", 100.0, 500.0, 200.0),
         ];
-        let found = of_captions(&plot(100.0, 380.0, 500.0, 465.0), &captions, &[], &[]);
+        let found = places(&plot(100.0, 380.0, 500.0, 465.0), &captions, &[], &[]);
         assert_eq!((found[0].is_some(), found[1]), (true, None));
     }
 }
