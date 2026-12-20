@@ -32,3 +32,30 @@ it.each(['app-main', 'form-panel'])('saves what is being typed in a field in %s'
   expect(save.mock.calls[0]![1].form).toEqual([['a', 'typed']]);
   tab.citationStore.dispose();
 });
+
+it('gives the keys back to the pages after a save, and leaves them there without one', async () => {
+  const tab = createTab();
+  tab.documentStore.initFromMeta({
+    docId: 1,
+    path: '/tmp/a.pdf',
+    name: 'a.pdf',
+    pageCount: 1,
+    sizes: [[612, 792, 0, 0, 0]],
+    estimatedSize: [612, 792],
+  });
+  document.body.innerHTML = '<div class="app-main"><div class="viewer" tabindex="-1"></div></div>';
+  const pages = document.querySelector<HTMLElement>('.viewer')!;
+  pages.focus();
+  await saveDocument(tab, false);
+  expect(document.activeElement).toBe(pages);
+
+  // Made inert for the save, the pages lose the keys.
+  vi.spyOn(engine, 'saveDocument').mockImplementation(() => {
+    pages.blur();
+    return Promise.reject(new Error('disk full'));
+  });
+  tab.documentStore.apply({ type: 'setForm', field: 'a', value: 'b' });
+  await saveDocument(tab, false);
+  expect(document.activeElement).toBe(pages);
+  tab.citationStore.dispose();
+});

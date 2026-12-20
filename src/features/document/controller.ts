@@ -99,7 +99,21 @@ export async function guardUnsaved(tab: TabRecord): Promise<boolean> {
 function commitTyping(): void {
   if (typeof HTMLElement === 'undefined') return;
   const typing = document.activeElement;
-  if (typing instanceof HTMLElement && typing.closest('.app-main, .form-panel')) typing.blur();
+  const field = 'input, textarea, select, [contenteditable]';
+  if (
+    typing instanceof HTMLElement &&
+    typing.matches(field) &&
+    typing.closest('.app-main, .form-panel')
+  ) {
+    typing.blur();
+  }
+}
+
+/** The pages, when the keys go to them: they are out of reach during a save,
+ * and the arrow keys are to scroll again after it. */
+function pagesInUse(): HTMLElement | null {
+  if (typeof document === 'undefined') return null;
+  return document.activeElement?.closest<HTMLElement>('.viewer') ?? null;
 }
 
 /** Save (or Save As). Returns true on success.
@@ -125,6 +139,7 @@ export async function saveDocument(
   const changedCopy = opts.changedCopy ?? false;
   const state = tab.documentStore.state;
   if (!state.loaded || state.saving) return false;
+  const inUse = pagesInUse();
   commitTyping();
   if (!saveAs && !state.dirty) return true;
   if (state.pages.length > 65_535) {
@@ -172,6 +187,9 @@ export async function saveDocument(
   const rememberPage = tab.viewport.state.currentPage;
   const settle = () => {
     if (tab.documentStore.state.docId === docId) tab.documentStore.setSaving(false);
+    if (inUse?.isConnected && document.activeElement === document.body) {
+      inUse.focus({ preventScroll: true });
+    }
   };
   let saved: Awaited<ReturnType<typeof engine.saveDocument>>;
   try {
