@@ -41,6 +41,8 @@ use std::time::Instant;
 /// Open page handles kept per document to avoid re-parsing page objects on
 /// every render/text request for the same page.
 const PAGE_HANDLE_CAP: usize = 8;
+/// All files held in memory together, as a multiple of the largest one.
+const HELD_FILES: u64 = 4;
 const LIBRARY_DOC_CAP: usize = 3;
 
 /// What a file looked like when it was opened.
@@ -48,7 +50,10 @@ const LIBRARY_DOC_CAP: usize = 3;
 struct FileMark {
     /// Modification time and size (`library::file_stamp`).
     stamp: (u64, u64),
+    /// `library::content_fingerprint`: the key of what is kept about it.
     fingerprint: Option<String>,
+    /// The whole of it, when it is held in memory.
+    held: Option<Arc<Vec<u8>>>,
 }
 
 impl FileMark {
@@ -56,19 +61,31 @@ impl FileMark {
         Some(Self {
             stamp: library::file_stamp(path)?,
             fingerprint: library::content_fingerprint(path),
+            held: None,
         })
     }
 
+    /// The bytes that were read after all, which may be newer than the stamp.
+    fn holding(mut self, held: Option<Arc<Vec<u8>>>) -> Self {
+        if let Some(bytes) = &held {
+            self.fingerprint = library::bytes_fingerprint(bytes);
+        }
+        self.held = held;
+        self
+    }
+
     /// Whether `path` now holds something else. A sync client or a `touch`
-    /// moves the time and not the content, which is no change. A file that
-    /// is gone is not a changed one: reading it fails with its own error.
+    /// moves the time and not the content, which is no change, but only a
+    /// held file can be compared: its fingerprint leaves the middle out. Any
+    /// other is taken as changed. A file that is gone is not a changed one:
+    /// reading it fails with its own error.
     fn changed(&self, path: &Path) -> bool {
         match library::file_stamp(path) {
             None => false,
             Some(now) if now == self.stamp => false,
-            Some(_) => {
-                self.fingerprint.is_none() || library::content_fingerprint(path) != self.fingerprint
-            }
+            Some((_, size)) => self.held.as_ref().is_none_or(|held| {
+                size != held.len() as u64 || std::fs::read(path).is_ok_and(|now| now != **held)
+            }),
         }
     }
 }
@@ -77,7 +94,7 @@ struct DocState {
     raw: FPDF_DOCUMENT,
     /// The bytes `raw` reads from, when it was opened from memory
     /// (`render::open_held`): freed only after the handle is closed.
-    _held: Option<Vec<u8>>,
+    _held: Option<Arc<Vec<u8>>>,
     path: String,
     /// The file as it was opened, so a save can tell that something else has
     /// written to it since. None for a library document, never saved.
@@ -107,6 +124,24 @@ struct DocState {
     drawn_bubbles: HashMap<u32, Vec<BubbleDto>>,
     /// Pages rendered for layout analysis (`vision`), a few at a time.
     rasters: HashMap<u32, std::sync::Arc<vision::PageRaster>>,
+}
+
+impl DocState {
+    /// Whether something else has written to the file since it was opened.
+    fn file_changed(&self) -> bool {
+        self.mark
+            .as_ref()
+            .is_some_and(|mark| mark.changed(Path::new(&self.path)))
+    }
+
+    /// The fingerprint of the file as it was opened, which is what its pages
+    /// are read from. The file itself may be another version by now.
+    fn fingerprint(&self) -> Option<String> {
+        match &self.mark {
+            Some(mark) => mark.fingerprint.clone(),
+            None => library::content_fingerprint(Path::new(&self.path)),
+        }
+    }
 }
 
 struct WorkerState<'a> {
@@ -152,6 +187,13 @@ struct WorkerState<'a> {
 }
 
 impl<'a> WorkerState<'a> {
+    /// How much more may be held in memory, over all open documents.
+    fn hold_left(&self) -> u64 {
+        let held = self.docs.values().filter_map(|d| d._held.as_ref());
+        let spent: u64 = held.map(|bytes| bytes.len() as u64).sum();
+        (self.hold_limit * HELD_FILES).saturating_sub(spent)
+    }
+
     fn new(
         bindings: &'a dyn PdfiumLibraryBindings,
         pdfium: &'a Pdfium,
@@ -422,6 +464,7 @@ fn fail_work(work: Work, err: impl Fn() -> AppError) {
         Work::MatchRects { respond, .. } => respond(Err(err())),
         Work::Save { respond, .. } => respond(Err(err())),
         Work::UnlockPermissions { respond, .. } => respond(Err(err())),
+        Work::SignSource { respond, .. } => respond(Err(err())),
         Work::WriteSigned { respond, .. } => respond(Err(err())),
         Work::BuildPrintPdf { respond, .. } => respond(Err(err())),
         Work::MarkupExport { respond, .. } => respond(Err(err())),
@@ -626,6 +669,7 @@ fn handle_work(state: &mut WorkerState, shared: &EngineShared, meta: JobMeta, wo
             password,
             respond,
         } => respond(do_unlock_permissions(state, doc, password)),
+        Work::SignSource { doc, path, respond } => respond(do_sign_source(state, doc, &path)),
         Work::WriteSigned {
             doc,
             bytes,
@@ -702,8 +746,10 @@ fn do_open(
     // Taken before the file is read: a write landing in between then counts
     // as a change, rather than passing for the version that was opened.
     let mark = FileMark::of(Path::new(&path));
-    let (raw, held) =
-        render::open_held(state.bindings, &path, password.as_deref(), state.hold_limit)?;
+    let limit = state.hold_limit.min(state.hold_left());
+    let (raw, held) = render::open_held(state.bindings, &path, password.as_deref(), limit)?;
+    let mark = mark.map(|mark| mark.holding(held.clone()));
+    let is_held = held.is_some();
     let page_count = state.bindings.FPDF_GetPageCount(raw).max(0) as u32;
     if page_count == 0 {
         state.bindings.FPDF_CloseDocument(raw);
@@ -770,6 +816,7 @@ fn do_open(
         sizes,
         estimated_size: estimated,
         protection,
+        held: is_held,
     })
 }
 
@@ -787,7 +834,7 @@ fn changed_documents(state: &WorkerState, path: &Path) -> Vec<DocId> {
         .docs
         .iter()
         .filter(|(_, d)| Path::new(&d.path) == path)
-        .filter(|(_, d)| d.mark.as_ref().is_some_and(|mark| mark.changed(path)))
+        .filter(|(_, d)| d.file_changed())
         .map(|(id, _)| *id)
         .collect()
 }
@@ -989,27 +1036,25 @@ fn cached_page_ocr(
     }
     let d = state.docs.get_mut(&doc)?;
     if d.ocr_cache.is_none() {
-        d.ocr_cache = Some(open_document_ocr_cache(shared, Path::new(&d.path)));
+        let path = Path::new(&d.path);
+        d.ocr_cache = Some(open_document_ocr_cache(shared, path, d.fingerprint()));
     }
     let lines = d.ocr_cache.as_ref()?.as_ref()?.get(src)??.to_vec();
     // Vision finding nothing leaves the text layer, as in the sidecar.
     (!ocr::page_text(&lines).trim().is_empty()).then_some(lines)
 }
 
-/// The OCR cache the library keeps for the file at `path`, if it has one.
-/// Keyed by the content fingerprint: the library's, or computed when the
-/// file is not in the library.
-fn open_document_ocr_cache(shared: &EngineShared, path: &Path) -> Option<OcrCache> {
-    let (app_data_dir, entry) = {
-        let library = shared.library.lock();
-        (library.app_data_dir(), library.entry_for_path(path))
-    };
+/// The OCR cache the library keeps for the file at `path`, if it has one and
+/// it is for the version with `fingerprint`.
+fn open_document_ocr_cache(
+    shared: &EngineShared,
+    path: &Path,
+    fingerprint: Option<String>,
+) -> Option<OcrCache> {
+    let app_data_dir = shared.library.lock().app_data_dir();
     if !ocrtext::cache_path(&app_data_dir, path).exists() {
         return None;
     }
-    let fingerprint = entry
-        .and_then(|entry| entry.fingerprint)
-        .or_else(|| library::content_fingerprint(path));
     Some(OcrCache::load(&app_data_dir, path, fingerprint.as_deref()))
 }
 
@@ -2869,10 +2914,7 @@ fn do_build_print_pdf(
     let (src_path, password) = {
         let d = state.doc(doc)?;
         // As for a save: the plan is for the version that was opened.
-        if d.mark
-            .as_ref()
-            .is_some_and(|mark| mark.changed(Path::new(&d.path)))
-        {
+        if d.file_changed() {
             return Err(AppError::Changed);
         }
         (d.path.clone(), d.password.clone())
@@ -2890,6 +2932,28 @@ fn do_build_print_pdf(
         dest,
         options,
     )
+}
+
+/// The bytes to sign. Of the document's own file they are the version that
+/// is open, never one written since: nobody has seen that one. Any other
+/// `path` is a copy just saved from the document.
+fn do_sign_source(state: &mut WorkerState, doc: DocId, path: &Path) -> AppResult<Vec<u8>> {
+    let d = state.doc(doc)?;
+    if Path::new(&d.path) != path {
+        return Ok(std::fs::read(path)?);
+    }
+    if d.file_changed() {
+        return Err(AppError::Changed);
+    }
+    if let Some(held) = &d._held {
+        return Ok(held.to_vec());
+    }
+    let bytes = std::fs::read(path)?;
+    // Written while it was being read.
+    if d.file_changed() {
+        return Err(AppError::Changed);
+    }
+    Ok(bytes)
 }
 
 /// Put a signed file in place: written to a sibling, opened once to check
@@ -2936,6 +3000,11 @@ fn do_write_signed(
         },
         || {
             if same_file {
+                // Written to while it was being signed: that version is
+                // someone's work, and not what was signed.
+                if docs.get(&doc).is_some_and(DocState::file_changed) {
+                    return Err(AppError::Changed);
+                }
                 if let Some(mut d) = docs.remove(&doc) {
                     for (_, p) in d.pages.drain(..) {
                         bindings.FPDF_ClosePage(p);
@@ -3480,14 +3549,26 @@ fn do_generated_outline(
     shared: &EngineShared,
     doc: DocId,
 ) -> AppResult<crate::engine::outline_gen::GeneratedOutlineDto> {
-    let (raw, page_count, path) = {
+    let (raw, page_count) = {
         let d = state.doc(doc)?;
-        (d.raw, d.page_count, PathBuf::from(&d.path))
+        (d.raw, d.page_count)
     };
+    if !state.outline_gens.contains_key(&doc) {
+        let fingerprint = state.doc(doc)?.fingerprint();
+        let generator = crate::engine::outline_gen::OutlineGen::new(
+            state.bindings,
+            raw,
+            page_count,
+            fingerprint,
+            &shared.app_data_dir,
+        );
+        state.outline_gens.insert(doc, generator);
+    }
     let b = state.bindings;
-    let generator = state.outline_gens.entry(doc).or_insert_with(|| {
-        crate::engine::outline_gen::OutlineGen::new(b, raw, page_count, &path, &shared.app_data_dir)
-    });
+    let generator = state
+        .outline_gens
+        .get_mut(&doc)
+        .ok_or(AppError::DocumentNotFound)?;
     Ok(generator.step(b, raw, &shared.app_data_dir))
 }
 
@@ -3833,8 +3914,8 @@ fn do_page_hovers(
     src: u32,
     respond: super::Respond<hovers::PageHoversDto>,
 ) {
-    let (page_count, path) = match state.doc(doc) {
-        Ok(d) => (d.page_count, d.path.clone()),
+    let page_count = match state.doc(doc) {
+        Ok(d) => d.page_count,
         Err(error) => return respond(Err(error)),
     };
     if src >= page_count {
@@ -3847,23 +3928,18 @@ fn do_page_hovers(
         return respond(hover_page(state, shared, doc, src));
     }
     entry.waiting.push((src, respond));
-    start_hover_index(state, shared, doc, &path, page_count);
+    start_hover_index(state, shared, doc, page_count);
 }
 
 /// Start reading a document's hover index, unless it is being read: from
 /// the recent indexes by content fingerprint, else page by page at idle.
-fn start_hover_index(
-    state: &mut WorkerState,
-    shared: &EngineShared,
-    doc: DocId,
-    path: &str,
-    page_count: u32,
-) {
+fn start_hover_index(state: &mut WorkerState, shared: &EngineShared, doc: DocId, page_count: u32) {
     let entry = state.hovers.entry(doc).or_default();
     if entry.builder.is_some() {
         return;
     }
-    let fingerprint = library::content_fingerprint(Path::new(path));
+    let fingerprint = state.docs.get(&doc).and_then(DocState::fingerprint);
+    let entry = state.hovers.entry(doc).or_default();
     if let Some(result) = fingerprint.as_deref().and_then(hovers::recall) {
         entry.result = Some(result);
         return flush_hovers(state, shared, doc);
@@ -3881,8 +3957,8 @@ fn do_doc_statements(
     doc: DocId,
     respond: super::Respond<Vec<hovers::StatementDto>>,
 ) {
-    let (page_count, path) = match state.doc(doc) {
-        Ok(d) => (d.page_count, d.path.clone()),
+    let (page_count, fingerprint) = match state.doc(doc) {
+        Ok(d) => (d.page_count, d.fingerprint()),
         Err(error) => return respond(Err(error)),
     };
     let entry = state.hovers.entry(doc).or_default();
@@ -3890,15 +3966,13 @@ fn do_doc_statements(
         return respond(Ok(result.statements.clone()));
     }
     if entry.builder.is_none() {
-        let known = library::content_fingerprint(Path::new(&path))
-            .as_deref()
-            .and_then(hovers::recall_statements);
+        let known = fingerprint.as_deref().and_then(hovers::recall_statements);
         if let Some(statements) = known {
             return respond(Ok(statements.as_ref().clone()));
         }
     }
     entry.waiting_statements.push(respond);
-    start_hover_index(state, shared, doc, &path, page_count);
+    start_hover_index(state, shared, doc, page_count);
 }
 
 fn queue_hover_step(shared: &EngineShared, doc: DocId) {

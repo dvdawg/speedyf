@@ -137,10 +137,9 @@ impl OutlineGen {
         b: &dyn PdfiumLibraryBindings,
         raw: FPDF_DOCUMENT,
         page_count: u32,
-        path: &Path,
+        fingerprint: Option<String>,
         app_data_dir: &Path,
     ) -> Self {
-        let fingerprint = crate::library::content_fingerprint(path);
         let result = fingerprint
             .as_deref()
             .and_then(|f| load_cache(app_data_dir, f));
@@ -408,7 +407,13 @@ mod tests {
         assert!(!raw.is_null());
         let pages = b.FPDF_GetPageCount(raw) as u32;
 
-        let mut gen = OutlineGen::new(b, raw, pages, &file, dir.path());
+        let mut gen = OutlineGen::new(
+            b,
+            raw,
+            pages,
+            crate::library::content_fingerprint(&file),
+            dir.path(),
+        );
         let answer = run(&mut gen, b, raw, dir.path());
         assert_eq!(
             titles(&answer.outline),
@@ -427,7 +432,13 @@ mod tests {
         assert!(y > 300.0 && y < 842.0, "{y}");
 
         // A second open of the same bytes reads the cache, not the pages.
-        let mut again = OutlineGen::new(b, raw, pages, &file, dir.path());
+        let mut again = OutlineGen::new(
+            b,
+            raw,
+            pages,
+            crate::library::content_fingerprint(&file),
+            dir.path(),
+        );
         assert!(again.result.is_some());
         assert_eq!(
             titles(&run(&mut again, b, raw, dir.path()).outline),
@@ -446,7 +457,13 @@ mod tests {
         article_pdf(&pdfium, &file, false);
         let raw = b.FPDF_LoadDocument(file.to_str().unwrap(), None);
         let pages = b.FPDF_GetPageCount(raw) as u32;
-        let mut gen = OutlineGen::new(b, raw, pages, &file, dir.path());
+        let mut gen = OutlineGen::new(
+            b,
+            raw,
+            pages,
+            crate::library::content_fingerprint(&file),
+            dir.path(),
+        );
         assert!(run(&mut gen, b, raw, dir.path()).outline.is_empty());
         b.FPDF_CloseDocument(raw);
     }

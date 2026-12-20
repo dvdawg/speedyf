@@ -107,6 +107,7 @@ pub struct SignResultDto {
 ///
 /// The signature is an incremental update to the file as it is on disk, so
 /// the caller saves pending edits first. `dest_path` may be the same file.
+/// A file that is no longer the version open is refused (`Changed`).
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn cert_sign(
@@ -131,8 +132,17 @@ pub async fn cert_sign(
         .filter(|u| !u.is_empty())
         .map(str::to_string);
     let req = request.clone();
+    let src = state
+        .0
+        .call_async(Priority::VisiblePage, doc_id, move |respond| {
+            Work::SignSource {
+                doc: doc_id,
+                path: PathBuf::from(src_path),
+                respond,
+            }
+        })
+        .await?;
     let (mut prepared, mut parts) = blocking(move || {
-        let src = std::fs::read(&src_path)?;
         let signer = keys::signer(&dir, &identity, passphrase.as_deref())?;
         let chain_bytes: usize = signer.chain().iter().map(Vec::len).sum();
         let name = sign::signer_name(signer.as_ref());

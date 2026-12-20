@@ -539,3 +539,136 @@ fn a_documents_text_is_read_a_page_at_a_time_and_kept() {
     assert!(shared.doc_texts.lock().get(doc).is_none());
     assert!(state.doc_pages.is_empty());
 }
+
+/// A file of more than 128 KB whose ends stay the same when its middle is
+/// patched in place, which is all a fingerprint looks at.
+fn padded_fixture(pdfium: &Pdfium, path: &Path) -> usize {
+    fixture(pdfium, path);
+    let mut bytes = std::fs::read(path).unwrap();
+    let start = bytes.len();
+    // After the trailer, where a reader skips it, ended like a PDF again.
+    let trailer = bytes
+        .windows(9)
+        .rposition(|w| w == b"startxref")
+        .expect("trailer");
+    let trailer = bytes[trailer..].to_vec();
+    bytes.extend(std::iter::repeat_n(b"% padding\n", 30_000).flatten());
+    bytes.extend(trailer);
+    std::fs::write(path, &bytes).unwrap();
+    start + 150_000
+}
+
+#[test]
+fn a_patch_in_the_middle_of_a_large_file_is_a_change() {
+    let _guard = pdfium_init::test_guard();
+    let pdfium = test_pdfium();
+    let mut state = quiet(&pdfium);
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("large.pdf");
+    let middle = padded_fixture(&pdfium, &src);
+    let doc = do_open(&mut state, src.to_str().unwrap().into(), None)
+        .unwrap()
+        .doc_id;
+    let before = library::content_fingerprint(&src);
+    let mut bytes = std::fs::read(&src).unwrap();
+    bytes[middle] ^= 1;
+    std::fs::write(&src, &bytes).unwrap();
+    set_later(&src);
+    assert_eq!(library::content_fingerprint(&src), before);
+    assert_eq!(changed_documents(&state, &src), [doc]);
+    let saved = do_save(
+        &mut state,
+        doc,
+        highlight_plan(),
+        dir.path().join("copy.pdf"),
+        ProtectRequest::Keep,
+        false,
+    );
+    assert!(matches!(saved, Err(AppError::Changed)), "{saved:?}");
+}
+
+fn set_later(path: &Path) {
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    let file = std::fs::File::options().write(true).open(path).unwrap();
+    file.set_modified(later).unwrap();
+}
+
+#[test]
+fn only_the_open_version_is_signed() {
+    let _guard = pdfium_init::test_guard();
+    let pdfium = test_pdfium();
+    for limit in [u64::MAX / 8, 0] {
+        let mut state = quiet(&pdfium);
+        state.hold_limit = limit;
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("contract.pdf");
+        fixture(&pdfium, &src);
+        let opened = std::fs::read(&src).unwrap();
+        let doc = do_open(&mut state, src.to_str().unwrap().into(), None)
+            .unwrap()
+            .doc_id;
+        assert_eq!(do_sign_source(&mut state, doc, &src).unwrap(), opened);
+
+        // Rewritten while the signature is being made: kept as it is.
+        let rewritten = [opened.as_slice(), b"\n% another version\n"].concat();
+        std::fs::write(&src, &rewritten).unwrap();
+        set_later(&src);
+        let written = do_write_signed(&mut state, doc, opened.clone(), src.clone());
+        assert!(matches!(written, Err(AppError::Changed)), "{written:?}");
+        assert_eq!(std::fs::read(&src).unwrap(), rewritten);
+        assert!(state.docs.contains_key(&doc));
+
+        // Rewritten before: nothing to sign. A copy saved from the document
+        // is signed as it is, and may be written over.
+        let refused = do_sign_source(&mut state, doc, &src);
+        assert!(matches!(refused, Err(AppError::Changed)));
+        let copy = dir.path().join("copy.pdf");
+        std::fs::write(&copy, &opened).unwrap();
+        assert_eq!(do_sign_source(&mut state, doc, &copy).unwrap(), opened);
+        do_write_signed(&mut state, doc, opened, copy).expect("writes the copy");
+    }
+}
+
+#[test]
+fn files_held_in_memory_have_a_limit_together() {
+    let _guard = pdfium_init::test_guard();
+    let pdfium = test_pdfium();
+    let mut state = quiet(&pdfium);
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("one.pdf");
+    fixture(&pdfium, &src);
+    state.hold_limit = std::fs::metadata(&src).unwrap().len();
+    let mut open = || do_open(&mut state, src.to_str().unwrap().into(), None).unwrap();
+    let held: Vec<bool> = (0..HELD_FILES + 2).map(|_| open().held).collect();
+    assert_eq!(held, [true, true, true, true, false, false]);
+}
+
+#[test]
+fn what_is_found_in_an_old_version_is_not_kept_for_the_new_one() {
+    let _guard = pdfium_init::test_guard();
+    let pdfium = test_pdfium();
+    let mut state = quiet(&pdfium);
+    let dir = tempfile::tempdir().unwrap();
+    let shared = super::tests::test_shared(dir.path());
+    let src = dir.path().join("draft.pdf");
+    write_pages(&pdfium, &src, &[&[("The first version", 350.0)]]);
+    let old_print = library::content_fingerprint(&src).unwrap();
+    let old = do_open(&mut state, src.to_str().unwrap().into(), None)
+        .unwrap()
+        .doc_id;
+    write_pages(&pdfium, &src, &[&[("Another version of it", 350.0)]]);
+    let new_print = library::content_fingerprint(&src).unwrap();
+    assert_ne!(old_print, new_print);
+
+    while !do_generated_outline(&mut state, &shared, old).unwrap().done {}
+    let kept = |print: &str| {
+        let file = shared
+            .app_data_dir
+            .join("outlines")
+            .join(format!("{print}.json"));
+        file.exists()
+    };
+    assert!(kept(&old_print) && !kept(&new_print));
+    start_hover_index(&mut state, &shared, old, 1);
+    assert_eq!(state.hovers[&old].fingerprint.as_ref(), Some(&old_print));
+}

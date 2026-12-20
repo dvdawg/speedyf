@@ -12,6 +12,7 @@ use pdfium_render::prelude::{
     IFSDK_PAUSE,
 };
 use std::ffi::c_void;
+use std::sync::Arc;
 
 const FPDF_ANNOT_FLAG: i32 = 0x01;
 const FORMAT_BGRA: i32 = 4; // FPDFBitmap_BGRA
@@ -72,11 +73,11 @@ pub fn open_held(
     path: &str,
     password: Option<&str>,
     hold_limit: u64,
-) -> AppResult<(FPDF_DOCUMENT, Option<Vec<u8>>)> {
+) -> AppResult<(FPDF_DOCUMENT, Option<Arc<Vec<u8>>>)> {
     let small = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= hold_limit);
     if let Some(bytes) = small.then(|| std::fs::read(path).ok()).flatten() {
         let doc = opened(b, b.FPDF_LoadMemDocument64(&bytes, password), path)?;
-        return Ok((doc, Some(bytes)));
+        return Ok((doc, Some(Arc::new(bytes))));
     }
     Ok((open_document(b, path, password)?, None))
 }

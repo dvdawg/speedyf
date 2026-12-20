@@ -82,6 +82,9 @@ pub struct DocMetaDto {
     pub estimated_size: [f32; 2],
     /// Password protection, and what it allows this session.
     pub protection: crate::engine::protect::ProtectionDto,
+    /// The file was read into memory, so this version can still be read
+    /// once the file is another (`render::open_held`).
+    pub held: bool,
 }
 
 /// A document opened again after its file changed.

@@ -312,6 +312,13 @@ pub enum Work {
         password: String,
         respond: Respond<protect::ProtectionDto>,
     },
+    /// The bytes at `path` to sign for `doc`: refused when the document's
+    /// own file is no longer the version that is open.
+    SignSource {
+        doc: DocId,
+        path: PathBuf,
+        respond: Respond<Vec<u8>>,
+    },
     /// Write a certificate-signed copy of `doc` (signing/sign.rs) to `dest`,
     /// verified and atomically, closing the document first when `dest` is
     /// its own file. Answers the bytes written.

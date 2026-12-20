@@ -1808,6 +1808,22 @@ pub fn content_fingerprint(path: &Path) -> Option<String> {
     Some(format!("{size:x}-{hash:016x}"))
 }
 
+/// `content_fingerprint` of a file with these bytes.
+pub fn bytes_fingerprint(bytes: &[u8]) -> Option<String> {
+    if bytes.is_empty() {
+        return None;
+    }
+    let edge = FINGERPRINT_EDGE as usize;
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    if bytes.len() <= 2 * edge {
+        hash = fnv1a(hash, bytes);
+    } else {
+        hash = fnv1a(hash, &bytes[..edge]);
+        hash = fnv1a(hash, &bytes[bytes.len() - edge..]);
+    }
+    Some(format!("{:x}-{hash:016x}", bytes.len()))
+}
+
 fn fnv1a(mut hash: u64, bytes: &[u8]) -> u64 {
     for byte in bytes {
         hash ^= u64::from(*byte);
@@ -3283,6 +3299,7 @@ mod tests {
             Some(fingerprint.as_str())
         );
         assert!(fingerprint.starts_with("a-"), "{fingerprint}");
+        assert_eq!(bytes_fingerprint(b"%PDF small"), Some(fingerprint.clone()));
         fs::write(&moved, b"%PDF smalL").unwrap();
         assert_ne!(content_fingerprint(&moved).unwrap(), fingerprint);
 
@@ -3292,6 +3309,7 @@ mod tests {
         let mut bytes = vec![7_u8; 3 * FINGERPRINT_EDGE as usize];
         fs::write(&big, &bytes).unwrap();
         let before = content_fingerprint(&big).unwrap();
+        assert_eq!(bytes_fingerprint(&bytes).as_ref(), Some(&before));
         bytes[FINGERPRINT_EDGE as usize + 10] = 8;
         fs::write(&big, &bytes).unwrap();
         assert_eq!(content_fingerprint(&big).unwrap(), before);
