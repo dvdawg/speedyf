@@ -25,6 +25,7 @@ use tauri::Manager;
 
 const DIR: &str = "markup";
 const INDEX: &str = "paths.json";
+const DAMAGED_INDEX: &str = "paths.json.damaged";
 const MAX_JSON_BYTES: usize = 32 << 20;
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -130,18 +131,28 @@ fn write_atomic(dir: &Path, name: &str, json: &str) -> AppResult<()> {
 /// Held while the index is read and written back.
 static INDEX_LOCK: Mutex<()> = Mutex::new(());
 
-/// The key last used at each path. One that cannot be read is empty: it only
-/// ever helps to find a review, and fills up again.
-fn read_index(dir: &Path) -> BTreeMap<String, String> {
-    std::fs::read_to_string(dir.join(INDEX))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+/// The key last used at each path. A damaged one is put aside and started
+/// again. One that is there and cannot be read now is an error: taken as
+/// empty, the next save would write over it.
+fn read_index(dir: &Path) -> AppResult<BTreeMap<String, String>> {
+    let path = dir.join(INDEX);
+    let bytes = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => return Err(e.into()),
+    };
+    Ok(serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+        log::warn!("markup index damaged, started again: {e}");
+        if let Err(e) = std::fs::copy(&path, dir.join(DAMAGED_INDEX)) {
+            log::warn!("damaged markup index not kept: {e}");
+        }
+        BTreeMap::new()
+    }))
 }
 
 fn remember_key(dir: &Path, canonical: &Path, key: &str) -> AppResult<()> {
     let _held = INDEX_LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    let mut index = read_index(dir);
+    let mut index = read_index(dir)?;
     let path = canonical.to_string_lossy().into_owned();
     if index.get(&path).is_some_and(|known| known == key) {
         return Ok(());
@@ -187,12 +198,22 @@ fn load_from(dir: &Path, canonical: &Path, key: String) -> AppResult<StoredMarku
         if let Err(e) = remember_key(dir, canonical, &key) {
             log::warn!("markup index not written: {e}");
         }
-    } else if let Some(last) = read_index(dir).get(canonical.to_string_lossy().as_ref()) {
-        if *last != key && is_key(last) {
-            earlier = read_stored(dir, last)?;
-        }
+    } else {
+        // An older review that cannot be had is no reason not to start one.
+        earlier = read_earlier(dir, canonical, &key).unwrap_or_else(|e| {
+            log::warn!("earlier markup not read: {e}");
+            None
+        });
     }
     Ok(StoredMarkup { key, json, earlier })
+}
+
+/// The markup of the file last reviewed at this path, when that was another.
+fn read_earlier(dir: &Path, canonical: &Path, key: &str) -> AppResult<Option<String>> {
+    match read_index(dir)?.get(canonical.to_string_lossy().as_ref()) {
+        Some(last) if last != key && is_key(last) => read_stored(dir, last),
+        _ => Ok(None),
+    }
 }
 
 /// The markup stored for the PDF at `path`, and the key it goes by.
@@ -300,9 +321,10 @@ mod tests {
         let store = dir.path();
         let draft = Path::new("/a/draft.pdf");
         std::fs::write(store.join(INDEX), "{\"/a/dra").unwrap();
-        assert!(read_index(store).is_empty());
+        assert!(read_index(store).unwrap().is_empty());
+        assert!(store.join(DAMAGED_INDEX).exists());
         remember_key(store, draft, "id-aa-3").unwrap();
-        assert_eq!(read_index(store).len(), 1);
+        assert_eq!(read_index(store).unwrap().len(), 1);
         // A key that is no file name of ours is never followed.
         std::fs::write(store.join(INDEX), r#"{"/a/draft.pdf":"../secret"}"#).unwrap();
         assert_eq!(
@@ -311,6 +333,21 @@ mod tests {
         );
         assert!(is_key(&storage_key(None, draft)) && is_key("id-00ff-12"));
         assert!(!is_key("id-../x") && !is_key("paths"));
+    }
+
+    #[test]
+    fn an_index_that_cannot_be_read_is_not_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dir.path();
+        let draft = Path::new("/a/draft.pdf");
+        // A folder in its place: there, and not readable.
+        std::fs::create_dir(store.join(INDEX)).unwrap();
+        assert!(read_index(store).is_err());
+        assert!(remember_key(store, draft, "id-aa-3").is_err());
+        assert!(store.join(INDEX).is_dir());
+        // The document still opens, without its earlier review.
+        let loaded = load_from(store, draft, "id-aa-3".into()).unwrap();
+        assert_eq!((loaded.json, loaded.earlier), (None, None));
     }
 
     #[test]
