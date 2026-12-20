@@ -176,7 +176,11 @@ impl<'a> Haystack<'a> {
         let (agrees, near, at) = found.first()?.clone();
         // A short word alone could be anywhere.
         if text.chars().count() < SAYS_ENOUGH {
-            let enough = if known { agrees >= 6 } else { near < 1000.0 };
+            let enough = if known {
+                agrees >= SAYS_ENOUGH
+            } else {
+                near < 1000.0
+            };
             if !enough {
                 return None;
             }
@@ -420,6 +424,25 @@ mod tests {
     fn found(new: &DocText, anchor: &AnchorDto) -> Option<(u32, String)> {
         let placed = place(&Haystack::new(new), anchor)?;
         Some((placed.page, placed.place.unwrap().text))
+    }
+
+    /// As `toEngineAnchor` (carry.ts) sends them.
+    #[test]
+    fn the_windows_anchors_are_read_and_answered_in_its_names() {
+        let json = r#"{"page":2,"quads":[[1.0,2.0,3.0,4.0]],"rect":null,"quote":"a","place":
+            {"text":"a","before":"","after":"","above":"","aboveDy":1.5,"below":"","belowDy":0.0}}"#;
+        let anchor: AnchorDto = serde_json::from_str(json).unwrap();
+        assert_eq!(anchor.place.as_ref().unwrap().above_dy, 1.5);
+        let back = serde_json::to_value(&anchor).unwrap();
+        assert_eq!(
+            back,
+            serde_json::from_str::<serde_json::Value>(json).unwrap()
+        );
+        let bare = r#"{"page":0,"quads":[],"rect":[1,2,3,4],"quote":"","place":null}"#;
+        assert!(serde_json::from_str::<AnchorDto>(bare)
+            .unwrap()
+            .place
+            .is_none());
     }
 
     const OLD: &[&[&str]] = &[

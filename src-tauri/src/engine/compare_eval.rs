@@ -6,10 +6,13 @@
 //! The gate (versions.md sec. 4.4): an unchanged source reports nothing,
 //! every edit is found, and nothing else is reported.
 //!
+//! Where comments go (`anchors`), by the same edits: `anchors_synthetic`.
+//!
 //! And any two files, or one against itself, with the time each part takes:
 //!
 //!   SPEEDYF_COMPARE="old.pdf;new.pdf" cargo test --release ... compare_files -- --ignored --nocapture
 
+use crate::engine::anchors::{describe, place, AnchorDto, Haystack};
 use crate::engine::compare::{compare, rows_of, ChangeKind, Comparison, DocChange};
 use crate::engine::doctext::{DocText, PageText};
 use crate::engine::{pdfium_init, render, text};
@@ -570,4 +573,131 @@ fn compare_files() {
         }
     }
     print(&out);
+}
+
+/// A comment on words of `doc`, as the window would keep it.
+fn comment_on(doc: &DocText, words: std::ops::Range<usize>) -> Option<AnchorDto> {
+    let boxes = doc.boxes(words.clone());
+    let page = boxes.first()?.0;
+    if boxes.iter().any(|(p, _)| *p != page) {
+        return None;
+    }
+    let h = doc.sizes[page as usize][1];
+    let mut anchor = AnchorDto {
+        page,
+        quads: boxes
+            .iter()
+            .map(|(_, b)| [b[0], h - b[3], b[2], h - b[1]])
+            .collect(),
+        rect: None,
+        quote: doc.text(words),
+        place: None,
+    };
+    anchor.place = describe(doc, &anchor);
+    Some(anchor)
+}
+
+/// The longest run of characters in both.
+fn shared(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut best = 0;
+    for i in 0..a.len() {
+        for j in 0..b.len() {
+            let run = a[i..]
+                .iter()
+                .zip(&b[j..])
+                .take_while(|(x, y)| x == y)
+                .count();
+            best = best.max(run);
+        }
+    }
+    best
+}
+
+/// Comments all over both papers, long and short, taken through every edit.
+/// One placed has to be on its own words, or on an edited passage with the
+/// same text beside it; on an unchanged paper every one has to come back.
+#[test]
+#[ignore]
+fn anchors_synthetic() {
+    let _guard = pdfium_init::test_guard();
+    let pdfium = Pdfium::new(pdfium_init::init_bindings(&[]).expect("pdfium"));
+    let b = pdfium.bindings();
+    let dir = tempfile::tempdir().expect("dir");
+    let (mut all, mut lost, mut edited, mut wrong) = (0, 0, 0, Vec::new());
+    for layout in [Layout::One, Layout::Two] {
+        let first = source(layout);
+        let second = second_source(layout);
+        for (tex, cases) in [(&first, cases(&first)), (&second, second_cases())] {
+            let old = read(b, &compile(dir.path(), "old", tex));
+            let comments: Vec<AnchorDto> = (0..old.words.len().saturating_sub(12))
+                .step_by(9)
+                .flat_map(|i| [(i, 12), (i + 4, 1)])
+                .filter_map(|(i, n)| comment_on(&old, i..i + n))
+                .filter(|a| a.place.as_ref().is_some_and(|p| !p.text.is_empty()))
+                .collect();
+            for case in cases {
+                let mut next = tex.clone();
+                for (from, to) in &case.edits {
+                    assert!(next.contains(from), "{}: {from}", case.name);
+                    next = next.replacen(from, to, 1);
+                }
+                let new = read(b, &compile(dir.path(), "new", &next));
+                let hay = Haystack::new(&new);
+                let everything = new.compact(0..new.words.len());
+                let mut unplaced = 0;
+                for comment in &comments {
+                    all += 1;
+                    let was = comment.place.as_ref().expect("described");
+                    let Some(now) = place(&hay, comment) else {
+                        unplaced += 1;
+                        continue;
+                    };
+                    let is = now.place.as_ref().expect("described");
+                    if case.edits.is_empty() && is.text != was.text {
+                        wrong.push(format!("{}: moved: {}", case.name, comment.quote));
+                    }
+                    // Beside the same text as before, give or take a number.
+                    let near = |a: String, b: String| shared(&a, &b) >= 8;
+                    let end = |s: &str| {
+                        let n = s.chars().count();
+                        s.chars().skip(n.saturating_sub(16)).collect::<String>()
+                    };
+                    let start = |s: &str| s.chars().take(16).collect::<String>();
+                    let beside = near(end(&was.before), end(&is.before))
+                        || near(start(&was.after), start(&is.after));
+                    // An edited passage still has much of what it had.
+                    let kept = is.text != was.text
+                        && 2 * shared(&was.text, &is.text) >= was.text.chars().count();
+                    edited += usize::from(is.text != was.text);
+                    // The only place that says it, whatever is beside it now.
+                    let only = is.text == was.text
+                        && was.text.chars().count() >= 12
+                        && everything.matches(was.text.as_str()).count() == 1;
+                    if !beside && !kept && !only {
+                        wrong.push(format!(
+                            "{}: [{}] became [{}] in [{}|{}], was [{}|{}]",
+                            case.name,
+                            was.text,
+                            is.text,
+                            is.before,
+                            is.after,
+                            was.before,
+                            was.after
+                        ));
+                    }
+                }
+                lost += unplaced;
+                println!("{unplaced:4} of {} unplaced: {}", comments.len(), case.name);
+                if case.edits.is_empty() && unplaced > 0 {
+                    wrong.push(format!("{}: {unplaced} lost", case.name));
+                }
+            }
+        }
+    }
+    println!("{all} comments, {lost} unplaced, {edited} on edited words");
+    for w in &wrong {
+        println!("  ? {w}");
+    }
+    assert!(wrong.is_empty(), "{} to look at", wrong.len());
 }
