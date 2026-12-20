@@ -187,22 +187,47 @@ say so and stop; do not guess.
 
 ### 4.3 Showing it
 
-Still open. Four layouts are mocked up, all over the same diff:
+Settled on 2026-12-19 over three rounds of a clickable mock. The new version
+stays the reading surface; the old one appears only where it is asked for.
 
-- **Page snippets**: git's unified diff, with each side cut from the rendered
-  page. `-` old above `+` new, changed words tinted, unchanged parts folded.
-  Math looks right, because it is the page.
-- **Plain text**: the same as extracted text. Compact, but equations scramble.
-- **Split**: snippets side by side, aligned by paragraph. Needs width.
-- **On the page**: the new version with tints and a changes list beside it.
+**On the page.** Changed words get a quiet green tint and a thin bar in the
+left margin, as in `latexdiff`. A bar with no tint means something was removed
+there; it is red. A broken reference ("??") is amber and explained in the
+status bar.
 
-**Suggested:** page snippets to scan, with _Show on page_ opening the fourth.
-`QuoteCrop.tsx` already draws crops of a page. The old side needs the held
-version of sec. 3.2.
+**Opening a change.** Click the tint or the bar and the page opens at that
+line. The old lines are set above the new ones, cut from the old page at the
+same size and margins, on a faint red ground. Click again to close. One change
+is open at a time.
 
-A moved paragraph is one line. A paragraph mostly rewritten shows old and new
-without word tints. Jumps go through normal navigation, so Back works. The
-`-` and `+` carry the meaning without the color.
+**The clicked line does not move.** The scroll takes up exactly what opens
+above it, so the earlier text slides up and the line under the pointer stays.
+Opening one change and closing another is a single motion, about 170 ms, or
+none under reduced motion. At the top of the document there may be no room to
+scroll, and the line moves by what is missing. Next and previous bring each
+change to the same height on screen, about 260 ms.
+
+**Sidebar.** No list and no new button. The Pages view marks the changes on its
+thumbnails, with a count under each page; a click on a mark goes to it.
+
+**Header row.** _Compared with_ (which earlier version), _Full pages_ or
+_Changes only_, "4 of 8", previous, next, close. _Changes only_ is the git-like
+view: one continuous sheet, old lines above new, unchanged text left out. A
+click there goes to that change on the full page.
+
+**There is no "mark as read".** Looking at a diff does not mean being done with
+it. The reader picks the version to compare with, and the default is the one
+before this.
+
+Tried and dropped: old text in a side column (crops looked unnatural), a list
+grouped by math, numbers and wording (cryptic), replacing the new text with the
+old in place (both should be visible).
+
+Cutting a page needs a clean gap between lines. Where there is none, as beside
+a figure or across two columns, the cut must stay inside its column; this is
+untested, the mock has one column only.
+
+Jumps go through normal navigation, so Back works.
 
 ### 4.4 Will it be good enough
 
@@ -227,7 +252,8 @@ the real pairs no more than about one false change per ten reported.
 3. Watcher for open documents, the swap, and keeping the place.
 4. Review path index, keyed saves, quote placement, the Unplaced group.
 5. Diff core and harness. Stop here if the gate fails.
-6. Changes list, page tints, _Compare With..._, and the "Updated" line.
+6. Page tints and bars, opening a change, marked thumbnails, _Changes only_,
+   _Compare With..._, and the "Updated" line.
 
 Steps 1 to 4 are phase 1 and ship without 5 and 6.
 
@@ -251,6 +277,6 @@ None blocks phase 1. Settled on 2026-12-19: a reload happens on its own when
 nothing is unsaved, with a setting to turn it off; and comments do not follow a
 file saved under a new name, until the Versions list.
 
-- Which Compare layout (sec. 4.3)?
+- On a long document, should Pages be able to show only the pages with changes?
 - Is 64 MB the right limit for holding a file in memory? Default: measure in
   step 2.
