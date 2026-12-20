@@ -51,6 +51,8 @@ pub struct Line {
     pub column: [f32; 2],
     /// Part of a display: set in from the column, math, and no prose.
     pub display: bool,
+    /// Runs up or down the page: the label of an axis, a turned table.
+    pub turned: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -133,17 +135,222 @@ pub struct PageText {
     pub size: [f32; 2],
     pub runs: Vec<(TextRun, Part)>,
     pub columns: Vec<Interval>,
+    /// Lines that run up or down the page.
+    turned: Vec<Vec<Word>>,
 }
 
 impl PageText {
-    pub fn new(page: u32, size: [f32; 2], runs: Vec<TextRun>) -> Self {
+    pub fn new(page: u32, size: [f32; 2], mut runs: Vec<TextRun>) -> Self {
+        let turned = take_turned(&mut runs, size[1]);
+        read_brackets(&mut runs);
         let (runs, columns) = parts_in_order(runs, size[0], size[1]);
         Self {
             page,
             size,
             runs,
             columns,
+            turned,
         }
+    }
+}
+
+/// Fewer glyphs than this one over the other may be a sum with its limits.
+const TURNED: usize = 4;
+
+/// Take out the text that runs up or down the page. Each of its glyphs comes
+/// as a run of its own, right after the one it stands on. What is further out
+/// than all the rest (a stamp in the margin) is not the document's.
+fn take_turned(runs: &mut Vec<TextRun>, page_h: f32) -> Vec<Vec<Word>> {
+    let one = |r: &TextRun| (1..=2).contains(&r.text.trim().chars().count());
+    let units = |r: &TextRun| r.text.encode_utf16().count();
+    // How far from `a` on to `b`, when `b` stands over or under it.
+    let step = |a: &TextRun, b: &TextRun| -> Option<f32> {
+        let across = (a.x + a.w).min(b.x + b.w) - a.x.max(b.x);
+        let gap = a.y.max(b.y) - (a.y + a.h).min(b.y + b.h);
+        let size = a.w.max(a.h).max(b.w).max(b.h);
+        // A space between them is counted and not drawn.
+        let spaced = b.start as usize != a.start as usize + units(a);
+        let most = if spaced { 0.9 } else { 0.6 };
+        let near = gap > -0.5 * a.h.min(b.h) && gap < most * size;
+        (one(a) && one(b) && across > 0.5 * a.w.min(b.w) && near).then_some(gap / size)
+    };
+    let mut chains: Vec<Range<usize>> = Vec::new();
+    let mut start = 0;
+    for i in 1..=runs.len() {
+        let goes_on = i < runs.len()
+            && step(&runs[i - 1], &runs[i]).is_some()
+            && (i < start + 2 || (runs[i].y > runs[i - 1].y) == (runs[i - 1].y > runs[i - 2].y));
+        if goes_on {
+            continue;
+        }
+        // Single figures down a table's column are each a line of their own.
+        let close = (start + 1..i)
+            .filter(|&k| runs[k].start as usize == runs[k - 1].start as usize + units(&runs[k - 1]))
+            .count();
+        if i - start >= TURNED && 2 * close >= i - start - 1 {
+            chains.push(start..i);
+        }
+        start = i;
+    }
+    if chains.is_empty() {
+        return Vec::new();
+    }
+    let level = || {
+        (0..runs.len())
+            .filter(|i| !chains.iter().any(|c| c.contains(i)))
+            .map(|i| &runs[i])
+    };
+    let left = level().map(|r| r.x).fold(f32::MAX, f32::min);
+    let right = level().map(|r| r.x + r.w).fold(f32::MIN, f32::max);
+    let mut out = Vec::new();
+    for chain in &chains {
+        let of = &runs[chain.clone()];
+        let x0 = of.iter().map(|r| r.x).fold(f32::MAX, f32::min);
+        let x1 = of.iter().map(|r| r.x + r.w).fold(f32::MIN, f32::max);
+        if left < right && (x1 <= left + 1.0 || x0 >= right - 1.0) {
+            continue;
+        }
+        let mut words: Vec<Word> = Vec::new();
+        let mut open = false;
+        for (k, run) in of.iter().enumerate() {
+            let text: String = run.text.trim().nfkc().collect();
+            let inside = text.chars().all(char::is_alphanumeric);
+            let apart = k > 0
+                && (run.start as usize != of[k - 1].start as usize + units(&of[k - 1])
+                    || step(&of[k - 1], run).is_some_and(|gap| gap > 0.3));
+            let at = [run.x, page_h - run.y - run.h, run.x + run.w, page_h - run.y];
+            match words.last_mut() {
+                Some(word) if open && inside && !apart => {
+                    word.text.push_str(&text);
+                    word.at = union(word.at, at);
+                }
+                _ => words.push(Word {
+                    text,
+                    at,
+                    line: 0,
+                    math: false,
+                }),
+            }
+            open = inside;
+        }
+        out.push(words);
+    }
+    let mut i = 0;
+    runs.retain(|_| {
+        i += 1;
+        !chains.iter().any(|c| c.contains(&(i - 1)))
+    });
+    out
+}
+
+/// How many glyphs apart a bracket and its other half may be.
+const BRACKETED: usize = 24;
+
+/// Put back the brackets a file calls letters. TeX's symbol fonts keep the
+/// angle brackets, and its larger square ones, where others have "h" and "i",
+/// and the stroke through a sign where others have "6". A file that does not
+/// name them gives the letter; what tells them apart is their width. The
+/// stroke has none. A bracket is as wide as its other half, where an "h" is
+/// twice an "i", and wider than the bar of a bra or a ket, where an "i" is as
+/// wide as that.
+fn read_brackets(runs: &mut [TextRun]) {
+    struct At {
+        run: usize,
+        char: usize,
+        c: char,
+        w: f32,
+    }
+    let mut all: Vec<At> = Vec::new();
+    for (index, run) in runs.iter().enumerate() {
+        let units = run.text.encode_utf16().count();
+        if run.edges.len() != units + 1 {
+            continue;
+        }
+        let mut u = 0;
+        for (k, c) in run.text.chars().enumerate() {
+            let from = u;
+            u += c.len_utf16();
+            if !c.is_whitespace() {
+                all.push(At {
+                    run: index,
+                    char: k,
+                    c,
+                    w: run.edges[u] - run.edges[from],
+                });
+            }
+        }
+    }
+    let mut letters: Vec<f32> = all.iter().filter(|g| g.c == 'i').map(|g| g.w).collect();
+    letters.sort_by(f32::total_cmp);
+    let letter = letters.get(letters.len() / 2).copied().unwrap_or(0.0);
+    let ratio = |g: &At, bar: &At| if bar.w > 0.0 { g.w / bar.w } else { 0.0 };
+    let wide = |g: &At, bar: &At| (1.3..1.5).contains(&ratio(g, bar));
+    let mut found: HashMap<(usize, usize), char> = HashMap::new();
+    for (i, g) in all.iter().enumerate() {
+        let after = &all[i + 1..(i + 1 + BRACKETED).min(all.len())];
+        match g.c {
+            '6' if g.w.abs() < 0.05 && after.first().is_some_and(|n| n.w > 0.5) => {
+                found.insert((g.run, g.char), '\u{338}');
+            }
+            // "|x>"
+            '|' => {
+                let close = after
+                    .iter()
+                    .position(|n| "|\u{27e9}".contains(n.c))
+                    .unwrap_or(after.len());
+                let ket = (0..close).find(|&k| {
+                    let (n, next) = (&after[k], after.get(k + 1));
+                    // Before a sign its width has the space to that in it.
+                    let signed = next.is_some_and(|n| !n.c.is_alphanumeric() && n.c != '|');
+                    n.c == 'i' && (wide(n, g) || signed && (1.5..2.2).contains(&ratio(n, g)))
+                });
+                if let Some(k) = ket {
+                    found.insert((after[k].run, after[k].char), '\u{27e9}');
+                }
+            }
+            'h' => {
+                // "<x|"
+                if after
+                    .iter()
+                    .find(|n| n.c == '|')
+                    .is_some_and(|bar| wide(g, bar))
+                {
+                    found.insert((g.run, g.char), '\u{27e8}');
+                    continue;
+                }
+                let Some(k) = after
+                    .iter()
+                    .position(|n| n.c == 'i' && (n.w - g.w).abs() < 0.03 * g.w)
+                else {
+                    continue;
+                };
+                // In a typewriter's font all are as wide as each other.
+                let differ = |n: &At| (n.w - g.w).abs() > 0.05 * g.w;
+                if k == 0 || !after[..k].iter().any(differ) || g.w < 1.2 * letter {
+                    continue;
+                }
+                let angle = g.w < 1.45 * letter;
+                let pair = if angle {
+                    ['\u{27e8}', '\u{27e9}']
+                } else {
+                    ['[', ']']
+                };
+                found.insert((g.run, g.char), pair[0]);
+                found.insert((after[k].run, after[k].char), pair[1]);
+            }
+            _ => {}
+        }
+    }
+    let mut of: HashMap<usize, Vec<(usize, char)>> = HashMap::new();
+    for ((run, at), c) in found {
+        of.entry(run).or_default().push((at, c));
+    }
+    for (run, put) in of {
+        let mut text: Vec<char> = runs[run].text.chars().collect();
+        for (at, c) in put {
+            text[at] = c;
+        }
+        runs[run].text = text.into_iter().collect();
     }
 }
 
@@ -193,6 +400,94 @@ impl PageText {
         self.columns
             .iter()
             .position(|c| at[0] >= c.start - 6.0 && at[2] <= c.end + 12.0)
+    }
+
+    /// `lines` with those put together that were cut at the gutter: a caption
+    /// or an abstract over both columns. Its parts are a space apart and not
+    /// a gutter. Then they follow each other down the page.
+    fn across_columns(&self, mut lines: Vec<(Line, Vec<Word>)>) -> Vec<(Line, Vec<Word>)> {
+        if self.columns.len() < 2 {
+            return lines;
+        }
+        let gutter = (self.columns.windows(2))
+            .map(|c| c[1].start - c[0].end)
+            .fold(f32::MAX, f32::min);
+        let high = |l: &Line| l.at[3] - l.at[1];
+        let level = |a: &Line, b: &Line| {
+            a.at[3].min(b.at[3]) - a.at[1].max(b.at[1]) > 0.4 * high(a).min(high(b))
+        };
+        let space = |h: f32| (0.7 * h).min(0.6 * gutter.max(8.0));
+        let crosses = |at: Box4| {
+            (self.columns.iter().skip(1)).any(|c| at[0] < c.start - 6.0 && at[2] > c.start + 6.0)
+        };
+        let mut i = 0;
+        while i < lines.len() {
+            // All that is level with it, each a space from the next.
+            let mut parts = vec![i];
+            let mut at = lines[i].0.at;
+            while let Some(j) = (0..lines.len()).find(|j| {
+                let l = &lines[*j].0;
+                let gap = (l.at[0] - at[2]).max(at[0] - l.at[2]);
+                let inside = l.at[0] > at[0] && l.at[2] < at[2];
+                !parts.contains(j)
+                    && level(l, &lines[i].0)
+                    && (inside
+                        || (-0.8 * high(l)..space(high(l).max(high(&lines[i].0)))).contains(&gap))
+            }) {
+                parts.push(j);
+                at = union(at, lines[j].0.at);
+            }
+            // One line of a wide paragraph has another over or under it.
+            let h = at[3] - at[1];
+            let beside = || {
+                lines.iter().enumerate().any(|(j, (l, _))| {
+                    let gap = (l.at[1] - at[3]).max(at[1] - l.at[3]);
+                    !parts.contains(&j) && (-0.4 * h..0.5 * h).contains(&gap) && crosses(l.at)
+                })
+            };
+            if parts.len() == 1 || !crosses(at) || !beside() {
+                i += 1;
+                continue;
+            }
+            parts.sort_by(|&a, &b| lines[a].0.at[0].total_cmp(&lines[b].0.at[0]));
+            let words: Vec<Word> = parts.iter().flat_map(|&k| lines[k].1.clone()).collect();
+            let first = parts.iter().copied().min().unwrap_or(i);
+            lines[first].0.at = at;
+            lines[first].1 = words;
+            let mut k = 0;
+            lines.retain(|_| {
+                k += 1;
+                k - 1 == first || !parts.contains(&(k - 1))
+            });
+            i = first + 1;
+        }
+        // Each under the one it goes on from, from the top down.
+        let wide =
+            |l: &Line| self.column_of(l.at).is_none() && l.at[2] - l.at[0] > 0.4 * self.size[0];
+        let mut ids: Vec<usize> = (0..lines.len()).filter(|&k| wide(&lines[k].0)).collect();
+        ids.sort_by(|&a, &b| lines[a].0.at[1].total_cmp(&lines[b].0.at[1]));
+        let mut order: Vec<usize> = (0..lines.len()).collect();
+        for &k in &ids {
+            let above = &lines[k].0;
+            let under = (0..lines.len())
+                .filter(|&j| {
+                    let l = &lines[j].0;
+                    let gap = l.at[1] - above.at[3];
+                    j != k
+                        && l.at[1] > above.at[1] + 0.5 * high(above)
+                        && (-0.3 * high(above)..0.5 * high(above)).contains(&gap)
+                        && (wide(l) || (l.at[0] - above.at[0]).abs() < 2.0)
+                })
+                .min_by(|&a, &b| lines[a].0.at[1].total_cmp(&lines[b].0.at[1]));
+            if let Some(j) = under {
+                order.retain(|&o| o != j);
+                let at = order.iter().position(|&o| o == k).map_or(0, |at| at + 1);
+                order.insert(at, j);
+            }
+        }
+        let mut slots: Vec<Option<(Line, Vec<Word>)>> = lines.into_iter().map(Some).collect();
+        let lines: Vec<_> = order.into_iter().filter_map(|k| slots[k].take()).collect();
+        lines
     }
 
     /// `lines` with each column's together. A line level with one of the next
@@ -246,6 +541,58 @@ pub fn compact(text: &str) -> String {
         .filter(|c| !c.is_whitespace() && !c.is_control() && !is_hyphen(*c))
         .flat_map(char::to_lowercase)
         .collect()
+}
+
+/// Put each accent on the word it is drawn over. A file draws it before its
+/// letter, after it, or after the whole line.
+fn put_on(lines: &mut [(Line, Vec<Word>)], hats: Vec<Word>) {
+    for hat in hats {
+        let middle = (hat.at[0] + hat.at[2]) / 2.0;
+        let under = lines
+            .iter_mut()
+            .flat_map(|(_, words)| words.iter_mut())
+            .filter(|w| {
+                let h = w.at[3] - w.at[1];
+                w.alphabetic()
+                    && w.at[0] - 1.0 < middle
+                    && middle < w.at[2] + 1.0
+                    && hat.at[1] < w.at[3]
+                    && w.at[1] - hat.at[3] < 0.7 * h
+                    && hat.at[1] > w.at[1] - 1.5 * h
+            })
+            .min_by(|a, b| {
+                let far = |w: &Word| (w.at[1] - hat.at[1]).abs();
+                far(a).total_cmp(&far(b))
+            });
+        let Some(word) = under else {
+            continue;
+        };
+        for c in hat.text.chars() {
+            let mark = match c {
+                '\u{2c7}' => '\u{30c}',
+                '\u{2d8}' => '\u{306}',
+                '\u{2d9}' => '\u{307}',
+                '\u{2da}' => '\u{30a}',
+                '\u{2dc}' | '~' => '\u{303}',
+                '\u{2dd}' => '\u{30b}',
+                '\u{af}' => '\u{304}',
+                '\u{b4}' => '\u{301}',
+                '\u{a8}' => '\u{308}',
+                '\u{20d7}' => '\u{20d7}',
+                _ => '\u{302}',
+            };
+            word.text.push(mark);
+        }
+    }
+}
+
+/// An accent drawn as a sign of its own.
+fn is_accent(c: char) -> bool {
+    matches!(
+        c,
+        '\u{2c6}' | '\u{2c7}' | '\u{2d8}'
+            ..='\u{2dd}' | '\u{af}' | '\u{b4}' | '\u{a8}' | '^' | '~' | '\u{20d7}'
+    )
 }
 
 fn is_hyphen(c: char) -> bool {
@@ -380,6 +727,54 @@ impl DocText {
         let running =
             |key: &str| is_page_number(key) || seen.get(key).is_some_and(|pages| pages.len() > 1);
 
+        // Where a figure is close under it, a running head is not set apart
+        // from the text: it is known by the other pages.
+        let heads: HashSet<String> = pages
+            .iter()
+            .zip(&edges)
+            .flat_map(|(page, lines)| {
+                lines
+                    .iter()
+                    .filter(|(_, key)| !is_page_number(key) && running(key))
+                    .map(|(runs, _)| {
+                        runs.iter()
+                            .map(|&i| compact(&page.runs[i].0.text))
+                            .collect()
+                    })
+            })
+            .collect();
+        // The same of its number, when the other pages say what that is.
+        let mut offsets: HashMap<i64, usize> = HashMap::new();
+        for (page, lines) in pages.iter().zip(&edges) {
+            for (runs, _) in lines {
+                for number in runs
+                    .iter()
+                    .filter_map(|&i| page.runs[i].0.text.trim().parse::<i64>().ok())
+                {
+                    *offsets.entry(number - i64::from(page.page)).or_default() += 1;
+                }
+            }
+        }
+        let first = offsets
+            .into_iter()
+            .filter(|&(_, n)| n > 1)
+            .max_by_key(|&(offset, n)| (n, offset))
+            .map(|(offset, _)| offset);
+        let by_the_edge = |run: &TextRun, size: [f32; 2]| {
+            let middle = run.y + run.h / 2.0;
+            middle < 0.1 * size[1] || middle > 0.9 * size[1]
+        };
+
+        // A number with text right beside it is in that text.
+        let alone = |page: &PageText, index: usize| {
+            let run = &page.runs[index].0;
+            page.runs.iter().enumerate().all(|(i, (other, _))| {
+                let level = other.y < run.y + run.h && run.y < other.y + other.h;
+                let gap = (other.x - run.x - run.w).max(run.x - other.x - other.w);
+                i == index || !level || gap > 3.0 * run.h
+            })
+        };
+
         let mut out = DocText::default();
         for (page, edges) in pages.iter().zip(&edges) {
             let number = lone_page_number(page);
@@ -394,10 +789,20 @@ impl DocText {
             }
             out.sizes[at] = page.size;
             let mut lines: Vec<(Line, Vec<Word>)> = Vec::new();
+            let mut hats: Vec<Word> = Vec::new();
             for index in page.read_order() {
                 let (run, part) = &page.runs[index];
                 let dropped = match part {
-                    Part::Body => number == Some(index),
+                    Part::Body => {
+                        number == Some(index)
+                            || by_the_edge(run, page.size)
+                                && (run.text.chars().count() > 8
+                                    && heads.contains(&compact(&run.text))
+                                    || first.is_some_and(|first| {
+                                        run.text.trim().parse() == Ok(first + i64::from(page.page))
+                                            && alone(page, index)
+                                    }))
+                    }
                     Part::Edge => left_out.contains(&index),
                     Part::Side => {
                         let key = compact(&run.text);
@@ -411,6 +816,11 @@ impl DocText {
                 let Some(at) = words.iter().map(|w| w.at).reduce(union) else {
                     continue;
                 };
+                // A hat is put on its letter, when that is known.
+                if words.iter().all(|w| w.text.chars().all(is_accent)) {
+                    hats.extend(words);
+                    continue;
+                }
                 // Beside what came before it, not over or under it, nor in
                 // the next column.
                 let column = page.column_of(at);
@@ -434,13 +844,29 @@ impl DocText {
                             words: 0..0,
                             column: [0.0, page.size[0]],
                             display: false,
+                            turned: false,
                         },
                         words,
                     )),
                 }
             }
-            for (mut line, words) in page.in_columns(lines) {
-                page.settle(&mut line, &words);
+            put_on(&mut lines, hats);
+            let mut lines = page.in_columns(page.across_columns(lines));
+            for (line, words) in &mut lines {
+                page.settle(line, words);
+            }
+            lines.extend(page.turned.iter().filter_map(|words| {
+                let line = Line {
+                    page: page.page,
+                    at: words.iter().map(|w| w.at).reduce(union)?,
+                    words: 0..0,
+                    column: [0.0, page.size[0]],
+                    display: false,
+                    turned: true,
+                };
+                Some((line, words.clone()))
+            }));
+            for (mut line, words) in lines {
                 let index = out.lines.len();
                 let from = out.words.len();
                 out.words
@@ -473,7 +899,12 @@ impl DocText {
                 continue;
             }
             if let Some(b) = before {
-                if b.line != word.line || word.at[0] - b.at[2] > 0.12 * (word.at[3] - word.at[1]) {
+                let gap = if self.lines[word.line].turned {
+                    (word.at[1] - b.at[3]).max(b.at[1] - word.at[3])
+                } else {
+                    word.at[0] - b.at[2]
+                };
+                if b.line != word.line || gap > 0.12 * (word.at[3] - word.at[1]) {
                     out.push(' ');
                 }
             }
@@ -537,6 +968,7 @@ pub(crate) mod tests {
                 start: 72.0,
                 end: 540.0,
             }],
+            turned: Vec::new(),
         }
     }
 
@@ -583,5 +1015,200 @@ pub(crate) mod tests {
         let doc = DocText::build(&pages);
         let from = doc.lines[3].words.start;
         assert_eq!(doc.text(from..from + 4), "4 Conclusion the text");
+    }
+
+    /// A run whose glyphs have these widths, `h` points high.
+    fn run(text: &str, start: u32, x: f32, down: f32, h: f32, widths: &[f32]) -> TextRun {
+        let mut edges = vec![0.0];
+        for w in widths {
+            edges.push(edges[edges.len() - 1] + w);
+        }
+        TextRun {
+            text: text.into(),
+            start,
+            x,
+            y: 792.0 - down - h,
+            w: edges[edges.len() - 1],
+            h,
+            edges,
+            math: Vec::new(),
+        }
+    }
+
+    fn lines_of(n: usize) -> Vec<TextRun> {
+        let text = "a line of plain words that is as long as all of the others are";
+        let widths: Vec<f32> = text
+            .chars()
+            .map(|c| if c == 'i' { 2.8 } else { 5.0 })
+            .collect();
+        (0..n as u32)
+            .map(|k| {
+                run(
+                    text,
+                    5000 + 100 * k,
+                    72.0,
+                    80.0 + 14.0 * k as f32,
+                    10.0,
+                    &widths,
+                )
+            })
+            .collect()
+    }
+
+    /// Glyphs one over the other, as turned text comes; a space is skipped.
+    fn upwards(text: &str, start: u32, x: f32, from: f32) -> Vec<TextRun> {
+        let mut down = from;
+        let mut out = Vec::new();
+        for (i, c) in text.chars().enumerate() {
+            if c == ' ' {
+                down -= 4.0;
+                continue;
+            }
+            out.push(run(
+                &c.to_string(),
+                start + i as u32,
+                x,
+                down - 8.0,
+                8.0,
+                &[10.0],
+            ));
+            down -= 9.0;
+        }
+        out
+    }
+
+    #[test]
+    fn turned_text_is_read_whole_and_a_stamp_is_not_read() {
+        // Few lines: the stamp is known by where it is, not by them.
+        let mut runs = upwards("made 4 Mar 2020", 0, 20.0, 400.0);
+        runs.extend(lines_of(3));
+        runs.extend(upwards("Top 1", 9000, 100.0, 500.0));
+        let doc = DocText::build(&[PageText::new(0, [612.0, 792.0], runs)]);
+        let text = doc.text(0..doc.words.len());
+        assert!(!text.contains("Mar") && !text.contains(" M "), "{text}");
+        assert!(text.ends_with("Top 1"), "{text}");
+        assert!(doc.lines.last().is_some_and(|l| l.turned));
+    }
+
+    #[test]
+    fn a_bracket_called_a_letter_is_known_by_its_width() {
+        let words = |text: &str, widths: &[f32]| {
+            let mut runs = lines_of(3);
+            runs.push(run(text, 9000, 72.0, 200.0, 10.0, widths));
+            let doc = DocText::build(&[PageText::new(0, [612.0, 792.0], runs)]);
+            let line = doc.lines[3].words.clone();
+            doc.text(line)
+        };
+        // An angle bracket is 0.389 of the type's size, an "i" 0.278 and an
+        // "h" 0.556, the bar as wide as the "i".
+        assert_eq!(words("|xi", &[2.8, 5.3, 3.9]), "|x\u{27e9}");
+        assert_eq!(words("hx|", &[3.9, 5.3, 2.8]), "\u{27e8}x|");
+        assert_eq!(
+            words("hx, yi", &[3.9, 5.3, 2.8, 2.8, 5.3, 3.9]),
+            "\u{27e8}x, y\u{27e9}"
+        );
+        assert_eq!(words("|xi", &[2.8, 5.3, 2.8]), "|xi");
+        assert_eq!(words("hid", &[5.6, 2.8, 5.6]), "hid");
+        // All as wide as each other: a typewriter's.
+        assert_eq!(words("hxi", &[5.2, 5.2, 5.2]), "hxi");
+    }
+
+    #[test]
+    fn a_letter_edited_beside_a_misread_bracket_is_told() {
+        let doc = |state: &str, bracket: f32, word: &str, name: &str| {
+            let text = format!("where {state} is hot and the {word} of {name} is small");
+            let at = text.find(state).expect("there") + state.len();
+            let last = text[..at].chars().count() - 1;
+            let widths: Vec<f32> = (text.chars().enumerate())
+                .map(|(k, c)| match c {
+                    _ if k == last => bracket,
+                    'i' | '|' => 2.8,
+                    _ => 5.0,
+                })
+                .collect();
+            let mut runs = lines_of(3);
+            runs.push(run(&text, 9000, 72.0, 200.0, 10.0, &widths));
+            DocText::build(&[PageText::new(0, [612.0, 792.0], runs)])
+        };
+        let told = |old: &DocText, new: &DocText| -> Vec<(String, String)> {
+            (crate::engine::compare::compare(old, new)
+                .changes
+                .into_iter())
+            .map(|c| (c.old_text, c.new_text))
+            .collect()
+        };
+        let said = |old: &str, new: &str| vec![(old.to_string(), new.to_string())];
+        let old = doc("|x\u{27e9}", 3.9, "hat", "i");
+        // The bracket alone, called a letter, is no change.
+        assert_eq!(told(&old, &doc("|xi", 3.9, "hat", "i")), vec![]);
+        assert_eq!(told(&old, &doc("|xi", 3.9, "hit", "i")), said("hat", "hit"));
+        assert_eq!(told(&old, &doc("|xi", 3.9, "hat", "h")), said("i", "h"));
+        // As narrow as a letter, it is one.
+        assert_eq!(told(&old, &doc("|xi", 2.8, "hat", "i")).len(), 1);
+    }
+
+    #[test]
+    fn a_hat_is_on_its_letter_whenever_it_is_drawn() {
+        let text = |last: bool| {
+            let mut runs = vec![
+                run("so X is", 9000, 72.0, 200.0, 9.0, &[5.0; 7]),
+                run("\u{2c6}", 9100, 87.0, 197.0, 2.0, &[5.0]),
+                run("under it here", 9200, 110.0, 200.0, 9.0, &[5.0; 13]),
+            ];
+            if last {
+                runs[1].start = 9300;
+                runs.swap(1, 2);
+            }
+            let doc = DocText::build(&[PageText::new(0, [612.0, 792.0], runs)]);
+            assert_eq!(doc.lines.len(), 1);
+            doc.text(0..doc.words.len())
+        };
+        assert_eq!(text(false), text(true));
+        assert!(text(true).contains("X\u{302}"), "{}", text(true));
+    }
+
+    #[test]
+    fn a_line_over_both_columns_is_one_line() {
+        let part = |x: f32, down: f32, start: u32| {
+            (
+                run(
+                    "words of a caption that goes over",
+                    start,
+                    x,
+                    down,
+                    9.0,
+                    &[7.0; 33],
+                ),
+                Part::Body,
+            )
+        };
+        let mut whole = page(0, &[]);
+        whole.columns = vec![
+            Interval {
+                start: 54.0,
+                end: 299.0,
+            },
+            Interval {
+                start: 317.0,
+                end: 562.0,
+            },
+        ];
+        // Cut a space apart on each of its lines, and read by column.
+        whole.runs = vec![
+            part(70.0, 100.0, 0),
+            part(70.0, 111.0, 1),
+            part(304.0, 100.0, 2),
+            part(304.0, 111.0, 3),
+        ];
+        // Level lines of the two columns stay apart.
+        whole
+            .runs
+            .push((run("left", 4, 54.0, 300.0, 9.0, &[60.0; 4]), Part::Body));
+        whole
+            .runs
+            .push((run("right", 5, 317.0, 300.0, 9.0, &[40.0; 5]), Part::Body));
+        let doc = DocText::build(&[whole]);
+        assert_eq!(doc.lines.len(), 4);
+        assert_eq!(doc.lines[0].words.len(), 14);
     }
 }
