@@ -21,6 +21,9 @@ pub enum AppError {
     /// Saving would rewrite a signed document and break its signatures.
     #[error("{0}")]
     Signed(String),
+    /// The file was changed by something else since it was opened.
+    #[error("the file changed on disk since it was opened")]
+    Changed,
     #[error("{0}")]
     Internal(String),
 }
@@ -36,6 +39,7 @@ impl AppError {
             AppError::Stale => "stale",
             AppError::Unsupported(_) => "unsupported",
             AppError::Signed(_) => "signed",
+            AppError::Changed => "changed",
             AppError::Internal(_) => "internal",
         }
     }

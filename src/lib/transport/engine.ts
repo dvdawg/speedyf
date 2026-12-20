@@ -512,6 +512,7 @@ export interface EngineError {
     | 'stale'
     | 'unsupported'
     | 'signed'
+    | 'changed'
     | 'internal';
   message: string;
 }

@@ -41,9 +41,42 @@ use std::time::Instant;
 const PAGE_HANDLE_CAP: usize = 8;
 const LIBRARY_DOC_CAP: usize = 3;
 
+/// What a file looked like when it was opened.
+#[derive(Clone)]
+struct FileMark {
+    /// Modification time and size (`library::file_stamp`).
+    stamp: (u64, u64),
+    fingerprint: Option<String>,
+}
+
+impl FileMark {
+    fn of(path: &Path) -> Option<Self> {
+        Some(Self {
+            stamp: library::file_stamp(path)?,
+            fingerprint: library::content_fingerprint(path),
+        })
+    }
+
+    /// Whether `path` now holds something else. A sync client or a `touch`
+    /// moves the time and not the content, which is no change. A file that
+    /// is gone is not a changed one: reading it fails with its own error.
+    fn changed(&self, path: &Path) -> bool {
+        match library::file_stamp(path) {
+            None => false,
+            Some(now) if now == self.stamp => false,
+            Some(_) => {
+                self.fingerprint.is_none() || library::content_fingerprint(path) != self.fingerprint
+            }
+        }
+    }
+}
+
 struct DocState {
     raw: FPDF_DOCUMENT,
     path: String,
+    /// The file as it was opened, so a save can tell that something else has
+    /// written to it since. None for a library document, never saved.
+    mark: Option<FileMark>,
     password: Option<String>,
     page_count: u32,
     /// display sizes (pt), lazily hydrated
@@ -608,6 +641,9 @@ fn do_open(
     path: String,
     password: Option<String>,
 ) -> AppResult<DocMetaDto> {
+    // Taken before the file is read: a write landing in between then counts
+    // as a change, rather than passing for the version that was opened.
+    let mark = FileMark::of(Path::new(&path));
     let raw = render::open_document(state.bindings, &path, password.as_deref())?;
     let page_count = state.bindings.FPDF_GetPageCount(raw).max(0) as u32;
     if page_count == 0 {
@@ -651,6 +687,7 @@ fn do_open(
         DocState {
             raw,
             path: path.clone(),
+            mark,
             password,
             page_count,
             sizes: sizes_vec,
@@ -2441,6 +2478,7 @@ fn open_library_document(
         DocState {
             raw,
             path: path_string.to_owned(),
+            mark: None,
             password: None,
             page_count,
             sizes: vec![None; page_count as usize],
@@ -2727,11 +2765,22 @@ fn do_save(
         ));
     }
     let started = Instant::now();
-    let (src_path, password, same_file, page_count, sizes, index_cursor, form_fields, protection) = {
+    let (
+        src_path,
+        mark,
+        password,
+        same_file,
+        page_count,
+        sizes,
+        index_cursor,
+        form_fields,
+        protection,
+    ) = {
         let b = state.bindings;
         let d = state.doc(doc)?;
         (
             d.path.clone(),
+            d.mark.clone(),
             d.password.clone(),
             std::path::Path::new(&d.path) == dest.as_path(),
             d.page_count,
@@ -2741,6 +2790,15 @@ fn do_save(
             protect::read(b, d.raw, false),
         )
     };
+    // The output is built from the file on disk. Once something else has
+    // rewritten it, edits made on the old pages would land on the new ones.
+    let source_changed = || {
+        mark.as_ref()
+            .is_some_and(|mark| mark.changed(Path::new(&src_path)))
+    };
+    if source_changed() {
+        return Err(AppError::Changed);
+    }
     if allow_signed_rewrite && same_file {
         // Breaking the signatures is only ever done to a separate copy.
         return Err(AppError::Signed(
@@ -2826,6 +2884,11 @@ fn do_save(
             Ok(())
         },
         || {
+            // Again, now the output is built: the file may have been written
+            // while it was being read.
+            if source_changed() {
+                return Err(AppError::Changed);
+            }
             // Windows cannot rename over an open mapping. The frontend
             // immediately reopens the persisted file after a successful save.
             if same_file {
@@ -2855,6 +2918,7 @@ fn do_save(
                             DocState {
                                 raw,
                                 path: src_path,
+                                mark,
                                 password,
                                 page_count,
                                 sizes,

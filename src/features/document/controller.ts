@@ -6,7 +6,7 @@
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { engine, isEngineError } from '../../lib/transport/engine';
 import type { TabRecord } from '../../stores/tabsStore';
-import { askConfirm, askUnsaved, showError } from '../../stores/modalStore';
+import { askConfirm, askPassword, askUnsaved, showError } from '../../stores/modalStore';
 import { recentStore } from '../../stores/recentStore';
 import type { Annotation, MarkKind } from '../../types/model';
 import { clearSignatures } from '../signatures/signatureStore';
@@ -137,6 +137,7 @@ export async function saveDocument(
   tab.documentStore.setSaving(true);
   const rememberPage = tab.viewport.state.currentPage;
   let refusedSigned = false;
+  let changedOnDisk = false;
   try {
     const plan = await withFormDisplay(docId, tab.documentStore.buildEditPlan());
     const saved = await engine.saveDocument(
@@ -161,6 +162,8 @@ export async function saveDocument(
   } catch (e) {
     if (isEngineError(e) && e.code === 'signed' && !breakSignatures) {
       refusedSigned = true;
+    } else if (isEngineError(e) && e.code === 'changed') {
+      changedOnDisk = true;
     } else {
       showError(
         isEngineError(e)
@@ -172,7 +175,49 @@ export async function saveDocument(
   } finally {
     if (tab.documentStore.state.docId === docId) tab.documentStore.setSaving(false);
   }
+  if (changedOnDisk) {
+    await offerReload(tab);
+    return false;
+  }
   return refusedSigned ? offerSignedCopy(tab) : false;
+}
+
+/** Something else rewrote the file while it was open here (a recompiled
+ * draft, usually). The edits belong to pages that are no longer on disk, so
+ * they cannot be saved: either the new version is opened without them, or
+ * everything stays as it is. */
+async function offerReload(tab: TabRecord): Promise<void> {
+  const { docId, path, name } = tab.documentStore.state;
+  if (!path) return;
+  const reload = await askConfirm(
+    `"${name}" was changed by another program after you opened it. Your edits were made on ` +
+      'the older version, so nothing was saved. Reload to see the new version and lose your ' +
+      'edits, or cancel to keep them on screen.',
+    'Discard Edits and Reload',
+    { destructive: true }
+  );
+  if (!reload || tab.documentStore.state.docId !== docId) return;
+  const page = tab.viewport.state.currentPage;
+  let password: string | undefined;
+  for (;;) {
+    try {
+      await reloadTabFromDisk(tab, path, password);
+      tab.viewport.requestScrollToPage(Math.min(page, tab.documentStore.state.pages.length - 1));
+      return;
+    } catch (e) {
+      if (!isEngineError(e) || e.code !== 'password') {
+        showError(`Could not reload: ${isEngineError(e) ? e.message : String(e)}`);
+        return;
+      }
+      const entered = await askPassword(
+        password === undefined
+          ? 'This PDF is password-protected. Enter the password to reload it.'
+          : 'Incorrect password. Try again.'
+      );
+      if (entered === null) return;
+      password = entered;
+    }
+  }
 }
 
 /** A signed document is only ever appended to. When the edits cannot be
@@ -190,9 +235,10 @@ async function offerSignedCopy(tab: TabRecord): Promise<boolean> {
 }
 
 /** Reopens `dest` from disk into `tab`'s own stores in place, without
- * creating a new tab (used after Save/Save As, and only there — routing a
- * post-save reload through tabsController.openInNewTabOrFocus would spawn a
- * duplicate tab for the same file on every save).
+ * creating a new tab. Used after Save/Save As, and when a file changed by
+ * another program is reloaded: routing either through
+ * tabsController.openInNewTabOrFocus would spawn a duplicate tab for the same
+ * file.
  *
  * A protected file reopens with `password`, which the save hands back: the
  * one it was opened with, or the new one it was just protected with. */

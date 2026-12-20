@@ -242,3 +242,79 @@ fn new_protection_replaces_the_old() {
     let now = protection_of(&pdfium, &out, Some("new open")).unwrap();
     assert!(now.encrypted && now.open_password && !now.restricted());
 }
+
+#[test]
+fn a_save_refuses_a_file_rewritten_since_it_was_opened() {
+    let pdfium = test_pdfium();
+    let mut state = quiet(&pdfium);
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("draft.pdf");
+    fixture(&pdfium, &src);
+    let doc = do_open(&mut state, src.to_str().unwrap().into(), None)
+        .unwrap()
+        .doc_id;
+
+    // Another program writes a new version over it, in place.
+    let mut newer = std::fs::read(&src).unwrap();
+    newer.extend_from_slice(b"\n% recompiled\n");
+    std::fs::write(&src, &newer).unwrap();
+
+    let copy = dir.path().join("copy.pdf");
+    for dest in [&src, &copy] {
+        let refused = do_save(
+            &mut state,
+            doc,
+            highlight_plan(),
+            dest.clone(),
+            ProtectRequest::Keep,
+            false,
+        );
+        assert!(matches!(refused, Err(AppError::Changed)), "{refused:?}");
+    }
+    assert_eq!(std::fs::read(&src).unwrap(), newer, "left as it was");
+    assert!(!copy.exists());
+    assert!(state.docs.contains_key(&doc), "the edits stay open");
+
+    // Opened again, the new version saves.
+    let doc = do_open(&mut state, src.to_str().unwrap().into(), None)
+        .unwrap()
+        .doc_id;
+    do_save(
+        &mut state,
+        doc,
+        highlight_plan(),
+        src.clone(),
+        ProtectRequest::Keep,
+        false,
+    )
+    .expect("saves");
+    assert_eq!(annotation_count(&pdfium, &src, None), 1);
+}
+
+#[test]
+fn a_new_modification_time_alone_is_not_a_change() {
+    let pdfium = test_pdfium();
+    let mut state = quiet(&pdfium);
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("synced.pdf");
+    fixture(&pdfium, &src);
+    let doc = do_open(&mut state, src.to_str().unwrap().into(), None)
+        .unwrap()
+        .doc_id;
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    std::fs::File::options()
+        .write(true)
+        .open(&src)
+        .unwrap()
+        .set_modified(later)
+        .unwrap();
+    do_save(
+        &mut state,
+        doc,
+        highlight_plan(),
+        src.clone(),
+        ProtectRequest::Keep,
+        false,
+    )
+    .expect("saves");
+}
