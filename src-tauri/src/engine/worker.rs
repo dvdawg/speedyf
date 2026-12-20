@@ -708,11 +708,7 @@ fn handle_work(state: &mut WorkerState, shared: &EngineShared, meta: JobMeta, wo
             request,
             sheets,
             respond,
-        } => respond(super::markup_export::export(
-            state.pdfium,
-            &request,
-            &sheets,
-        )),
+        } => respond(do_markup_export(state, &request, &sheets)),
         Work::MarkupKey { path, respond } => respond(Ok(super::markup_export::permanent_id(
             state.bindings,
             &path,
@@ -3233,6 +3229,24 @@ fn do_build_print_pdf(
         options,
         &aux,
     )
+}
+
+/// Write the annotated copy of a review. Its marks are laid out for the
+/// version that is open, so any other is refused.
+fn do_markup_export(
+    state: &WorkerState,
+    request: &super::markup_export::MarkupExportRequest,
+    sheets: &[Vec<u8>],
+) -> AppResult<super::markup_export::MarkupExportResult> {
+    let unchanged = || match request.doc_id {
+        // Closed, or replaced by a newer version, since it was laid out.
+        Some(id) if state.docs.get(&id).is_none_or(DocState::file_changed) => {
+            Err(AppError::Changed)
+        }
+        _ => Ok(()),
+    };
+    unchanged()?;
+    super::markup_export::export_if(state.pdfium, request, sheets, unchanged)
 }
 
 /// The bytes to sign. Of the document's own file they are the version that

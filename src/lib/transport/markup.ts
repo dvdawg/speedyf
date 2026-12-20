@@ -71,6 +71,9 @@ export interface MarkupSheet {
 
 export interface MarkupExportRequest {
   source: string;
+  /** The open document it is laid out for: refused once `source` is another
+   * version. */
+  docId?: number;
   /** Never the source; the engine refuses it. */
   dest: string;
   /** Width added on the right of every page, display space. */

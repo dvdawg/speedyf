@@ -162,6 +162,7 @@ fn scratch() -> tempfile::TempDir {
 fn request(src: &Path, dest: &Path) -> MarkupExportRequest {
     MarkupExportRequest {
         source: src.to_string_lossy().into_owned(),
+        doc_id: None,
         dest: dest.to_string_lossy().into_owned(),
         margin_pt: 180.0,
         marks: Vec::new(),

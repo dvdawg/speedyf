@@ -84,6 +84,9 @@ const RULE_WIDTH: f32 = 0.5;
 #[serde(rename_all = "camelCase")]
 pub struct MarkupExportRequest {
     pub source: String,
+    /// The open document it was laid out for, which `source` must still be.
+    #[serde(default)]
+    pub doc_id: Option<crate::engine::types::DocId>,
     pub dest: String,
     pub margin_pt: f32,
     #[serde(default)]
@@ -1516,6 +1519,16 @@ pub fn export(
     req: &MarkupExportRequest,
     sheet_pdfs: &[Vec<u8>],
 ) -> AppResult<MarkupExportResult> {
+    export_if(pdfium, req, sheet_pdfs, || Ok(()))
+}
+
+/// `export`, unless `allowed` says otherwise once the copy is built.
+pub fn export_if(
+    pdfium: &Pdfium,
+    req: &MarkupExportRequest,
+    sheet_pdfs: &[Vec<u8>],
+    allowed: impl FnOnce() -> AppResult<()>,
+) -> AppResult<MarkupExportResult> {
     validate(req)?;
     let b = pdfium.bindings();
     let dest = Path::new(&req.dest);
@@ -1550,7 +1563,7 @@ pub fn export(
             }
             Ok(())
         },
-        || Ok(()),
+        allowed,
     )?;
     let (pages, links) = summary.get();
     Ok(MarkupExportResult {

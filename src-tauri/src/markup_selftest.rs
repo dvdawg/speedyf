@@ -89,6 +89,7 @@ fn request(src: &str, dest: &str, page_w: f32, page_h: f32) -> MarkupExportReque
     };
     MarkupExportRequest {
         source: src.into(),
+        doc_id: None,
         dest: dest.into(),
         margin_pt: MARGIN,
         marks: vec![MarkupMark {

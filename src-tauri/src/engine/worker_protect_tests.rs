@@ -809,3 +809,47 @@ fn a_copy_with_other_pages_is_signed() {
     let whole = std::fs::read(&src).unwrap();
     assert!(do_write_signed(&mut state, doc, whole, copy).is_err());
 }
+
+#[test]
+fn a_review_is_exported_only_onto_the_version_it_was_laid_out_for() {
+    let _guard = pdfium_init::test_guard();
+    let pdfium = test_pdfium();
+    let mut state = quiet(&pdfium);
+    let dir = tempfile::tempdir().unwrap();
+    let shared = super::tests::test_shared(dir.path());
+    let (src, dest) = (dir.path().join("draft.pdf"), dir.path().join("review.pdf"));
+    fixture(&pdfium, &src);
+    let doc = do_open(&mut state, src.to_str().unwrap().into(), None)
+        .unwrap()
+        .doc_id;
+    let export = |state: &mut WorkerState| {
+        let request = serde_json::from_value(serde_json::json!({
+            "source": src, "dest": dest, "docId": doc, "marginPt": 180.0
+        }))
+        .unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let work = Work::MarkupExport {
+            request: Box::new(request),
+            sheets: Vec::new(),
+            respond: Box::new(move |result| tx.send(result).unwrap()),
+        };
+        let meta = JobMeta {
+            doc: 0,
+            gen: 0,
+            epoch: 0,
+        };
+        handle_work(state, &shared, meta, work);
+        rx.recv().unwrap()
+    };
+    export(&mut state).expect("exports");
+    std::fs::remove_file(&dest).unwrap();
+
+    write_pages(&pdfium, &src, &[&[("Recompiled", 350.0)]]);
+    set_later(&src);
+    let refused = export(&mut state);
+    assert!(matches!(refused, Err(AppError::Changed)), "{refused:?}");
+    state.close_doc(doc, &shared);
+    let refused = export(&mut state);
+    assert!(matches!(refused, Err(AppError::Changed)), "{refused:?}");
+    assert!(!dest.exists());
+}

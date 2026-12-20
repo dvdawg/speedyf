@@ -533,6 +533,7 @@ mod tests {
         };
         let req = MarkupExportRequest {
             source: "/a.pdf".into(),
+            doc_id: None,
             dest: "/b.pdf".into(),
             margin_pt: 180.0,
             marks: Vec::new(),

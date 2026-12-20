@@ -3,7 +3,7 @@
  * as text" puts the review on the clipboard as a plain letter, for an
  * email. */
 import { save } from '@tauri-apps/plugin-dialog';
-import { engine } from '../../lib/transport/engine';
+import { engine, isEngineError } from '../../lib/transport/engine';
 import { activeTab } from '../../stores/tabsStore';
 import { flashStatus } from '../../stores/statusMessage';
 import { openInNewTabOrFocus } from '../document/tabsController';
@@ -121,6 +121,7 @@ export async function exportReview(
 ): Promise<MarkupExportResult> {
   const doc = activeTab()?.documentStore.state;
   if (!doc) throw new Error('no document is open');
+  const { docId } = doc;
   await Promise.all([loadMath(), settleLabelSources(review.comments), settlePageSizes()]);
   const request = await buildExportRequest({
     source,
@@ -134,7 +135,7 @@ export async function exportReview(
     cite: label,
     measure,
   });
-  return transport.exportPdf(request);
+  return transport.exportPdf({ ...request, docId });
 }
 
 export async function exportMarkupPdf(): Promise<string | null> {
@@ -169,7 +170,8 @@ export async function exportMarkupPdf(): Promise<string | null> {
     });
     return result.path;
   } catch (err) {
-    flashStatus(`Could not export the review: ${err instanceof Error ? err.message : String(err)}`);
+    const why = isEngineError(err) || err instanceof Error ? err.message : String(err);
+    flashStatus(`Could not export the review: ${why}`);
     return null;
   } finally {
     exporting = false;
