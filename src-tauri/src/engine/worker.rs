@@ -73,6 +73,9 @@ impl FileMark {
 
 struct DocState {
     raw: FPDF_DOCUMENT,
+    /// The bytes `raw` reads from, when it was opened from memory
+    /// (`render::open_held`): freed only after the handle is closed.
+    _held: Option<Vec<u8>>,
     path: String,
     /// The file as it was opened, so a save can tell that something else has
     /// written to it since. None for a library document, never saved.
@@ -107,6 +110,8 @@ struct DocState {
 struct WorkerState<'a> {
     bindings: &'a dyn PdfiumLibraryBindings,
     pdfium: &'a Pdfium,
+    /// The largest file opened into memory (`render::open_held`).
+    hold_limit: u64,
     docs: HashMap<DocId, DocState>,
     next_id: DocId,
     active_main: Option<DocId>,
@@ -152,6 +157,7 @@ impl<'a> WorkerState<'a> {
         WorkerState {
             bindings,
             pdfium,
+            hold_limit: super::CacheBudgets::normal().held_file,
             docs: HashMap::new(),
             next_id: 1,
             active_main: None,
@@ -445,7 +451,10 @@ fn handle_work(state: &mut WorkerState, shared: &EngineShared, meta: JobMeta, wo
             path,
             password,
             respond,
-        } => respond(do_open(state, path, password)),
+        } => {
+            state.hold_limit = shared.hold_limit.load(Ordering::Relaxed);
+            respond(do_open(state, path, password))
+        }
         Work::Close { doc } => state.close_doc(doc, shared),
         Work::SetActiveDocument { doc } => state.set_active_document(doc, shared),
         Work::Sizes {
@@ -644,7 +653,8 @@ fn do_open(
     // Taken before the file is read: a write landing in between then counts
     // as a change, rather than passing for the version that was opened.
     let mark = FileMark::of(Path::new(&path));
-    let raw = render::open_document(state.bindings, &path, password.as_deref())?;
+    let (raw, held) =
+        render::open_held(state.bindings, &path, password.as_deref(), state.hold_limit)?;
     let page_count = state.bindings.FPDF_GetPageCount(raw).max(0) as u32;
     if page_count == 0 {
         state.bindings.FPDF_CloseDocument(raw);
@@ -686,6 +696,7 @@ fn do_open(
         id,
         DocState {
             raw,
+            _held: held,
             path: path.clone(),
             mark,
             password,
@@ -2477,6 +2488,7 @@ fn open_library_document(
         id,
         DocState {
             raw,
+            _held: None,
             path: path_string.to_owned(),
             mark: None,
             password: None,
@@ -2678,6 +2690,13 @@ fn do_build_print_pdf(
     }
     let (src_path, password) = {
         let d = state.doc(doc)?;
+        // As for a save: the plan is for the version that was opened.
+        if d.mark
+            .as_ref()
+            .is_some_and(|mark| mark.changed(Path::new(&d.path)))
+        {
+            return Err(AppError::Changed);
+        }
         (d.path.clone(), d.password.clone())
     };
     // A printout is a throwaway file: rewriting a signed source for it
@@ -2842,6 +2861,7 @@ fn do_save(
     }
     let pdfium = state.pdfium;
     let bindings = state.bindings;
+    let hold_limit = state.hold_limit;
     let expected_pages = plan.pages.len();
     let docs = &mut state.docs;
     let mut closed_for_replace = false;
@@ -2911,12 +2931,13 @@ fn do_save(
             // session over the still-intact destination so the user's
             // in-memory EditPlan remains retryable.
             if same_file && closed_for_replace {
-                match render::open_document(bindings, &src_path, password.as_deref()) {
-                    Ok(raw) => {
+                match render::open_held(bindings, &src_path, password.as_deref(), hold_limit) {
+                    Ok((raw, held)) => {
                         docs.insert(
                             doc,
                             DocState {
                                 raw,
+                                _held: held,
                                 path: src_path,
                                 mark,
                                 password,
@@ -3919,6 +3940,7 @@ mod tests {
         use std::sync::atomic::{AtomicBool, AtomicU64};
 
         EngineShared {
+            hold_limit: AtomicU64::new(crate::engine::CacheBudgets::normal().held_file),
             queue: PrioQueue::new(),
             gens: GenerationMap::default(),
             cancels: GenerationMap::default(),

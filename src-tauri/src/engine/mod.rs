@@ -397,6 +397,8 @@ pub struct CacheBudgets {
     pub search: u64,
     pub text_layouts: u64,
     pub links: u64,
+    /// The largest file an open document is held in memory for.
+    pub held_file: u64,
 }
 
 impl CacheBudgets {
@@ -408,6 +410,7 @@ impl CacheBudgets {
             search: 64 * 1024 * 1024,
             text_layouts: 32 * 1024 * 1024,
             links: 8 * 1024 * 1024,
+            held_file: 64 * 1024 * 1024,
         }
     }
     pub fn low_memory() -> Self {
@@ -418,6 +421,7 @@ impl CacheBudgets {
             search: 32 * 1024 * 1024,
             text_layouts: 16 * 1024 * 1024,
             links: 4 * 1024 * 1024,
+            held_file: 16 * 1024 * 1024,
         }
     }
 }
@@ -435,6 +439,8 @@ pub struct EngineShared {
     pub search: Mutex<SearchStore>,
     pub text_layouts: Mutex<TextLayoutCache>,
     pub link_cache: Mutex<links::LinkCache>,
+    /// `CacheBudgets::held_file`, for documents opened from now on.
+    pub hold_limit: AtomicU64,
     pub library: Arc<Mutex<LibraryState>>,
     /// Papers, projects and memberships: `library.json`. One owner for every
     /// window, since every write goes through here.
@@ -813,6 +819,7 @@ impl EngineHandle {
             search: Mutex::new(SearchStore::new(budgets.search)),
             text_layouts: Mutex::new(TextLayoutCache::new(budgets.text_layouts)),
             link_cache: Mutex::new(links::LinkCache::new(budgets.links)),
+            hold_limit: AtomicU64::new(budgets.held_file),
             library,
             papers,
             library_changed: Mutex::new(None),
@@ -975,6 +982,9 @@ impl EngineHandle {
         self.0.search.lock().set_budget(budgets.search);
         self.0.text_layouts.lock().set_budget(budgets.text_layouts);
         self.0.link_cache.lock().set_budget(budgets.links);
+        self.0
+            .hold_limit
+            .store(budgets.held_file, Ordering::Relaxed);
     }
 
     pub fn metrics_snapshot(&self) -> EngineMetricsDto {

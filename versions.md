@@ -1,7 +1,7 @@
 # SpeedyF Versions - design plan
 
-**Status:** planned 2026-12-19. Step 1 of sec. 5, the stamp check in `do_save`,
-is built. Nothing else is.
+**Status:** planned 2026-12-19. Steps 1 and 2 of sec. 5 are built: the stamp
+check in `do_save`, and holding open files in memory. Nothing else is.
 
 **What it is:** SpeedyF noticing that a document changed, keeping your place and
 your comments when it does, and showing what is different. The first user is
@@ -43,8 +43,8 @@ folders only, and `reloadTabFromDisk` runs only after SpeedyF's own save.
 **The open document is sitting on a file being rewritten.** All three engines
 overwrite the PDF in place (same inode). The engine opens by path with
 `FPDF_LoadDocument`, which reads from the file as it needs it, so a page first
-rendered after a recompile can read new bytes at old offsets. Not reproduced
-yet; phase 1 starts with a test for it.
+rendered after a recompile can read new bytes at old offsets. Reproduced in a
+test: the page came back blank. Fixed by sec. 3.2.
 
 **Saving can mix two versions.** `do_save` builds its output from the path on
 disk and has no check that the file is still the one that was opened. Edits
@@ -70,10 +70,13 @@ made against the old pages could be applied to the new ones.
 ### 3.2 Holding the old version
 
 The old document must stay readable while the file changes under it, both to
-keep drawing and to compare against. Recommended: files up to 64 MB are read
-into memory and opened with `FPDF_LoadMemDocument64`; larger ones stay on disk
-and are redrawn only after the swap. Low memory mode lowers the limit. The
-buffer must outlive the PDFium handle, so `close_one` frees it after closing.
+keep drawing and to compare against. Built: files up to 64 MB (16 MB in low
+memory mode) are read into memory and opened with `FPDF_LoadMemDocument64`;
+larger ones stay on disk and are redrawn only after the swap. The buffer lives
+in `DocState` beside the PDFium handle, so it is freed after closing.
+
+Reading annotations, form values and hidden information still goes back to the
+path. Saving and printing do too, and refuse a changed file.
 
 ### 3.3 Swapping
 

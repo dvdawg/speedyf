@@ -60,7 +60,33 @@ pub fn open_document(
     path: &str,
     password: Option<&str>,
 ) -> AppResult<FPDF_DOCUMENT> {
-    let doc = b.FPDF_LoadDocument(path, password);
+    opened(b, b.FPDF_LoadDocument(path, password), path)
+}
+
+/// Open a document, from memory when it is no larger than `hold_limit`.
+/// PDFium reads a file as it needs it, so one that is rewritten while open
+/// (a recompiled draft) would give new bytes at the old offsets. The bytes
+/// returned must outlive the handle.
+pub fn open_held(
+    b: &dyn PdfiumLibraryBindings,
+    path: &str,
+    password: Option<&str>,
+    hold_limit: u64,
+) -> AppResult<(FPDF_DOCUMENT, Option<Vec<u8>>)> {
+    let small = std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= hold_limit);
+    if let Some(bytes) = small.then(|| std::fs::read(path).ok()).flatten() {
+        let doc = opened(b, b.FPDF_LoadMemDocument64(&bytes, password), path)?;
+        return Ok((doc, Some(bytes)));
+    }
+    Ok((open_document(b, path, password)?, None))
+}
+
+/// A handle PDFium just returned for `path`, or why there is none.
+fn opened(
+    b: &dyn PdfiumLibraryBindings,
+    doc: FPDF_DOCUMENT,
+    path: &str,
+) -> AppResult<FPDF_DOCUMENT> {
     if doc.is_null() {
         // FPDF_GetLastError returns c_ulong: 32-bit on Windows, 64-bit on
         // Unix. Clippy only ever sees the target it runs on, so on Windows

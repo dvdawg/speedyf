@@ -318,3 +318,67 @@ fn a_new_modification_time_alone_is_not_a_change() {
     )
     .expect("saves");
 }
+
+/// A page's text through the document's own handle, as the reader gets it.
+fn open_page_text(state: &mut WorkerState, doc: DocId, src: u32) -> Option<String> {
+    let page = state.page_handle(doc, src).ok()?;
+    let b = state.bindings;
+    let text = b.FPDFText_LoadPage(page);
+    let out = (0..b.FPDFText_CountChars(text))
+        .filter_map(|i| char::from_u32(b.FPDFText_GetUnicode(text, i)))
+        .collect::<String>();
+    b.FPDFText_ClosePage(text);
+    Some(out.trim().to_owned())
+}
+
+#[test]
+fn an_open_document_outlives_its_file_being_rewritten() {
+    let _guard = pdfium_init::test_guard();
+    let pdfium = test_pdfium();
+    let mut state = quiet(&pdfium);
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("draft.pdf");
+    fixture(&pdfium, &src);
+    let size = std::fs::metadata(&src).unwrap().len() as usize;
+
+    // Half written, then emptied: neither page has been read yet.
+    for partial in [vec![b' '; size / 2], Vec::new()] {
+        fixture(&pdfium, &src);
+        let doc = do_open(&mut state, src.to_str().unwrap().into(), None)
+            .unwrap()
+            .doc_id;
+        std::fs::write(&src, &partial).unwrap();
+        for (i, text) in PAGE_TEXT.iter().enumerate() {
+            assert_eq!(
+                open_page_text(&mut state, doc, i as u32).as_deref(),
+                Some(*text)
+            );
+        }
+        // What is printed is built from the file, so it is refused.
+        let out = dir.path().join("print.pdf");
+        let printed = do_build_print_pdf(&mut state, doc, highlight_plan(), &out);
+        assert!(matches!(printed, Err(AppError::Changed)), "{printed:?}");
+    }
+}
+
+#[test]
+fn a_file_over_the_limit_is_not_held_in_memory() {
+    let _guard = pdfium_init::test_guard();
+    let pdfium = test_pdfium();
+    let mut state = quiet(&pdfium);
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("large.pdf");
+    fixture(&pdfium, &src);
+    let size = std::fs::metadata(&src).unwrap().len();
+    for (limit, held) in [(size, true), (size - 1, false)] {
+        state.hold_limit = limit;
+        let doc = do_open(&mut state, src.to_str().unwrap().into(), None)
+            .unwrap()
+            .doc_id;
+        assert_eq!(state.docs[&doc]._held.is_some(), held);
+        assert_eq!(
+            open_page_text(&mut state, doc, 1).as_deref(),
+            Some(PAGE_TEXT[1])
+        );
+    }
+}
