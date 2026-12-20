@@ -75,8 +75,8 @@ fn run(settled: impl Fn(PathBuf), events: Sender<Msg>, rx: mpsc::Receiver<Msg>) 
     })
     .map_err(|error| log::warn!("open documents are not watched: {error}"))
     .ok();
-    // Real path -> the path it was opened by.
-    let mut open: HashMap<PathBuf, PathBuf> = HashMap::new();
+    // Real path -> the paths it was opened by.
+    let mut open: HashMap<PathBuf, Vec<PathBuf>> = HashMap::new();
     let mut folders: HashSet<PathBuf> = HashSet::new();
     let mut debouncer = Debouncer::new(QUIET, RECHECK);
 
@@ -110,13 +110,16 @@ fn run(settled: impl Fn(PathBuf), events: Sender<Msg>, rx: mpsc::Receiver<Msg>) 
                 for path in paths {
                     // A file being replaced right now has no real path; keep
                     // the one it had.
-                    let known = before.iter().find(|(_, by)| **by == path);
+                    let known = before.iter().find(|(_, by)| by.contains(&path));
                     let at = known.map_or_else(|| real(&path), |(at, _)| at.clone());
                     if known.is_none() {
                         // It may have changed before its folder was watched.
                         debouncer.touch(at.clone(), now);
                     }
-                    open.insert(at, path);
+                    let by = open.entry(at).or_default();
+                    if !by.contains(&path) {
+                        by.push(path);
+                    }
                 }
                 let wanted: HashSet<PathBuf> = open
                     .keys()
@@ -136,7 +139,7 @@ fn run(settled: impl Fn(PathBuf), events: Sender<Msg>, rx: mpsc::Receiver<Msg>) 
                 folders = wanted;
             }
             Ok(Msg::Look(path)) => {
-                if let Some((at, _)) = open.iter().find(|(_, by)| **by == path) {
+                if let Some((at, _)) = open.iter().find(|(_, by)| by.contains(&path)) {
                     debouncer.touch(at.clone(), now);
                 }
             }
@@ -144,7 +147,7 @@ fn run(settled: impl Fn(PathBuf), events: Sender<Msg>, rx: mpsc::Receiver<Msg>) 
             Err(RecvTimeoutError::Timeout) => {}
         }
         for file in debouncer.poll(Instant::now(), stat).files {
-            if let Some(path) = open.get(&file) {
+            for path in open.get(&file).into_iter().flatten() {
                 settled(path.clone());
             }
         }
@@ -157,6 +160,30 @@ mod tests {
 
     fn next(rx: &mpsc::Receiver<PathBuf>, secs: u64) -> Option<PathBuf> {
         rx.recv_timeout(Duration::from_secs(secs)).ok()
+    }
+
+    /// The look taken as a file is opened needs no events.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_open_by_two_names_is_reported_by_both() {
+        let dir = tempfile::tempdir().unwrap();
+        let draft = dir.path().join("draft.pdf");
+        let link = dir.path().join("link.pdf");
+        std::fs::write(&draft, b"%PDF one").unwrap();
+        std::os::unix::fs::symlink(&draft, &link).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let watch = spawn(move |path| {
+            let _ = tx.send(path);
+        });
+        watch.set_open(vec![draft.clone(), link.clone(), draft.clone()]);
+        let mut told = [next(&rx, 20), next(&rx, 20)];
+        told.sort();
+        assert_eq!(told, [Some(draft.clone()), Some(link.clone())]);
+        // Either name is enough to look again.
+        watch.look(link.clone());
+        let mut told = [next(&rx, 20), next(&rx, 20)];
+        told.sort();
+        assert_eq!(told, [Some(draft), Some(link)]);
     }
 
     /// The real watcher: a write in place, a replace by rename, a file gone
