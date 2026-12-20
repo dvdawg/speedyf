@@ -1027,17 +1027,6 @@ fn read_root_config(app_data_dir: &Path) -> Result<Option<RootConfig>, String> {
     }
 }
 
-/// The library folders configured in `app_data_dir`, as written (not
-/// canonicalised, so ones that are gone are listed too). Empty when the
-/// root file is absent or unreadable.
-pub(crate) fn configured_roots(app_data_dir: &Path) -> Vec<PathBuf> {
-    read_root_config(app_data_dir)
-        .ok()
-        .flatten()
-        .map(RootConfig::all_roots)
-        .unwrap_or_default()
-}
-
 /// The canonical form of `path` if it lies inside any of `roots`.
 pub fn contained_in_any(roots: &[PathBuf], path: &Path) -> Option<PathBuf> {
     roots
@@ -2770,7 +2759,7 @@ mod tests {
             fs::read(app_data.path().join(format!("{ROOT_FILE}.corrupt"))).unwrap(),
             torn
         );
-        assert!(configured_roots(app_data.path()).is_empty());
+        assert!(read_root_config(app_data.path()).is_err());
     }
 
     #[test]

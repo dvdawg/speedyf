@@ -1607,9 +1607,10 @@ impl PaperStore {
 
     /// After a scan: every file not in `present` is missing, every file in
     /// it is not. Never deletes a paper - it keeps its projects and the next
-    /// matching file reattaches.
+    /// matching file reattaches. Marks nothing while the folder list cannot
+    /// be read: the scan had no folders to look in.
     pub fn mark_missing(&mut self, present: &HashSet<PathBuf>) -> bool {
-        if !self.writable() {
+        if !self.writable() || super::read_root_config(self.app_data_dir()).is_err() {
             return false;
         }
         let now = now_rfc3339();
@@ -1774,7 +1775,13 @@ impl PaperStore {
         // A library folder that is gone as a whole (renamed, or on a drive
         // the volume rules do not recognise) takes its files with it; that
         // is not a week of deletions.
-        let lost: Vec<PathBuf> = super::configured_roots(self.app_data_dir())
+        // With the folder list unreadable there is no telling.
+        let Ok(config) = super::read_root_config(self.app_data_dir()) else {
+            return false;
+        };
+        let lost: Vec<PathBuf> = config
+            .map(super::RootConfig::all_roots)
+            .unwrap_or_default()
             .into_iter()
             .filter(|root| !root.is_dir())
             .collect();
@@ -6434,6 +6441,25 @@ mod tests {
             store.papers[0].files[0].missing_since.as_deref(),
             Some(format_rfc3339(1_800_000_000).as_str())
         );
+    }
+
+    #[test]
+    fn nothing_goes_missing_while_the_folder_list_cannot_be_read() {
+        let now = now_secs_for_tests();
+        let mut store = missing_store(now, 30);
+        store.reconcile_file(&entry("/l/a.pdf", Some("fp-a")));
+        let list = store.app_data_dir().join(crate::library::ROOT_FILE);
+        std::fs::write(&list, br#"{"version":2,"roots":["/l"#).unwrap();
+        assert!(!store.mark_missing(&HashSet::new()));
+        assert!(!store.remove_long_missing(now));
+        assert_eq!(store.papers.len(), 2);
+        assert!(!store.papers[1].files[0].missing);
+
+        // Readable again: both as ever.
+        std::fs::write(&list, br#"{"version":2,"roots":[]}"#).unwrap();
+        assert!(store.mark_missing(&HashSet::new()));
+        assert_eq!(store.papers.len(), 1);
+        assert!(store.papers[0].files[0].missing);
     }
 
     #[test]
