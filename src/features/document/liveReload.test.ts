@@ -17,10 +17,16 @@ import {
 } from '../../stores/tabsStore';
 import {
   addComment,
+  beginCommentAt,
+  cancelDraft,
+  draft,
   ensureLoaded,
   resetMarkupForTest,
+  reviewFor,
   setMarkupTransport,
 } from '../markup/markupStore';
+import type { Anchor, MarkupComment } from '../markup/types';
+import type { PlacedAnchor } from '../../types/engine';
 import { documentChanged, startLiveReload } from './liveReload';
 
 const PATH = '/tmp/draft.pdf';
@@ -67,6 +73,22 @@ const edit = (tab: TabRecord) =>
     pageIds: [tab.documentStore.state.pages[0]!.id],
     delta: 90,
   } as never);
+const anchorAt = (page: number, quote: string): Anchor => ({
+  page,
+  quads: [{ x1: 72, y1: 700, x2: 172, y2: 700, x3: 72, y3: 690, x4: 172, y4: 690 }],
+  rect: null,
+  quote,
+});
+const commentAt = (id: string, page: number, quote: string): MarkupComment => ({
+  id,
+  kind: 'comment',
+  anchor: anchorAt(page, quote),
+  body: id,
+  replacement: null,
+  quickmark: null,
+  created: 1,
+});
+let place: (a: PlacedAnchor) => PlacedAnchor | null = () => null;
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
@@ -74,10 +96,12 @@ beforeEach(() => {
   vi.spyOn(engine, 'close').mockResolvedValue();
   vi.spyOn(engine, 'startIndexing').mockResolvedValue();
   vi.spyOn(engine, 'setActiveDocument').mockResolvedValue();
+  vi.spyOn(engine, 'describeAnchors').mockImplementation(async (_d, a) => a.map(() => null));
+  vi.spyOn(engine, 'placeAnchors').mockImplementation(async (_d, a) => a.map(place));
   vi.spyOn(engine, 'onDocumentChanged').mockResolvedValue(() => {});
   vi.spyOn(recentStore, 'recordOpen').mockImplementation(() => {});
   setMarkupTransport({
-    load: async () => null,
+    load: async () => ({ key: 'id-1-1', json: null, earlier: null }),
     save: async () => undefined,
   } as never);
   stop = startLiveReload();
@@ -172,19 +196,55 @@ it('drops the new version when an edit began while it was opening', async () => 
   expect(engine.close).toHaveBeenCalledExactlyOnceWith(late);
 });
 
-it('asks when there are comments, which a reload would misplace', async () => {
+it('waits for a comment being written', async () => {
   const tab = openTab();
   ensureLoaded(PATH);
   await settled();
-  addComment(PATH, { id: 'c1' } as never);
+  beginCommentAt(PATH, anchorAt(1, 'some words'), { kind: 'comment', body: '', quickmark: null });
   const { id, spy } = reopens(5);
   documentChanged(idOf(tab));
   await settled();
   expect(spy).not.toHaveBeenCalled();
-  expect(statusMessage()?.text).toContain('comments may not line up');
-  statusMessage()!.action!.run();
+  expect(draft()).not.toBeNull();
+  cancelDraft();
   await settled();
   expect(idOf(tab)).toBe(id);
+});
+
+it('takes the comments along', async () => {
+  const tab = openTab();
+  const old = idOf(tab);
+  ensureLoaded(PATH);
+  await settled();
+  addComment(PATH, commentAt('c1', 1, 'some words'));
+  place = (a) => ({ ...a, page: 3 });
+  const { id } = reopens(6, [0, 0]);
+  documentChanged(old);
+  await vi.waitFor(() => expect(idOf(tab)).toBe(id));
+  expect(engine.describeAnchors).toHaveBeenCalledWith(old, expect.anything());
+  expect(engine.placeAnchors).toHaveBeenCalledWith(id, expect.anything());
+  const [c] = reviewFor(PATH)!.doc.comments;
+  expect(c!.anchor.page).toBe(3);
+  expect(c!.unplaced).toBeUndefined();
+});
+
+it('takes the comments along when edits are given up for the new version', async () => {
+  const tab = openTab();
+  const old = idOf(tab);
+  ensureLoaded(PATH);
+  await settled();
+  addComment(PATH, commentAt('c1', 1, 'some words'));
+  place = (a) => ({ ...a, page: 2 });
+  edit(tab);
+  const next = nextDoc++;
+  vi.spyOn(engine, 'open').mockResolvedValue(meta(next, 5));
+  documentChanged(old);
+  await settled();
+  statusMessage()!.action!.run();
+  await settled();
+  resolveConfirm(true);
+  await vi.waitFor(() => expect(idOf(tab)).toBe(next));
+  expect(reviewFor(PATH)!.doc.comments[0]!.anchor.page).toBe(2);
 });
 
 it('asks when the setting is off', async () => {

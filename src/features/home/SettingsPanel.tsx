@@ -322,7 +322,7 @@ export default function SettingsPanel() {
             <span class="home-setting-title">Reload changed documents</span>
             <span class="home-setting-desc">
               When another program rewrites an open PDF, such as LaTeX, show the new version at the
-              same place. SpeedyF asks first if you have unsaved changes or comments.
+              same place, with your comments. SpeedyF asks first if you have unsaved changes.
             </span>
           </label>
           <input

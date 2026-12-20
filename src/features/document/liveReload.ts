@@ -13,13 +13,13 @@ import { activeTab, tabsStore, type TabRecord } from '../../stores/tabsStore';
 import { modal } from '../../stores/modalStore';
 import { settings } from '../../stores/settings';
 import { flashStatus } from '../../stores/statusMessage';
-import { draft, reviewFor } from '../markup/markupStore';
+import { draft, editing, prepareCarry, reviewFor } from '../markup/markupStore';
 import { preparing } from '../prepare/prepareStore';
 import { presentingDocId } from '../present/presentStore';
 import { printState } from '../print/printStore';
 import { certState } from '../sign/certificate/certStore';
 import { captureView } from '../viewer/navHistory';
-import { adoptDocument, offerReload } from './controller';
+import { adoptDocument, carryReviewsWith, offerReload, type CarryReview } from './controller';
 
 /** How long the offer stays: the reader may be looking at their editor. */
 const OFFER_MS = 20_000;
@@ -38,6 +38,8 @@ function busy(tab: TabRecord): boolean {
     tab.opening ||
     doc.saving ||
     tab.viewport.state.editingText !== null ||
+    draft()?.path === doc.path ||
+    (editing() !== null && activeTab()?.id === tab.id) ||
     preparing(tab) ||
     presentingDocId() === doc.docId ||
     (printState.open && printState.sourceDocId === doc.docId) ||
@@ -46,11 +48,18 @@ function busy(tab: TabRecord): boolean {
   );
 }
 
-/** Comments are placed on the old pages; nothing moves them yet. */
-function hasComments(tab: TabRecord): boolean {
-  const path = tab.documentStore.state.path;
-  return draft()?.path === path || (reviewFor(path)?.doc.comments.length ?? 0) > 0;
-}
+/** The same for a file reopened by a save or after the dialog. Saved as it
+ * was, its comments are where they were; with pages added, removed, moved or
+ * turned they go by the text. */
+const carryReopened: CarryReview = async (tab, next, own) => {
+  const { path, docId, pages } = tab.documentStore.state;
+  if (!path) return null;
+  const moved =
+    !own ||
+    pages.some((p, i) => p.srcIndex !== i || p.userRotation !== 0) ||
+    reviewFor(path)?.doc.comments.some((c) => c.anchor.page >= next.pageCount);
+  return moved ? prepareCarry(path, docId, next.docId, own) : null;
+};
 
 /** Swap the tab to its file as it is now. False when it stays as it was: the
  * file cannot be read yet (a compile that failed or is still writing), or
@@ -67,6 +76,8 @@ export async function reloadChanged(tab: TabRecord): Promise<boolean> {
         ? ([before.src, before.fraction] as [number, number])
         : null;
     const { meta, place: found } = await engine.reopenDocument(docId, place);
+    // The text that was being read is in both: the same document.
+    const carry = doc.path ? await prepareCarry(doc.path, docId, meta.docId, found !== null) : null;
     const open = tabsStore.state.tabs.some((t) => t.id === tab.id);
     if (!open || doc.docId !== docId || doc.dirty || busy(tab)) {
       // An edit was begun, or the tab closed, while the file was opening.
@@ -83,6 +94,7 @@ export async function reloadChanged(tab: TabRecord): Promise<boolean> {
     const query = tab.viewport.state.searchOpen ? tab.searchStore.state.query : '';
     const left = tab.viewport.state.scrollLeft;
     void adoptDocument(tab, meta);
+    carry?.();
     if (activeTab()?.id === tab.id) void engine.setActiveDocument(meta.docId);
     void engine.startIndexing(meta.docId);
     if (query) tab.searchStore.setQuery(query);
@@ -107,13 +119,12 @@ export async function reloadChanged(tab: TabRecord): Promise<boolean> {
 function settle(tab: TabRecord): void {
   const doc = tab.documentStore.state;
   if (!doc.loaded || !changed.has(doc.docId) || busy(tab)) return;
-  if (!doc.dirty && !hasComments(tab) && settings.liveReload) {
+  if (!doc.dirty && settings.liveReload) {
     void reloadChanged(tab);
     return;
   }
   const docId = doc.docId;
-  const why = !doc.dirty && hasComments(tab) ? '; comments may not line up after a reload' : '';
-  flashStatus(`${doc.name} changed on disk${why}`, {
+  flashStatus(`${doc.name} changed on disk`, {
     ms: OFFER_MS,
     action: {
       label: 'Reload',
@@ -137,6 +148,7 @@ export function documentChanged(docId: number): void {
 /** Listen for changes, for as long as the window lives. Returns the way to
  * stop. */
 export function startLiveReload(): () => void {
+  carryReviewsWith(carryReopened);
   let stop: (() => void) | undefined;
   let stopped = false;
   void engine

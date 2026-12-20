@@ -201,7 +201,7 @@ export async function offerReload(tab: TabRecord): Promise<void> {
   let password: string | undefined;
   for (;;) {
     try {
-      await reloadTabFromDisk(tab, path, password);
+      await reloadTabFromDisk(tab, path, password, false);
       tab.viewport.requestScrollToPage(Math.min(page, tab.documentStore.state.pages.length - 1));
       return;
     } catch (e) {
@@ -234,6 +234,21 @@ async function offerSignedCopy(tab: TabRecord): Promise<boolean> {
   return saveDocument(tab, true, { breakSignatures: true });
 }
 
+/** Readies a tab's comments for the document about to replace its own, and
+ * answers with what moves them. Handed in (liveReload.ts), so opening and
+ * saving do not depend on the reviewing code. */
+export type CarryReview = (
+  tab: TabRecord,
+  next: DocMeta,
+  own: boolean
+) => Promise<(() => void) | null>;
+
+let carryReview: CarryReview = async () => null;
+
+export function carryReviewsWith(carry: CarryReview): void {
+  carryReview = carry;
+}
+
 /** Reopens `dest` from disk into `tab`'s own stores in place, without
  * creating a new tab. Used after Save/Save As, and when a file changed by
  * another program is reloaded: routing either through
@@ -245,9 +260,15 @@ async function offerSignedCopy(tab: TabRecord): Promise<boolean> {
 export async function reloadTabFromDisk(
   tab: TabRecord,
   dest: string,
-  password?: string
+  password?: string,
+  /** The file on disk is what was on screen, saved. */
+  own = true
 ): Promise<void> {
-  await adoptDocument(tab, await engine.open(dest, password));
+  const meta = await engine.open(dest, password);
+  const carry = dest === tab.documentStore.state.path ? await carryReview(tab, meta, own) : null;
+  const ready = adoptDocument(tab, meta);
+  carry?.();
+  await ready;
 }
 
 /** Puts a freshly opened document in `tab` in place of the one it has, which
