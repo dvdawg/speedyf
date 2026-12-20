@@ -1,8 +1,8 @@
 # SpeedyF Versions - design plan
 
-**Status:** planned 2026-12-19. Steps 1 to 3 of sec. 5 are built: the stamp
-check in `do_save`, holding open files in memory, and live reload. Until step 4
-carries comments, a document with comments asks before it reloads.
+**Status:** planned 2026-12-19; all six steps of sec. 5 are built as of
+2026-12-20. The synthetic gate of sec. 4.4 passes. The real arXiv pairs have
+not been run, so accuracy on real two-column, math-heavy papers is unknown.
 
 **What it is:** SpeedyF noticing that a document changed, keeping your place and
 your comments when it does, and showing what is different. The first user is
@@ -244,8 +244,9 @@ grouped by math, numbers and wording (cryptic), replacing the new text with the
 old in place (both should be visible).
 
 Cutting a page needs a clean gap between lines. Where there is none, as beside
-a figure or across two columns, the cut must stay inside its column; this is
-untested, the mock has one column only.
+a figure or across two columns, the cut must stay inside its column; this is built
+and tested only on made-up pages. A full-width figure below a cut in two columns
+is torn while the change is open. Moved text is marked but does not open.
 
 Jumps go through normal navigation, so Back works.
 
@@ -276,6 +277,10 @@ the real pairs no more than about one false change per ten reported.
    _Compare With..._, and the "Updated" line.
 
 Steps 1 to 4 are phase 1 and ship without 5 and 6.
+
+Measured by `compare_eval.rs` (needs pdflatex, so its tests are ignored):
+`compare_synthetic` and `compare_random` for the diff, `anchors_synthetic` for
+where comments go.
 
 Tests that matter most in phase 1: a recompile keeps every comment whose text
 survived; a half-written PDF never replaces a good view; a dirty tab is never

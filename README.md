@@ -29,6 +29,10 @@ manual QA before a public release.
   thin it shows nothing. Marked "Generated from headings" in the sidebar,
   cached by file fingerprint, never written into the PDF
 - Selectable PDF text and incremental, normalized search
+- A PDF rewritten on disk (a recompiled draft) reloads in place, at the text
+  being read, with review comments moved to the same words. _Compare With..._
+  and the "Updated" line show what changed, the old lines set above the new.
+  Highlights and drawings saved into the old file itself are not carried over
 - Hover previews for internal PDF links and DOI/arXiv citations, with optional
   local-library first-page previews
 - Hover previews read from the page text, for PDFs without links: "Eq. (12)",
