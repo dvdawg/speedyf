@@ -45,6 +45,13 @@ pub struct OcrStatusDto {
     pub pages: Vec<u32>,
 }
 
+/// Whether the text of these documents, taken together, is OCR's on some
+/// pages that need it and not yet on others. Compared as they are, the same
+/// page would read as changed.
+pub fn half_read(docs: &[OcrStatusDto]) -> bool {
+    docs.iter().any(|d| !d.pages.is_empty()) && docs.iter().any(|d| d.done < d.total)
+}
+
 impl ReaderOcr {
     /// A page that needs OCR and has a reading (`None`: Vision failed on
     /// it). A reading with no text leaves the page's own text layer.
@@ -192,5 +199,21 @@ mod tests {
         ocr.start(2);
         ocr.abandon();
         assert_eq!(ocr.next(), Some(2));
+    }
+
+    #[test]
+    fn texts_are_half_read_when_only_some_of_their_pages_are_ocrs() {
+        let status = |done, total, pages: &[u32]| OcrStatusDto {
+            done,
+            total,
+            pages: pages.to_vec(),
+        };
+        let (none, read) = (status(0, 0, &[]), status(2, 2, &[0, 1]));
+        let (unread, some) = (status(0, 2, &[]), status(1, 2, &[0]));
+        assert!(half_read(&[some.clone(), some.clone()]));
+        assert!(half_read(&[read.clone(), unread.clone()]));
+        assert!(!half_read(&[read.clone(), read]));
+        assert!(!half_read(&[unread.clone(), unread]));
+        assert!(!half_read(&[none.clone(), none]));
     }
 }

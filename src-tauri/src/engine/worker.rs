@@ -33,6 +33,7 @@ use crate::library::{self, LibraryEntry};
 use crate::search::TextLayoutData;
 use pdfium_render::prelude::*;
 use pdfium_render::prelude::{FPDF_DOCUMENT, FPDF_PAGE};
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
@@ -50,8 +51,9 @@ const LIBRARY_DOC_CAP: usize = 3;
 /// What a file looked like when it was opened.
 #[derive(Clone)]
 struct FileMark {
-    /// Modification time and size (`library::file_stamp`).
-    stamp: (u64, u64),
+    /// Modification time and size (`library::file_stamp`), moved on when the
+    /// file was only touched, so it is read through once for that.
+    stamp: Cell<(u64, u64)>,
     /// `library::content_fingerprint`: the key of what is kept about it.
     fingerprint: Option<String>,
     /// The whole of it, when it is held in memory.
@@ -61,7 +63,7 @@ struct FileMark {
 impl FileMark {
     fn of(path: &Path) -> Option<Self> {
         Some(Self {
-            stamp: library::file_stamp(path)?,
+            stamp: Cell::new(library::file_stamp(path)?),
             fingerprint: library::content_fingerprint(path),
             held: None,
         })
@@ -82,12 +84,25 @@ impl FileMark {
     /// other is taken as changed. A file that is gone is not a changed one:
     /// reading it fails with its own error.
     fn changed(&self, path: &Path) -> bool {
-        match library::file_stamp(path) {
-            None => false,
-            Some(now) if now == self.stamp => false,
-            Some((_, size)) => self.held.as_ref().is_none_or(|held| {
-                size != held.len() as u64 || std::fs::read(path).is_ok_and(|now| now != **held)
-            }),
+        let Some(stamp) = library::file_stamp(path) else {
+            return false;
+        };
+        if stamp == self.stamp.get() {
+            return false;
+        }
+        let Some(held) = &self.held else {
+            return true;
+        };
+        if stamp.1 != held.len() as u64 {
+            return true;
+        }
+        match std::fs::read(path) {
+            Ok(now) if now == **held => {
+                self.stamp.set(stamp);
+                false
+            }
+            Ok(_) => true,
+            Err(_) => false,
         }
     }
 }
@@ -101,6 +116,9 @@ struct DocState {
     /// The file as it was opened, so a save can tell that something else has
     /// written to it since. None for a library document, never saved.
     mark: Option<FileMark>,
+    /// A newer version took its place in its window: kept only to compare
+    /// with, so its file is no longer looked at nor its pages read by OCR.
+    replaced: bool,
     password: Option<String>,
     page_count: u32,
     /// display sizes (pt), lazily hydrated
@@ -155,10 +173,15 @@ struct WorkerState<'a> {
     /// The largest file opened into memory (`render::open_held`).
     hold_limit: u64,
     docs: HashMap<DocId, DocState>,
+    /// Documents opened to replace another, until their window takes them
+    /// (`take_over`): the new one, then the old.
+    reopened: HashMap<DocId, DocId>,
     /// Pages of a saved copy about to be signed, by the document it is of.
     sign_pages: HashMap<DocId, usize>,
     /// The pages read so far for a document's whole text.
     doc_pages: HashMap<DocId, Vec<PageText>>,
+    /// How many OCR readings a document's whole text was put together with.
+    doc_text_readings: HashMap<DocId, usize>,
     next_id: DocId,
     active_main: Option<DocId>,
     /// Least-recently-used first; these documents exist only for hover cards.
@@ -217,8 +240,10 @@ impl<'a> WorkerState<'a> {
             pdfium,
             hold_limit: super::CacheBudgets::normal().held_file,
             docs: HashMap::new(),
+            reopened: HashMap::new(),
             sign_pages: HashMap::new(),
             doc_pages: HashMap::new(),
+            doc_text_readings: HashMap::new(),
             next_id: 1,
             active_main: None,
             library_docs: Vec::new(),
@@ -294,6 +319,8 @@ impl<'a> WorkerState<'a> {
         shared.search.lock().remove_doc(id);
         shared.text_layouts.lock().remove_doc(id);
         self.doc_pages.remove(&id);
+        self.doc_text_readings.remove(&id);
+        self.reopened.remove(&id);
         self.sign_pages.remove(&id);
         shared.close_doc_text(id);
         shared.link_cache.lock().remove_doc(id);
@@ -301,6 +328,21 @@ impl<'a> WorkerState<'a> {
             hovers.fail_waiting();
         }
         self.library_docs.retain(|candidate| *candidate != id);
+    }
+
+    /// `doc` is in its window now. A version it was reopened from is only
+    /// there to compare with from here on.
+    fn take_over(&mut self, doc: DocId) {
+        let old = self.reopened.remove(&doc);
+        if let Some(old) = old.and_then(|old| self.docs.get_mut(&old)) {
+            old.replaced = true;
+        }
+    }
+
+    /// Whether `id` has a page waiting for OCR that a reader may ask for.
+    /// Hover-card documents (`library_session_docs`) are never read.
+    fn wants_ocr(&self, id: DocId, doc: &DocState) -> bool {
+        !doc.replaced && !self.library_session_docs.contains(&id) && doc.reader_ocr.next().is_some()
     }
 
     fn close_library_docs(&mut self, shared: &EngineShared) {
@@ -643,9 +685,22 @@ fn handle_work(state: &mut WorkerState, shared: &EngineShared, meta: JobMeta, wo
             app_data_dir,
             respond,
         } => respond(do_library_scan_entry(state, &path, &app_data_dir)),
-        Work::StartIndexing { doc } => state.request_indexing(doc, shared),
+        Work::StartIndexing { doc } => {
+            // A window asks this of a document it has taken.
+            state.take_over(doc);
+            state.request_indexing(doc, shared)
+        }
         Work::DocText { doc, respond } => {
-            if state.docs.contains_key(&doc) {
+            if let Some(d) = state.docs.get(&doc) {
+                // Pages recognized since it was put together read otherwise.
+                let readings = d.reader_ocr.status().pages.len();
+                if state
+                    .doc_text_readings
+                    .get(&doc)
+                    .is_some_and(|had| *had != readings)
+                {
+                    shared.forget_doc_text(doc);
+                }
                 if shared.want_doc_text(doc, respond) {
                     queue_doc_text(shared, doc);
                 }
@@ -812,6 +867,7 @@ fn do_open(
             _held: held,
             path: path.clone(),
             mark,
+            replaced: false,
             password,
             page_count,
             sizes: sizes_vec,
@@ -852,7 +908,7 @@ fn changed_documents(state: &WorkerState, path: &Path) -> Vec<DocId> {
     state
         .docs
         .iter()
-        .filter(|(_, d)| Path::new(&d.path) == path)
+        .filter(|(_, d)| !d.replaced && Path::new(&d.path) == path)
         .filter(|(_, d)| d.file_changed())
         .map(|(id, _)| *id)
         .collect()
@@ -891,6 +947,7 @@ fn do_reopen(
         return Err(AppError::Malformed("the file is not finished".into()));
     }
     let meta = do_open(state, path, password)?;
+    state.reopened.insert(meta.doc_id, doc);
     let place = place.and_then(|(page, at)| {
         // One closure per document would borrow the state twice.
         let state = std::cell::RefCell::new(&mut *state);
@@ -1117,11 +1174,7 @@ fn pump_reader_ocr(state: &mut WorkerState, shared: &EngineShared) {
     {
         return;
     }
-    // Hover-card documents (`library_session_docs`) are never read.
-    let wanted = state
-        .docs
-        .iter()
-        .any(|(id, d)| !state.library_session_docs.contains(id) && d.reader_ocr.next().is_some());
+    let wanted = state.docs.iter().any(|(id, d)| state.wants_ocr(*id, d));
     if !wanted {
         return;
     }
@@ -1149,20 +1202,12 @@ fn do_reader_ocr_next(state: &mut WorkerState, shared: &EngineShared) {
     {
         return;
     }
-    let wants = |d: &DocState| d.reader_ocr.next();
-    let pick = state
-        .active_main
-        .filter(|doc| state.docs.get(doc).and_then(wants).is_some())
-        .or_else(|| {
-            let mut ids: Vec<DocId> = state
-                .docs
-                .iter()
-                .filter(|(id, d)| !state.library_session_docs.contains(id) && wants(d).is_some())
-                .map(|(id, _)| *id)
-                .collect();
-            ids.sort_unstable();
-            ids.first().copied()
-        });
+    let wants = |id: &DocId| state.docs.get(id).is_some_and(|d| state.wants_ocr(*id, d));
+    let pick = state.active_main.filter(wants).or_else(|| {
+        let mut ids: Vec<DocId> = state.docs.keys().copied().filter(wants).collect();
+        ids.sort_unstable();
+        ids.first().copied()
+    });
     let Some(doc) = pick else {
         return;
     };
@@ -1195,7 +1240,13 @@ fn do_reader_ocr_next(state: &mut WorkerState, shared: &EngineShared) {
         cache.get(page).map(|lines| lines.map(<[OcrLine]>::to_vec))
     });
     if let Some(lines) = cached {
-        reader_took_reading(state, shared, &OcrDone { path, page, lines });
+        let done = OcrDone {
+            path,
+            fingerprint,
+            page,
+            lines,
+        };
+        reader_took_reading(state, shared, &done);
         pump_reader_ocr(state, shared);
         return;
     }
@@ -1249,7 +1300,8 @@ fn render_open_page_for_ocr(state: &mut WorkerState, doc: DocId, src: u32) -> Op
 /// A reading came back for a file the reader has open (from its own
 /// request or the library's): cached on the document, and a page that was
 /// waiting for it gets its text from it - search and text layer rebuilt,
-/// and the frontend told to fetch the page's text again.
+/// and the frontend told to fetch the page's text again. Only for the
+/// version it was read from: another has other pages.
 fn reader_took_reading(state: &mut WorkerState, shared: &EngineShared, done: &OcrDone) {
     let ours = state
         .reader_in_flight
@@ -1265,7 +1317,7 @@ fn reader_took_reading(state: &mut WorkerState, shared: &EngineShared, done: &Oc
     let docs: Vec<DocId> = state
         .docs
         .iter()
-        .filter(|(_, d)| Path::new(&d.path) == done.path)
+        .filter(|(_, d)| Path::new(&d.path) == done.path && d.fingerprint() == done.fingerprint)
         .map(|(id, _)| *id)
         .collect();
     for doc in docs {
@@ -1282,6 +1334,10 @@ fn reader_took_reading(state: &mut WorkerState, shared: &EngineShared, done: &Oc
         // What was indexed and laid out for the page is its text layer's.
         shared.search.lock().remove_page(doc, done.page);
         shared.text_layouts.lock().remove_page(doc, done.page);
+        // The whole text, if it is being read, goes back to this page.
+        if let Some(pages) = state.doc_pages.get_mut(&doc) {
+            pages.truncate(done.page as usize);
+        }
         let _ = ensure_search_extracted(state, shared, doc, done.page);
         emit_ocr_progress(state, shared, doc, Some(done.page));
     }
@@ -1871,13 +1927,19 @@ fn do_doc_text_next(state: &mut WorkerState, shared: &EngineShared, doc: DocId) 
     let src = state.doc_pages.get(&doc).map_or(0, Vec::len) as u32;
     if src < total {
         let size = state.display_size(doc, src).unwrap_or([612.0, 792.0]);
+        // Whether the page's text is OCR's is settled when it is indexed.
+        if state.ocr_enabled && !shared.search.lock().contains_page(doc, src) {
+            let _ = ensure_search_extracted(state, shared, doc, src);
+        }
+        let recognized = state.docs.get(&doc).and_then(|d| d.reader_ocr.reading(src));
         // Not kept as the page's selectable text: a whole document of it
         // would push out what is on screen.
         let cached = shared.text_layouts.lock().get(doc, src);
-        let runs = match cached {
-            Some(layout) => layout.runs.as_ref().clone(),
+        let runs = match (recognized, cached) {
+            (Some(lines), _) => ocr_layer::page(&lines, size[0], size[1]).runs,
+            (None, Some(layout)) => layout.runs.as_ref().clone(),
             // A page that cannot be read is an empty one.
-            None => state.page_handle(doc, src).map_or_else(
+            (None, None) => state.page_handle(doc, src).map_or_else(
                 |_| Vec::new(),
                 |page| text::extract_page(state.bindings, page, size[0], size[1]).runs,
             ),
@@ -1891,6 +1953,10 @@ fn do_doc_text_next(state: &mut WorkerState, shared: &EngineShared, doc: DocId) 
         }
     }
     let pages = state.doc_pages.remove(&doc).unwrap_or_default();
+    if let Some(d) = state.docs.get(&doc) {
+        let readings = d.reader_ocr.status().pages.len();
+        state.doc_text_readings.insert(doc, readings);
+    }
     let texts = Arc::clone(&shared.doc_texts);
     let build = move || doctext::finish(&texts, doc, &pages);
     let spawned = std::thread::Builder::new()
@@ -2027,7 +2093,7 @@ fn do_ocr_done(state: &mut WorkerState, shared: &EngineShared, done: OcrDone) {
     }
     match state.text_waiting.take() {
         Some(TextWaiting::Extract(mut job)) => {
-            if job.entry.path == done.path {
+            if job.entry.path == done.path && job.entry.fingerprint == done.fingerprint {
                 job.cache.insert(done.page, done.lines);
             }
             let (entry, app_data_dir) = (job.entry.clone(), job.app_data_dir.clone());
@@ -3007,6 +3073,7 @@ fn open_library_document(
             _held: None,
             path: path_string.to_owned(),
             mark: None,
+            replaced: false,
             password: None,
             page_count,
             sizes: vec![None; page_count as usize],
@@ -3614,6 +3681,7 @@ fn do_save(
                                 _held: held,
                                 path: src_path,
                                 mark,
+                                replaced: false,
                                 password,
                                 page_count,
                                 sizes,
@@ -5128,6 +5196,191 @@ mod tests {
                 ["Arthur-Merlin", "Games"]
             );
         }
+    }
+
+    fn says(text: &str) -> Option<Vec<OcrLine>> {
+        Some(vec![OcrLine {
+            text: text.into(),
+            confidence: 0.9,
+            bbox: [0.1, 0.2, 0.5, 0.05],
+            words: Vec::new(),
+        }])
+    }
+
+    /// Opens a scan and finds out which of its pages need OCR.
+    fn open_scan(state: &mut WorkerState, shared: &EngineShared, pdf: &Path) -> DocId {
+        let meta = do_open(state, pdf.to_str().unwrap().into(), None).unwrap();
+        for src in 0..meta.page_count {
+            ensure_search_extracted(state, shared, meta.doc_id, src).unwrap();
+        }
+        meta.doc_id
+    }
+
+    #[test]
+    fn a_reading_is_only_for_the_version_it_was_read_from() {
+        let _guard = pdfium_init::test_guard();
+        let pdfium = Pdfium::new(pdfium_init::init_bindings(&[]).unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let pdf = dir.path().join("scan.pdf");
+        scanned_pdf(&pdfium, &pdf, 3);
+        let shared = Arc::new(test_shared(dir.path()));
+        let service = OcrService::new(
+            Arc::new(|_: &[u8]| says("The old first page")),
+            ocr_done_to_queue(Arc::downgrade(&shared)),
+        );
+        let mut state = WorkerState::new(pdfium.bindings(), &pdfium, service, true);
+        let old = open_scan(&mut state, &shared, &pdf);
+        handle_work(&mut state, &shared, idle(), Work::ReaderOcrNext);
+        assert!(state.reader_in_flight.is_some());
+        let reading = loop {
+            let (_, work) = next_job(&shared);
+            if matches!(work, Work::OcrDone { .. }) {
+                break work;
+            }
+        };
+
+        // Its first page is deleted and the file saved by SpeedyF itself
+        // while that page is being read.
+        let page = |i: u32| {
+            serde_json::json!({
+                "srcIndex": i, "widthPt": 300.0, "heightPt": 400.0, "rotation": 0,
+                "annots": [], "texts": [], "images": []
+            })
+        };
+        let plan = serde_json::from_value(serde_json::json!({
+            "pages": [page(1), page(2)], "form": []
+        }))
+        .unwrap();
+        let keep = protect::ProtectRequest::Keep;
+        do_save(&mut state, old, plan, pdf.clone(), keep, false, false).unwrap();
+        let new = open_scan(&mut state, &shared, &pdf);
+        handle_work(&mut state, &shared, idle(), Work::Close { doc: old });
+        handle_work(&mut state, &shared, idle(), reading);
+        let read = &state.docs[&new].reader_ocr;
+        assert!(read.reading(0).is_none() && read.is_unread(0));
+        assert_eq!(read.status().done, 0);
+
+        // Nor does it get into what the library keeps of the new one.
+        let print = library::content_fingerprint(&pdf);
+        let entry: LibraryEntry = serde_json::from_value(serde_json::json!({
+            "path": pdf, "mtime_ms": 0, "size": 0, "doi": null, "arxiv": null,
+            "title": null, "fingerprint": print
+        }))
+        .unwrap();
+        state.text_waiting = Some(TextWaiting::Extract(Box::new(TextJob {
+            entry,
+            app_data_dir: dir.path().to_path_buf(),
+            doc: render::open_document(state.bindings, pdf.to_str().unwrap(), None).unwrap(),
+            pages: Vec::new(),
+            probes: Vec::new(),
+            cache: OcrCache::load(dir.path(), &pdf, print.as_deref()),
+            budget: 0,
+        })));
+        let done = OcrDone {
+            path: pdf.clone(),
+            fingerprint: Some("another version".into()),
+            page: 0,
+            lines: says("The old first page"),
+        };
+        do_ocr_done(&mut state, &shared, done);
+        let kept = OcrCache::load(dir.path(), &pdf, print.as_deref());
+        assert!(kept.get(0).is_none());
+    }
+
+    #[test]
+    fn a_version_kept_to_compare_with_is_not_read_further() {
+        let _guard = pdfium_init::test_guard();
+        let pdfium = Pdfium::new(pdfium_init::init_bindings(&[]).unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let pdf = dir.path().join("scan.pdf");
+        scanned_pdf(&pdfium, &pdf, 3);
+        let shared = Arc::new(test_shared(dir.path()));
+        let service = OcrService::new(
+            Arc::new(|_: &[u8]| says("A page")),
+            ocr_done_to_queue(Arc::downgrade(&shared)),
+        );
+        let mut state = WorkerState::new(pdfium.bindings(), &pdfium, service, true);
+        let old = open_scan(&mut state, &shared, &pdf);
+        scanned_pdf(&pdfium, &pdf, 2);
+        let new = do_reopen(&mut state, &shared, old, None)
+            .unwrap()
+            .meta
+            .doc_id;
+        handle_work(
+            &mut state,
+            &shared,
+            idle(),
+            Work::StartIndexing { doc: new },
+        );
+        for src in 0..2 {
+            ensure_search_extracted(&mut state, &shared, new, src).unwrap();
+        }
+        while state.docs[&new].reader_ocr.status().done < 2
+            || state.reader_queued
+            || state.reader_in_flight.is_some()
+        {
+            let (meta, work) = next_job(&shared);
+            handle_work(&mut state, &shared, meta, work);
+        }
+        assert_eq!(state.docs[&old].reader_ocr.status().done, 0);
+        let print = library::content_fingerprint(&pdf);
+        let kept = OcrCache::load(dir.path(), &pdf, print.as_deref());
+        assert!(kept.get(0).is_some() && kept.get(1).is_some());
+    }
+
+    #[test]
+    fn a_documents_text_has_the_pages_recognized_so_far() {
+        let _guard = pdfium_init::test_guard();
+        let pdfium = Pdfium::new(pdfium_init::init_bindings(&[]).unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let pdf = dir.path().join("scan.pdf");
+        scanned_pdf(&pdfium, &pdf, 2);
+        let shared = Arc::new(test_shared(dir.path()));
+        // Read by the test, not on its own.
+        shared.reader_ocr.store(false, Ordering::SeqCst);
+        let mut state = quiet_state(&pdfium);
+        state.ocr_enabled = true;
+        let doc = open_scan(&mut state, &shared, &pdf);
+        let print = library::content_fingerprint(&pdf);
+        let read = |state: &mut WorkerState, page: u32, text: &str| {
+            let done = OcrDone {
+                path: pdf.clone(),
+                fingerprint: print.clone(),
+                page,
+                lines: says(text),
+            };
+            reader_took_reading(state, &shared, &done);
+        };
+        // `meanwhile` happens after the first step.
+        let text = |state: &mut WorkerState, meanwhile: &dyn Fn(&mut WorkerState)| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let respond = Box::new(move |text| tx.send(text).unwrap());
+            handle_work(state, &shared, idle(), Work::DocText { doc, respond });
+            let mut steps = 0;
+            while !shared.queue.is_empty() {
+                let (meta, work) = shared.queue.pop_blocking().unwrap();
+                handle_work(state, &shared, meta, work);
+                steps += 1;
+                if steps == 1 {
+                    meanwhile(state);
+                }
+            }
+            let text = rx
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap()
+                .unwrap();
+            text.text(0..text.words.len())
+        };
+        assert_eq!(text(&mut state, &|_| {}), "");
+        // Nobody has looked at the page, and the text was asked for before.
+        read(&mut state, 1, "Arthur Merlin Games");
+        assert!(shared.text_layouts.lock().get(doc, 1).is_none());
+        assert!(text(&mut state, &|_| {}).contains("Arthur Merlin Games"));
+        // Recognized when its page has been passed already.
+        shared.forget_doc_text(doc);
+        let both = text(&mut state, &|state| read(state, 0, "Polynomial hierarchy"));
+        assert!(both.contains("Polynomial hierarchy"), "{both}");
+        assert!(both.contains("Arthur Merlin Games"), "{both}");
     }
 
     /// A one-page PDF whose only text is `label`, so every fixture has

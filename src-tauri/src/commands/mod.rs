@@ -5,6 +5,7 @@
 use crate::engine::anchors::{self, AnchorDto, PlaceDto};
 use crate::engine::compare::{self, Comparison};
 use crate::engine::doctext::DocText;
+use crate::engine::reader_ocr;
 use crate::engine::types::*;
 use crate::engine::{EngineHandle, Work};
 use crate::errors::{AppError, AppResult};
@@ -116,6 +117,21 @@ pub async fn compare_documents(
     old_doc_id: DocId,
     new_doc_id: DocId,
 ) -> AppResult<Comparison> {
+    let docs = [old_doc_id, new_doc_id];
+    // Reading the text finds the pages that need OCR.
+    for doc in docs {
+        doc_text(&state.0, doc).await?;
+    }
+    let mut ocr = Vec::new();
+    for doc in docs {
+        ocr.push(ocr_status_of(&state.0, doc).await?);
+    }
+    if reader_ocr::half_read(&ocr) {
+        return Err(AppError::Unsupported(
+            "some scanned pages have not been recognized yet".into(),
+        ));
+    }
+    // Again, with any page recognized meanwhile.
     let old = doc_text(&state.0, old_doc_id).await?;
     let new = doc_text(&state.0, new_doc_id).await?;
     with_text(move || compare::compare(&old, &new)).await
@@ -563,14 +579,11 @@ pub async fn save_document(
         .await
 }
 
-/// How far an open document's OCR has got, and which pages it recognized.
-#[tauri::command]
-pub async fn ocr_status(
-    state: tauri::State<'_, EngineState>,
+async fn ocr_status_of(
+    engine: &EngineHandle,
     doc_id: DocId,
-) -> AppResult<crate::engine::reader_ocr::OcrStatusDto> {
-    state
-        .0
+) -> AppResult<reader_ocr::OcrStatusDto> {
+    engine
         .call_async(Priority::TextExtract, doc_id, move |respond| {
             Work::OcrStatus {
                 doc: doc_id,
@@ -578,6 +591,15 @@ pub async fn ocr_status(
             }
         })
         .await
+}
+
+/// How far an open document's OCR has got, and which pages it recognized.
+#[tauri::command]
+pub async fn ocr_status(
+    state: tauri::State<'_, EngineState>,
+    doc_id: DocId,
+) -> AppResult<reader_ocr::OcrStatusDto> {
+    ocr_status_of(&state.0, doc_id).await
 }
 
 /// The "Recognize text in scanned PDFs" setting.

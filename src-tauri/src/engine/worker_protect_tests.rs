@@ -853,3 +853,45 @@ fn a_review_is_exported_only_onto_the_version_it_was_laid_out_for() {
     assert!(matches!(refused, Err(AppError::Changed)), "{refused:?}");
     assert!(!dest.exists());
 }
+
+#[test]
+fn a_touched_file_is_read_through_once_and_a_replaced_version_never() {
+    let _guard = pdfium_init::test_guard();
+    let pdfium = test_pdfium();
+    let mut state = quiet(&pdfium);
+    let dir = tempfile::tempdir().unwrap();
+    let shared = super::tests::test_shared(dir.path());
+    let src = dir.path().join("draft.pdf");
+    fixture(&pdfium, &src);
+    let old = do_open(&mut state, src.to_str().unwrap().into(), None)
+        .unwrap()
+        .doc_id;
+    set_later(&src);
+    assert!(changed_documents(&state, &src).is_empty());
+    let stamp = state.docs[&old].mark.as_ref().unwrap().stamp.get();
+    assert_eq!(Some(stamp), library::file_stamp(&src));
+
+    write_pages(&pdfium, &src, &[&[("The second version", 350.0)]]);
+    let dropped = do_reopen(&mut state, &shared, old, None)
+        .unwrap()
+        .meta
+        .doc_id;
+    // Closed untaken: the old one is still the one on show.
+    state.close_doc(dropped, &shared);
+    assert_eq!(changed_documents(&state, &src), [old]);
+    let new = do_reopen(&mut state, &shared, old, None)
+        .unwrap()
+        .meta
+        .doc_id;
+    assert_eq!(changed_documents(&state, &src), [old]);
+    let meta = JobMeta {
+        doc: new,
+        gen: 0,
+        epoch: 0,
+    };
+    handle_work(&mut state, &shared, meta, Work::StartIndexing { doc: new });
+    assert!(changed_documents(&state, &src).is_empty());
+    write_pages(&pdfium, &src, &[&[("The third", 350.0)]]);
+    set_later(&src);
+    assert_eq!(changed_documents(&state, &src), [new]);
+}

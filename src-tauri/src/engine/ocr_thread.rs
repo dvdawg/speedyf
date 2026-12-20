@@ -41,6 +41,9 @@ pub struct OcrRequest {
 #[derive(Debug, Clone)]
 pub struct OcrDone {
     pub path: PathBuf,
+    /// The version it was read from, as in the request: the file at `path`
+    /// may be another by now.
+    pub fingerprint: Option<String>,
     pub page: u32,
     pub lines: Option<Vec<OcrLine>>,
 }
@@ -137,6 +140,7 @@ fn read(recognize: &Recognizer, request: OcrRequest) -> OcrDone {
     cache.save(&request.app_data_dir, &request.path);
     OcrDone {
         path: request.path,
+        fingerprint: request.fingerprint,
         page: request.page,
         lines,
     }

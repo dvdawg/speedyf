@@ -105,9 +105,15 @@ impl OcrCache {
     }
 
     /// Write the cache if anything was added since it was loaded. A cache
-    /// that cannot be written costs a repeat OCR later, nothing else.
+    /// that cannot be written costs a repeat OCR later, nothing else. One of
+    /// an older version is not written in place of the file's own.
     pub fn save(&mut self, app_data_dir: &Path, document: &Path) {
         if !self.dirty {
+            return;
+        }
+        if !self.fingerprint.is_empty()
+            && super::content_fingerprint(document).is_some_and(|now| now != self.fingerprint)
+        {
             return;
         }
         let target = cache_path(app_data_dir, document);
@@ -511,5 +517,22 @@ mod tests {
         assert_eq!(out[1].size, out[2].size);
         assert!(out[1].size > out[3].size);
         assert_eq!(out[0].size, out[3].size);
+    }
+
+    #[test]
+    fn an_older_versions_cache_is_not_written_over_the_files_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = dir.path().join("scan.pdf");
+        std::fs::write(&doc, b"%PDF old").unwrap();
+        let old = crate::library::content_fingerprint(&doc);
+        std::fs::write(&doc, b"%PDF newer").unwrap();
+        let new = crate::library::content_fingerprint(&doc);
+        for (print, page) in [(&new, 1), (&old, 0)] {
+            let mut cache = OcrCache::load(dir.path(), &doc, print.as_deref());
+            cache.insert(page, None);
+            cache.save(dir.path(), &doc);
+        }
+        let kept = OcrCache::load(dir.path(), &doc, new.as_deref());
+        assert!(kept.get(1).is_some());
     }
 }

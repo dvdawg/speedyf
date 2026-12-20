@@ -571,6 +571,15 @@ impl EngineShared {
         false
     }
 
+    /// Read a document's text again for whoever asks next. Those waiting for
+    /// it now still get it.
+    fn forget_doc_text(&self, doc: DocId) {
+        let mut texts = self.doc_texts.lock();
+        for respond in texts.remove(doc) {
+            texts.wait(doc, respond);
+        }
+    }
+
     fn close_doc_text(&self, doc: DocId) {
         let waiting = self.doc_texts.lock().remove(doc);
         for respond in waiting {
