@@ -4,7 +4,8 @@
 
 use super::doctext::{compact, Box4, DocText};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 use std::ops::Range;
 
 /// How much of the text either side is kept.
@@ -206,37 +207,55 @@ impl<'a> Haystack<'a> {
         let after = one(place.after.chars().take(24).collect())?;
         let (n, span) = (text.chars().count(), before.end..after.start);
         let fits = span.start < span.end && span.len() <= 3 * n && 3 * span.len() >= n;
-        (fits && self.alike(&words_of(text, self, &span)) >= ALIKE - 0.2).then_some(span)
+        (fits && self.alike(text, &span) >= ALIKE - 0.2).then_some(span)
     }
 
-    fn alike(&self, pair: &(Vec<String>, Vec<String>)) -> f32 {
-        let (a, b) = pair;
-        let common = common_words(a, b);
-        2.0 * common as f32 / (a.len() + b.len()).max(1) as f32
+    /// How much of `text` and the passage is the same. Where the document's
+    /// own words would cut the text is not known once it is run together, so
+    /// both are compared in pairs of characters.
+    fn alike(&self, text: &str, span: &Range<usize>) -> f32 {
+        let pairs = |chars: &[char]| -> Vec<(char, char)> {
+            chars.windows(2).map(|pair| (pair[0], pair[1])).collect()
+        };
+        let text: Vec<char> = text.chars().collect();
+        let (a, b) = (pairs(&text), pairs(&self.chars[span.clone()]));
+        2.0 * in_common(&a, &b).0 as f32 / (a.len() + b.len()).max(1) as f32
     }
 }
 
-fn common_words(a: &[String], b: &[String]) -> usize {
-    let mut row = vec![0_usize; b.len() + 1];
-    for x in a {
-        let mut corner = 0;
-        for (j, y) in b.iter().enumerate() {
-            let up = row[j + 1];
-            row[j + 1] = if x == y { corner + 1 } else { up.max(row[j]) };
-            corner = up;
+/// How many items `a` and `b` have in common in the same order, and the steps
+/// taken to count them. 64 items of `b` are one step (Hyyro 2004): a comment
+/// can be on a whole chapter.
+fn in_common<T: Eq + Hash>(a: &[T], b: &[T]) -> (usize, usize) {
+    let blocks = b.len().div_ceil(64);
+    let mut places: HashMap<&T, Vec<u64>> = HashMap::new();
+    for item in a {
+        places.entry(item).or_default();
+    }
+    for (j, item) in b.iter().enumerate() {
+        if let Some(at) = places.get_mut(item) {
+            at.resize(blocks, 0);
+            at[j / 64] |= 1 << (j % 64);
         }
     }
-    row[b.len()]
-}
-
-/// `text` cut where the document's own words would cut it is not known once
-/// it is run together, so both sides are compared in pairs of characters.
-fn words_of(text: &str, hay: &Haystack, span: &Range<usize>) -> (Vec<String>, Vec<String>) {
-    let pairs = |chars: &[char]| -> Vec<String> {
-        chars.windows(2).map(|pair| pair.iter().collect()).collect()
-    };
-    let a: Vec<char> = text.chars().collect();
-    (pairs(&a), pairs(&hay.chars[span.clone()]))
+    // A bit is clear where one more item of `b` is in common.
+    let mut row = vec![u64::MAX; blocks];
+    let mut steps = 0;
+    for item in a {
+        let mut carry = false;
+        for (bits, at) in row.iter_mut().zip(&places[item]) {
+            let both = *bits & at;
+            let (sum, over) = bits.overflowing_add(both);
+            let (sum, over_again) = sum.overflowing_add(u64::from(carry));
+            carry = over || over_again;
+            *bits = sum | (*bits & !at);
+            steps += 1;
+        }
+    }
+    let common = (0..b.len())
+        .filter(|j| row[j / 64] & (1 << (j % 64)) == 0)
+        .count();
+    (common, steps)
 }
 
 /// The stretch of `doc` most like `quote`, word for word, when it is alike
@@ -294,13 +313,17 @@ fn closest(doc: &DocText, quote: &str) -> Option<Range<usize>> {
     }
     // In order as well as in common, over a little more than the window.
     let window = best.saturating_sub(n / 4)..(best + n + n / 4).min(spoken.len());
-    let words: Vec<String> = spoken[window.clone()].iter().map(|w| w.1.clone()).collect();
-    if (common_words(&wanted, &words) as f32) < ALIKE * n as f32 {
+    let words: Vec<&str> = spoken[window.clone()]
+        .iter()
+        .map(|w| w.1.as_str())
+        .collect();
+    let as_wanted: Vec<&str> = wanted.iter().map(String::as_str).collect();
+    if (in_common(&as_wanted, &words).0 as f32) < ALIKE * n as f32 {
         return None;
     }
+    let wanted: HashSet<&str> = as_wanted.into_iter().collect();
     let matched: Vec<usize> = window
-        .filter(|&i| i >= best && i < best + n || wanted.contains(&spoken[i].1))
-        .filter(|&i| wanted.contains(&spoken[i].1))
+        .filter(|&i| wanted.contains(spoken[i].1.as_str()))
         .collect();
     Some(spoken[*matched.first()?].0..spoken[*matched.last()?].0 + 1)
 }
@@ -535,5 +558,41 @@ mod tests {
         let mut apart = lines.to_vec();
         apart.insert(1, "");
         assert!(place(&Haystack::new(&doc(&[&apart])), &region).is_none());
+    }
+
+    #[test]
+    fn what_is_in_common_is_counted_in_few_steps() {
+        let slowly = |a: &[u32], b: &[u32]| {
+            let mut row = vec![0; b.len() + 1];
+            for x in a {
+                let mut corner = 0;
+                for (j, y) in b.iter().enumerate() {
+                    let up: usize = row[j + 1];
+                    row[j + 1] = if x == y { corner + 1 } else { up.max(row[j]) };
+                    corner = up;
+                }
+            }
+            row[b.len()]
+        };
+        let mut seed = 7_u32;
+        let mut some = |n: usize, of: u32| -> Vec<u32> {
+            let mut next = || {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 16) % of
+            };
+            (0..n).map(|_| next()).collect()
+        };
+        for (n, k, of) in [
+            (0, 5, 3),
+            (1, 1, 1),
+            (63, 64, 4),
+            (65, 130, 9),
+            (300, 200, 40),
+        ] {
+            let (a, b) = (some(n, of), some(k, of));
+            assert_eq!(in_common(&a, &b).0, slowly(&a, &b), "{n} {k} {of}");
+        }
+        let (a, b) = (some(9000, 900), some(9000, 900));
+        assert!(in_common(&a, &b).1 <= 9000 * (9000 / 64 + 1));
     }
 }
