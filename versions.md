@@ -118,45 +118,50 @@ sec. 3.2.
 
 ### 3.5 Carrying comments
 
-**Finding the old review.** Keep an index beside the reviews, mapping canonical
+Built: `commands/markup.rs` keeps the keys, `engine/anchors.rs` finds the
+places, `markupStore.ts` (`prepareCarry`) moves the comments.
+
+**Finding the old review.** `paths.json` beside the reviews maps each canonical
 path to the key last used there. On load, if the current key has no review and
-the index names another, that one is the candidate. Copy it forward under the
-new key; leave the old file alone.
+the index names another, that one is the candidate. It is copied forward under
+the new key; the old file is left alone.
 
 **Is it the same document?** A path can be reused for something unrelated
-(`download.pdf`). Carry automatically when at least half of the quoted comments
-are found in the new text. Otherwise leave the review empty and show "Comments
-from an earlier file at this path", with _Bring over_.
+(`download.pdf`). Comments are carried automatically when at least half of the
+quoted ones are found in the new text, or, on a live reload, when the text being
+read is found in it. Otherwise the review is left empty and the drawer says
+"Comments from an earlier file at this path", with _Bring over_.
 
 **Placing a comment.** In order, taking the first that gives one clear answer:
 
 1. The exact quote, ignoring case, whitespace, ligatures and line-end hyphens.
 2. Several exact matches: the one whose surrounding words agree, then the one
    nearest the old position.
-3. A close match: the quote's words aligned against a window near the old
-   position, accepted above a similarity threshold set by the tests.
+3. The passage between the same surrounding words, or a close match, when it is
+   alike enough and nothing else nearly is.
 4. Otherwise unplaced.
 
-A wrong placement is worse than an unplaced one, so ties are unplaced.
+A wrong placement is worse than an unplaced one, so ties are unplaced. An
+unplaced comment is looked for again at every reload.
 
-**Model changes** (`markup/types.ts`), all optional so old reviews still read:
+**Model changes** (`markup/types.ts`), both optional so old reviews still read:
 
-- `anchor.before`, `anchor.after`: about 40 characters either side of the
-  quote, recorded when the comment is written and refreshed when it is placed.
-- `anchor.near`: for a region comment, the nearest text above and below. A
-  region without it stays on its page only if that page's text is unchanged;
-  otherwise it is unplaced.
-- `unplaced: true`: the anchor is the last known one. Nothing is drawn on the
-  page. `parseMarkup` must keep these fields.
+- `anchor.place`: what the anchor is known by. For words, their text and about 40
+  characters either side; for a region, the lines above and below it. Recorded
+  when the comment is written, renewed when it is placed, and filled in from the
+  old document just before a reload when it is missing.
+- `unplaced: true` on the comment: the anchor is the last known one. Nothing is
+  drawn on the page.
 
 **In the drawer:** an _Unplaced_ group at the end, shown only when non-empty,
-with the old quote and _Place on selection_. Exporting says how many comments
-are unplaced and puts them in the letter, not on a page.
+with the old quote and _Place on selection_. An exported PDF leaves them out and
+says how many; _Copy as text_ lists them.
 
-**Timing hazard.** Review saves are delayed by 500 ms and compute the key from
-the file at that moment. A save that fires after a recompile would store old
-anchors under the new key. The reload must settle pending saves under the old
-key first, so `markup_save` takes the key the review was loaded under.
+**Timing.** Review saves are delayed by 500 ms. `markup_save` takes the key the
+review was loaded under, and a reload writes the review under the old key before
+anything moves. The reload waits up to a few seconds for the places; on a longer
+document the comments are unplaced until they arrive. A comment being written
+holds the reload back.
 
 ### 3.6 Not carried in phase 1
 
