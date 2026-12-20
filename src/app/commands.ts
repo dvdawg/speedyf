@@ -52,6 +52,7 @@ import {
 import { flashStatus } from '../stores/statusMessage';
 import { PROJECT_COMMANDS } from '../features/projects/projectCommands';
 import { NOTE_EXPORT_COMMANDS } from '../features/extensions/noteExportCommands';
+import { COMPARE_COMMANDS } from '../features/compare/compareCommands';
 import { MARKUP_COMMANDS } from '../features/markup/markupCommands';
 import { SIGN_COMMANDS } from '../features/sign/signCommands';
 import { PREPARE_COMMANDS } from '../features/prepare/prepareCommands';
@@ -664,6 +665,7 @@ const ALL_COMMANDS: readonly Command[] = [
   // A project's notepad, exported: noteExportCommands.ts.
   ...NOTE_EXPORT_COMMANDS,
   // Reviewing a paper with the Markup extension: markupCommands.ts.
+  ...COMPARE_COMMANDS,
   ...MARKUP_COMMANDS,
   // Visual signatures: signCommands.ts.
   ...SIGN_COMMANDS,
