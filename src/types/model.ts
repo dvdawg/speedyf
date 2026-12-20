@@ -164,6 +164,8 @@ export interface DocMeta {
   estimatedSize: [number, number];
   /** Password protection, as the engine read it on open. */
   protection?: ProtectionInfo;
+  /** The engine has the whole file in memory (types/engine.ts). */
+  held?: boolean;
 }
 
 export type FitMode = 'custom' | 'fit-page' | 'fit-width';

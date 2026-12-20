@@ -20,16 +20,11 @@ import type { Comparison } from '../../types/engine';
 import { engine, isEngineError } from '../../lib/transport/engine';
 import { activeTab, tabsStore, type TabRecord } from '../../stores/tabsStore';
 import { askPassword, showError } from '../../stores/modalStore';
-import { settings } from '../../stores/settings';
 import { flashStatus } from '../../stores/statusMessage';
 import { countLabel, placeChanges, type PlacedChange } from './geometry';
 
 /** How long the offer to look stays, as a reload's own offer does. */
 const OFFER_MS = 20_000;
-/** A document larger than this is read from its file as it goes, and that
- * file is the new version now (CacheBudgets.held_file in the engine). */
-const HELD_LIMIT = 64 * 1024 * 1024;
-const HELD_LIMIT_LOW = 16 * 1024 * 1024;
 
 export type Which = 'held' | 'file';
 
@@ -68,6 +63,10 @@ interface Session {
   setCurrent: (v: number | null) => void;
   only: Accessor<boolean>;
   setOnly: (v: boolean) => void;
+  /** what is being compared with */
+  old: Accessor<OldVersion | null>;
+  /** what came of it, once known */
+  result: Accessor<Comparison | null>;
   changes: Accessor<PlacedChange[]>;
   /** the comparison being worked out, named "old:new" */
   asking: { of: string; answer: Promise<Comparison | null> } | null;
@@ -87,11 +86,16 @@ function sessionOf(tab: TabRecord): Session {
     const [failed, setFailed] = createSignal(false);
     const [current, setCurrent] = createSignal<number | null>(null);
     const [only, setOnly] = createSignal(false);
-    const changes = createMemo(() => {
+    const old = () => (shown() === 'held' ? held() : shown() === 'file' ? file() : null);
+    // Of the two documents on show, and no others.
+    const result = createMemo(() => {
       const f = found();
-      const doc = tab.documentStore.state;
-      if (!f || !shown() || f.newDoc !== doc.docId) return [];
-      return placeChanges(f.result, doc.pages);
+      const { docId } = tab.documentStore.state;
+      return f && f.newDoc === docId && f.oldDoc === old()?.docId ? f.result : null;
+    });
+    const changes = createMemo(() => {
+      const r = result();
+      return r ? placeChanges(r, tab.documentStore.state.pages) : [];
     });
     return {
       held,
@@ -108,6 +112,8 @@ function sessionOf(tab: TabRecord): Session {
       setCurrent,
       only,
       setOnly,
+      old,
+      result,
       changes,
       asking: null,
       dispose,
@@ -132,20 +138,10 @@ export const pickedFile = (tab: TabRecord): OldVersion | null => sessionOf(tab).
 export const changesOf = (tab: TabRecord): PlacedChange[] => sessionOf(tab).changes();
 export const currentChange = (tab: TabRecord): number | null => sessionOf(tab).current();
 
-export function oldVersion(tab: TabRecord): OldVersion | null {
-  const s = sessionOf(tab);
-  const which = s.shown();
-  return which === null ? null : which === 'held' ? s.held() : s.file();
-}
+export const oldVersion = (tab: TabRecord): OldVersion | null => sessionOf(tab).old();
 
 /** The comparison on show, or null while it is worked out. */
-export function comparisonOf(tab: TabRecord): Comparison | null {
-  const s = sessionOf(tab);
-  const f = s.found();
-  return f && f.newDoc === tab.documentStore.state.docId && f.oldDoc === oldVersion(tab)?.docId
-    ? f.result
-    : null;
-}
+export const comparisonOf = (tab: TabRecord): Comparison | null => sessionOf(tab).result();
 
 /** Why there are no changes to show, in plain words; null when there are. */
 export function nothingToShow(tab: TabRecord): string | null {
@@ -183,8 +179,16 @@ export function setChangesOnly(tab: TabRecord, only: boolean): void {
  * one kept before goes. */
 export async function holdVersion(tab: TabRecord): Promise<boolean> {
   const doc = tab.documentStore.state;
-  const { docId, path } = doc;
+  const { docId } = doc;
   const s = sessionOf(tab);
+  if (!doc.held) {
+    // Read from its file as it goes, and that file is the new version now.
+    if (s.shown() === 'held') stopComparing(tab);
+    close(s.held());
+    s.setHeld(null);
+    void engine.close(docId).catch(() => undefined);
+    return false;
+  }
   const sizes = doc.pages.reduce<[number, number][]>((all, p) => {
     if (p.srcIndex !== null) all[p.srcIndex] = [p.widthPt, p.heightPt];
     return all;
@@ -199,26 +203,18 @@ export async function holdVersion(tab: TabRecord): Promise<boolean> {
   };
   close(s.held());
   s.setHeld(old);
-  const drop = () => {
+  try {
+    // What the tab had asked for of it is no longer wanted.
+    const generation = await engine.bumpGeneration(docId);
+    if (s.held()?.docId !== docId) return false;
+    s.setHeld({ ...old, generation });
+    return true;
+  } catch {
     if (s.held()?.docId !== docId) return false;
     if (s.shown() === 'held') stopComparing(tab);
     s.setHeld(null);
     close(old);
     return false;
-  };
-  try {
-    // What the tab had asked for of it is no longer wanted.
-    const [generation, file] = await Promise.all([
-      engine.bumpGeneration(docId),
-      path ? engine.fileMetadata(path) : null,
-    ]);
-    if (s.held()?.docId !== docId) return false;
-    const limit = settings.lowMemory ? HELD_LIMIT_LOW : HELD_LIMIT;
-    if (!file || file.sizeBytes > limit) return drop();
-    s.setHeld({ ...old, generation });
-    return true;
-  } catch {
-    return drop();
   }
 }
 

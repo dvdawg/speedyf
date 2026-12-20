@@ -14,6 +14,7 @@ import { recordJump } from '../viewer/navHistory';
 import {
   changesOf,
   changesOnly,
+  comparisonOf,
   currentChange,
   onArrive,
   setChangesOnly,
@@ -81,7 +82,10 @@ export async function reveal(
   to: number | null = null,
   quick = false
 ): Promise<void> {
-  const current = begin(tab);
+  const latest = begin(tab);
+  const comparison = comparisonOf(tab);
+  // Nothing of one comparison is opened over another.
+  const current = () => latest() && comparisonOf(tab) === comparison;
   const { zoom, viewport } = tab;
   const id = openingId(tab, placed.id);
   const doc = tab.documentStore.state;

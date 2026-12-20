@@ -12,6 +12,9 @@ export interface DocMeta {
   estimatedSize: [number, number];
   /** Password protection; absent from fixtures that predate it. */
   protection?: ProtectionInfo;
+  /** The engine has the whole file in memory, so the document stays what it
+   * is when the file is written over. */
+  held?: boolean;
 }
 
 export interface TextRunDto {

@@ -192,6 +192,8 @@ export interface DocState {
   docId: number;
   path: string | null;
   name: string;
+  /** In the engine's memory whole, whatever becomes of the file (DocMeta). */
+  held: boolean;
   pages: PageEntry[];
   annotations: Record<PageId, Annotation[]>;
   formEdits: Record<string, string>;
@@ -226,6 +228,7 @@ const emptyState = (): DocState => ({
   docId: -1,
   path: null,
   name: '',
+  held: false,
   pages: [],
   annotations: {},
   formEdits: {},
@@ -737,6 +740,7 @@ export function createDocumentStore(opts?: { historyLimit?: number }): DocumentS
       docId: meta.docId,
       path: meta.path,
       name: meta.name,
+      held: meta.held ?? false,
       pages,
       protection: meta.protection ?? null,
       searchIndex: { indexed: 0, total: meta.pageCount, done: false },
