@@ -8,6 +8,7 @@
 //! (src/app/appMenu.ts); Rust only installs a bare menu for the moment before
 //! the first window has loaded.
 use std::path::Path;
+#[cfg(target_os = "macos")]
 use tauri::Manager;
 
 /// What the title bar says about the window's active document: whether it

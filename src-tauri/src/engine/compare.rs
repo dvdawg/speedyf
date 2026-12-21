@@ -1153,12 +1153,8 @@ fn join_rewritten(x: &Text, m: &mut Match, y: &Text) {
             if after[l] != Some(r) || (grown[l], grown[r]) != (l_grown, r_grown) {
                 continue;
             }
-            for i in edits[l].a.end..edits[r].a.start {
-                m.a[i] = None;
-            }
-            for j in edits[l].b.end..edits[r].b.start {
-                m.b[j] = None;
-            }
+            m.a[edits[l].a.end..edits[r].a.start].fill(None);
+            m.b[edits[l].b.end..edits[r].b.start].fill(None);
             edits[l].a.end = edits[r].a.end;
             edits[l].b.end = edits[r].b.end;
             grown[l] += 1;
