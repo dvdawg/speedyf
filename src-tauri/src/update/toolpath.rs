@@ -94,6 +94,7 @@ pub(crate) fn shell_path(shell: &Path, flags: &[&str], limit: Duration) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::time::{Duration, Instant};
 
     #[test]
