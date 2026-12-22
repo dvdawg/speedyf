@@ -87,6 +87,11 @@
   outline: none;
 }
 
+/* Still clickable, so the click can say why it is unavailable. */
+.sign-menu-item[aria-disabled='true'] {
+  color: var(--ink-faint);
+}
+
 /* A saved signature shows as itself, on the page colour it will sit on. */
 .sign-menu-saved {
   height: 40px;

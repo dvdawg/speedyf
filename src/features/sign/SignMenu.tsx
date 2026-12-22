@@ -20,7 +20,7 @@ import {
 import { openCertDialog } from './certificate/certStore';
 import type { SignatureRole } from './art';
 import SignatureArtView from './SignatureArtView';
-import { fillActive, toggleFill } from './fillStore';
+import { fillActive, fillDenied, toggleFill } from './fillStore';
 import './sign.css';
 
 /** A pen nib over a signature line. */
@@ -134,7 +134,11 @@ export function SignMenu() {
             role="menuitemcheckbox"
             class="sign-menu-item sign-menu-check"
             aria-checked={fillActive()}
-            title="Type, tick and date a printed form that has no fields"
+            aria-disabled={!fillActive() && fillDenied() !== null}
+            title={
+              (!fillActive() && fillDenied()) ||
+              'Type, tick and date a printed form that has no fields'
+            }
             onClick={() => {
               toggleFill();
               setSignMenuOpen(false);

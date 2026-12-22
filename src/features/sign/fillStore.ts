@@ -10,6 +10,9 @@ import type { Blank } from '../../types/engine';
 import type { MarkKind, PageId } from '../../types/model';
 import { engine } from '../../lib/transport/engine';
 import { setActiveTool, toolState } from '../annotations/toolStore';
+import { activeTab } from '../../stores/tabsStore';
+import { deniedReason } from '../protect/permissions';
+import { flashStatus } from '../../stores/statusMessage';
 
 export type FillMode = 'text' | 'date' | MarkKind;
 
@@ -56,10 +59,23 @@ export function setFillMode(mode: FillMode) {
 
 export const fillActive = () => toolState.active === 'fill';
 
+/** Why the active document cannot be filled, or null when it can. What Fill
+ * types becomes annotations, so a file that forbids them forbids Fill. */
+export function fillDenied(): string | null {
+  return deniedReason(activeTab()?.documentStore.state.protection, 'annotate');
+}
+
 /** Pick up the Fill tool (in text mode), or put it down. */
 export function toggleFill(mode: FillMode = 'text') {
   if (fillActive() && fillState.mode === mode) {
     setActiveTool('select');
+    return;
+  }
+  // Refused here rather than at the first keystroke: otherwise the tool comes
+  // on, outlines every blank, and then quietly drops everything typed.
+  const denied = fillDenied();
+  if (denied) {
+    flashStatus(denied);
     return;
   }
   setFillState('mode', mode);
