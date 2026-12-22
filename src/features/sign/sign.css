@@ -36,10 +36,9 @@
   display: inline-flex;
 }
 
+/* Fixed, from a portal: the toolbar row clips anything absolute inside it. */
 .sign-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
+  position: fixed;
   z-index: var(--z-popover);
   width: 232px;
   padding: 4px;

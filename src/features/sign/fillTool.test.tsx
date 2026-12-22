@@ -6,7 +6,7 @@
  * stamp. Detection itself is covered in src-tauri/src/engine/blanks.rs, the
  * geometry in fill.test.ts.
  */
-import { cleanup, fireEvent, render } from '@solidjs/testing-library';
+import { cleanup, fireEvent, render, screen } from '@solidjs/testing-library';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Blank } from '../../types/engine';
 import type * as engineModule from '../../lib/transport/engine';
@@ -280,7 +280,8 @@ it('stamps today in the format the setting names', async () => {
 it('is in the Sign menu', async () => {
   const view = mount();
   fireEvent.click(view.getByRole('button', { name: 'Fill & Sign: signatures and printed forms' }));
-  fireEvent.click(view.getByRole('menuitemcheckbox', { name: 'Fill printed form' }));
+  // The menu is portalled out of the toolbar row, which clips it.
+  fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Fill printed form' }));
   expect(toolState.active).toBe('fill');
 });
 
@@ -316,7 +317,7 @@ it('stays on when picked from the Sign menu', async () => {
   fireEvent.pointerDown(signBtn);
   fireEvent.click(signBtn);
   await tick();
-  const item = view.getByRole('menuitemcheckbox', { name: /Fill printed form/ });
+  const item = screen.getByRole('menuitemcheckbox', { name: /Fill printed form/ });
   fireEvent.pointerDown(item);
   fireEvent.click(item);
   await tick();
