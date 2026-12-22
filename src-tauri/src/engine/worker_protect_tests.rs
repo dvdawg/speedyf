@@ -759,6 +759,12 @@ fn inserted_pages_outlive_the_file_they_came_from() {
         (0, true),
         (0, false),
     ] {
+        // A file read from disk, not held in memory, stays open, and Windows
+        // will not delete an open file. Its panic would poison PDFium's
+        // shared lock and fail every PDFium test after it.
+        if gone && limit == 0 && cfg!(windows) {
+            continue;
+        }
         let mut state = quiet(&pdfium);
         state.hold_limit = limit;
         let (src, other) = (dir.path().join("paper.pdf"), dir.path().join("cover.pdf"));
