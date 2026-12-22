@@ -283,3 +283,43 @@ it('is in the Sign menu', async () => {
   fireEvent.click(view.getByRole('menuitemcheckbox', { name: 'Fill printed form' }));
   expect(toolState.active).toBe('fill');
 });
+
+it('will not pick up Fill on a file that forbids annotations', async () => {
+  const view = mount();
+  view.tab.documentStore.setProtectionInfo({
+    encrypted: true,
+    revision: 6,
+    method: 'AES-256',
+    openPassword: false,
+    ownerUnlocked: false,
+    permissions: {
+      print: 'high',
+      copy: false,
+      edit: false,
+      annotate: false,
+      fillForms: false,
+      assemble: false,
+      accessibility: true,
+    },
+    signatures: 0,
+  });
+  toggleFill();
+  await tick();
+  expect(toolState.active).toBe('select');
+  expect(view.container.querySelectorAll('.fill-blank')).toHaveLength(0);
+});
+
+it('stays on when picked from the Sign menu', async () => {
+  const view = mount();
+  await tick();
+  const signBtn = view.getByRole('button', { name: /Fill & Sign: signatures/ });
+  fireEvent.pointerDown(signBtn);
+  fireEvent.click(signBtn);
+  await tick();
+  const item = view.getByRole('menuitemcheckbox', { name: /Fill printed form/ });
+  fireEvent.pointerDown(item);
+  fireEvent.click(item);
+  await tick();
+  await tick();
+  expect(toolState.active).toBe('fill');
+});
