@@ -54,6 +54,11 @@ const cmd = (id: string, extra?: Partial<Extract<MenuNode, { kind: 'command' }>>
   id,
   ...extra,
 });
+/** A label as the native menu must be given it. The menu library reads `&`
+ * as a Windows access-key marker and drops it on every platform, which made
+ * "Fill & Sign" read "Fill  Sign"; a doubled `&&` is its literal ampersand. */
+export const nativeLabel = (text: string): string => text.replace(/&/g, '&&');
+
 const sep: MenuNode = { kind: 'separator' };
 const native = (item: NativeItem): MenuNode => ({ kind: 'native', item });
 const submenu = (text: string, items: readonly MenuNode[], role?: 'window' | 'help'): MenuNode => ({

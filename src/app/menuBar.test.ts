@@ -7,6 +7,7 @@ import {
   menuBar,
   menuCommandIds,
   menuText,
+  nativeLabel,
   toAccelerator,
   type MenuNode,
 } from './menuBar';
@@ -172,5 +173,12 @@ describe('item state', () => {
       commandById('search.findInDocument')!,
     ].find((c) => c.enabled(noTab));
     expect(runnable ?? undefined).toBe(expected);
+  });
+});
+
+describe('nativeLabel', () => {
+  it('keeps an ampersand the native menu would otherwise drop', () => {
+    expect(nativeLabel('Fill & Sign')).toBe('Fill && Sign');
+    expect(nativeLabel('Open')).toBe('Open');
   });
 });

@@ -30,7 +30,14 @@ import { quickOpenOpen } from '../features/palette/quickOpenStore';
 import { windowTransferPending } from '../features/windows/windowController';
 import { openPathOutcome } from '../features/document/tabsController';
 import { type CommandCtx } from './commands';
-import { commandToRun, itemState, menuBar, type ItemState, type MenuNode } from './menuBar';
+import {
+  commandToRun,
+  itemState,
+  menuBar,
+  nativeLabel,
+  type ItemState,
+  type MenuNode,
+} from './menuBar';
 import { recentMenuEntries } from './recentMenu';
 
 type CommandNode = Extract<MenuNode, { kind: 'command' }>;
@@ -120,7 +127,7 @@ export async function installAppMenu(ctx: () => CommandCtx): Promise<() => void>
         const items = (
           await Promise.all(node.items.map((child) => build(child, node.text)))
         ).filter((item): item is NativeMenuItem => item !== null);
-        const sub = await Submenu.new({ text: node.text, items });
+        const sub = await Submenu.new({ text: nativeLabel(node.text), items });
         if (node.role === 'window') windowsMenu = sub;
         if (node.role === 'help') helpMenu = sub;
         return sub;
@@ -129,7 +136,7 @@ export async function installAppMenu(ctx: () => CommandCtx): Promise<() => void>
         const state = itemState(node, ctx(), typing(), parent);
         if (!state) return null;
         const options: MenuItemOptions = {
-          text: state.text,
+          text: nativeLabel(state.text),
           enabled: state.enabled,
           action: () => choose(node, ctx()),
           ...(state.accelerator ? { accelerator: state.accelerator } : {}),
@@ -158,7 +165,8 @@ export async function installAppMenu(ctx: () => CommandCtx): Promise<() => void>
         if (!next) return;
         const previous = entry.state;
         entry.state = next;
-        if (next.text !== previous.text) void entry.item.setText(next.text).catch(() => undefined);
+        if (next.text !== previous.text)
+          void entry.item.setText(nativeLabel(next.text)).catch(() => undefined);
         if (next.enabled !== previous.enabled) {
           void entry.item.setEnabled(next.enabled).catch(() => undefined);
         }
@@ -189,7 +197,7 @@ export async function installAppMenu(ctx: () => CommandCtx): Promise<() => void>
         for (const entry of entries) {
           items.push(
             await MenuItem.new({
-              text: entry.text,
+              text: nativeLabel(entry.text),
               action: () => void openRecent(entry.path),
             })
           );
