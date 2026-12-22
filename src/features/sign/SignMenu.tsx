@@ -4,6 +4,7 @@
 import { startPreparing } from '../prepare/prepareStore';
 import { For, onCleanup, Show, createEffect, createSignal } from 'solid-js';
 import { Portal } from 'solid-js/web';
+import { anchorBelow } from '../../components/toolbarPopover';
 import IconButton from '../../components/IconButton';
 import { IconTrash } from '../../components/icons';
 import { activeTab } from '../../stores/tabsStore';
@@ -106,10 +107,7 @@ export function SignMenu() {
   const MENU_WIDTH = 232;
 
   createEffect(() => {
-    if (!signState.menuOpen || !wrap) return;
-    const r = wrap.getBoundingClientRect();
-    const left = Math.max(8, Math.min(r.left, window.innerWidth - MENU_WIDTH - 8));
-    setAnchor({ top: r.bottom + 4, left });
+    if (signState.menuOpen && wrap) setAnchor(anchorBelow(wrap, MENU_WIDTH));
   });
 
   // Dismiss on a press anywhere else, or Escape.

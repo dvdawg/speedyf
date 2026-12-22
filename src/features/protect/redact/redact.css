@@ -46,10 +46,9 @@
   display: inline-flex;
 }
 
+/* Fixed, from a portal: the toolbar row clips anything absolute inside it. */
 .redact-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
+  position: fixed;
   z-index: var(--z-popover);
   width: 236px;
   padding: 4px;

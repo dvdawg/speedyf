@@ -2,6 +2,8 @@
  * the selected text, find and redact, applying, and removing hidden
  * information. Beside the annotation tools, quiet until opened. */
 import { createEffect, createSignal, onCleanup, Show } from 'solid-js';
+import { Portal } from 'solid-js/web';
+import { anchorBelow } from '../../../components/toolbarPopover';
 import IconButton from '../../../components/IconButton';
 import { activeTab } from '../../../stores/tabsStore';
 import { hasSelection } from '../../../stores/selectionStore';
@@ -29,6 +31,8 @@ export const IconRedact = () => (
   </svg>
 );
 
+const MENU_WIDTH = 236;
+
 export function RedactMenu() {
   const [open, setOpen] = createSignal(false);
   const store = () => activeTab()?.documentStore;
@@ -39,11 +43,19 @@ export function RedactMenu() {
   };
   const armed = () => store()?.state.scrub.applyRedactions === true;
   let wrap: HTMLDivElement | undefined;
+  let menu: HTMLDivElement | undefined;
+  const [anchor, setAnchor] = createSignal({ top: 0, left: 0 });
+
+  createEffect(() => {
+    if (open() && wrap) setAnchor(anchorBelow(wrap, MENU_WIDTH));
+  });
 
   createEffect(() => {
     if (!open()) return;
     const outside = (e: PointerEvent) => {
-      if (wrap && e.target instanceof Node && !wrap.contains(e.target)) setOpen(false);
+      if (!(e.target instanceof Node)) return;
+      if (wrap?.contains(e.target) || menu?.contains(e.target)) return;
+      setOpen(false);
     };
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
@@ -73,67 +85,75 @@ export function RedactMenu() {
         <IconRedact />
       </IconButton>
       <Show when={open() && loaded()}>
-        <div class="redact-menu" role="menu" aria-label="Redact">
-          <button
-            type="button"
-            role="menuitemcheckbox"
-            class="redact-menu-item"
-            aria-checked={toolState.active === 'redact'}
-            title="Drag over text to mark whole words, or over anything else to mark an area (hold Alt for an area)"
-            onClick={() => run(() => toggleTool('redact'))}
+        <Portal>
+          <div
+            ref={menu}
+            class="redact-menu"
+            role="menu"
+            aria-label="Redact"
+            style={{ top: `${anchor().top}px`, left: `${anchor().left}px` }}
           >
-            Mark for redaction
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            class="redact-menu-item"
-            disabled={!hasSelection()}
-            onClick={() => run(() => markSelection())}
-          >
-            Mark selected text
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            class="redact-menu-item"
-            onClick={() => run(() => openRedactPanel())}
-          >
-            Find and redact...
-          </button>
-          <div class="redact-menu-separator" role="separator" />
-          <Show
-            when={!armed()}
-            fallback={
-              <button
-                type="button"
-                role="menuitem"
-                class="redact-menu-item"
-                onClick={() => run(() => cancelApply())}
-              >
-                Do not apply redactions
-              </button>
-            }
-          >
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              class="redact-menu-item"
+              aria-checked={toolState.active === 'redact'}
+              title="Drag over text to mark whole words, or over anything else to mark an area (hold Alt for an area)"
+              onClick={() => run(() => toggleTool('redact'))}
+            >
+              Mark for redaction
+            </button>
             <button
               type="button"
               role="menuitem"
               class="redact-menu-item"
-              disabled={marks() === 0}
-              onClick={() => run(() => applyRedactions())}
+              disabled={!hasSelection()}
+              onClick={() => run(() => markSelection())}
             >
-              Apply {marks() > 0 ? `${marks()} ` : ''}redaction{marks() === 1 ? '' : 's'}...
+              Mark selected text
             </button>
-          </Show>
-          <button
-            type="button"
-            role="menuitem"
-            class="redact-menu-item"
-            onClick={() => run(() => openSanitize())}
-          >
-            Remove hidden information...
-          </button>
-        </div>
+            <button
+              type="button"
+              role="menuitem"
+              class="redact-menu-item"
+              onClick={() => run(() => openRedactPanel())}
+            >
+              Find and redact...
+            </button>
+            <div class="redact-menu-separator" role="separator" />
+            <Show
+              when={!armed()}
+              fallback={
+                <button
+                  type="button"
+                  role="menuitem"
+                  class="redact-menu-item"
+                  onClick={() => run(() => cancelApply())}
+                >
+                  Do not apply redactions
+                </button>
+              }
+            >
+              <button
+                type="button"
+                role="menuitem"
+                class="redact-menu-item"
+                disabled={marks() === 0}
+                onClick={() => run(() => applyRedactions())}
+              >
+                Apply {marks() > 0 ? `${marks()} ` : ''}redaction{marks() === 1 ? '' : 's'}...
+              </button>
+            </Show>
+            <button
+              type="button"
+              role="menuitem"
+              class="redact-menu-item"
+              onClick={() => run(() => openSanitize())}
+            >
+              Remove hidden information...
+            </button>
+          </div>
+        </Portal>
       </Show>
     </div>
   );
