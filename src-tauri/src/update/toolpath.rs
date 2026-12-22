@@ -105,6 +105,9 @@ mod tests {
         assert_eq!(parse_marked("__SPEEDYF_PATH____SPEEDYF_PATH__"), None);
     }
 
+    // A colon-separated PATH is the Unix shape; a Windows drive letter
+    // ("C:") splits it, and its separator is not '/'.
+    #[cfg(unix)]
     #[test]
     fn with_cargo_bin_appends_once() {
         let home = tempfile::tempdir().unwrap();

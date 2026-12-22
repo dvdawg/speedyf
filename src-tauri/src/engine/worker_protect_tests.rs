@@ -731,12 +731,21 @@ fn a_copy_is_saved_of_the_version_that_is_open() {
     assert!(matches!(refused, Err(AppError::Changed)), "{refused:?}");
     assert!(!copy.exists());
 
-    std::fs::remove_file(&src).unwrap();
-    save_as(&mut state, also_held, highlight_plan(), &copy).expect("saves a copy");
-    assert_eq!(
-        page_texts(&pdfium, &copy, Some("owner")).unwrap(),
-        PAGE_TEXT
-    );
+    // The file deleted outright. Only where that can happen: Windows refuses
+    // to delete a file another handle has open, and `not_held` has one. The
+    // panic it raised here poisoned PDFium's shared lock and failed every
+    // PDFium test after it.
+    #[cfg(unix)]
+    {
+        std::fs::remove_file(&src).unwrap();
+        save_as(&mut state, also_held, highlight_plan(), &copy).expect("saves a copy");
+        assert_eq!(
+            page_texts(&pdfium, &copy, Some("owner")).unwrap(),
+            PAGE_TEXT
+        );
+    }
+    #[cfg(not(unix))]
+    let _ = also_held;
 }
 
 #[test]
