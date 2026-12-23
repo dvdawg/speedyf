@@ -188,6 +188,14 @@ pub fn extract_lines(
     assemble_lines(&glyphs)
 }
 
+/// A character's size in points: the nominal size times its text matrix.
+/// Some producers (Quartz, forms) set text at 1 pt and scale it, which
+/// PDFium reports as size 1.
+pub(crate) fn char_font_size(b: &dyn PdfiumLibraryBindings, tp: FPDF_TEXTPAGE, index: i32) -> f32 {
+    let scale = char_matrix(b, tp, index).map_or(1.0, |m| (m.c * m.c + m.d * m.d).sqrt());
+    b.FPDFText_GetFontSize(tp, index) as f32 * scale
+}
+
 /// A character's text matrix (text matrix times CTM), if PDFium has one.
 pub(crate) fn char_matrix(
     b: &dyn PdfiumLibraryBindings,

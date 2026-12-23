@@ -234,7 +234,7 @@ pub fn extract_page(
     for i in 0..n {
         let u = b.FPDFText_GetUnicode(tp, i);
         let ch = char::from_u32(u).unwrap_or(' ');
-        sizes[i as usize] = b.FPDFText_GetFontSize(tp, i) as f32;
+        sizes[i as usize] = crate::engine::layout_text::char_font_size(b, tp, i);
         let font = font_name_at(b, tp, i);
         math[i as usize] = *math_by_font
             .entry(font)

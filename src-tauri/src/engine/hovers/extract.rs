@@ -65,7 +65,7 @@ pub fn extract(
     let mut glyphs = Vec::with_capacity(count as usize);
     for index in 0..count {
         let ch = char::from_u32(b.FPDFText_GetUnicode(tp, index)).unwrap_or(' ');
-        let size = b.FPDFText_GetFontSize(tp, index) as f32;
+        let size = crate::engine::layout_text::char_font_size(b, tp, index);
         let (name, flags) = font_info(b, tp, index);
         let name = strip_subset_prefix(&name).to_string();
         let weight = b.FPDFText_GetFontWeight(tp, index);
