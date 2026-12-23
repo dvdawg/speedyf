@@ -353,15 +353,15 @@ fn any_overlap(a: &[Rect], b: &[Rect]) -> bool {
         .any(|ra| b.iter().any(|rb| overlap_area(*ra, *rb) > 0.0))
 }
 
-/// Whether a link annotation covers a span: a third of the span's area, or
-/// of the link's, is under the other.
+/// Whether a link annotation covers a span: a third of the span's area is
+/// under it. A link on only the number of "Eq. (2)" (cleveref) leaves the
+/// span, so the words around the number preview too; over the number the
+/// link's own hotspot answers.
 fn covered_by_link(span: &HoverSpanDto, links: &[Rect]) -> bool {
     span.rects.iter().any(|r| {
-        links.iter().any(|l| {
-            let shared = overlap_area(*r, *l);
-            let smaller = (r[2] * r[3]).min(l[2] * l[3]).max(0.01);
-            shared >= 0.33 * smaller
-        })
+        let area = (r[2] * r[3]).max(0.01);
+        let shared: f32 = links.iter().map(|l| overlap_area(*r, *l)).sum();
+        shared >= 0.33 * area
     })
 }
 
@@ -614,6 +614,13 @@ mod tests {
         let mark = result.spans[&0][2].rects[0];
         let spans = page_spans(0, Some(&result), None, &[], &[mark]);
         assert!(spans.iter().all(|s| s.kind != "footnote"));
+        // A link on only the number of "Eq. (2)" (cleveref): the span stays,
+        // for the words around it.
+        let eq = result.spans[&0][1].rects[0];
+        assert_eq!(result.spans[&0][1].kind, "equation");
+        let number = [eq[0] + eq[2] - 8.0, eq[1], 4.0, eq[3]];
+        let spans = page_spans(0, Some(&result), None, &[], &[number]);
+        assert!(spans.iter().any(|s| s.kind == "equation"));
     }
 
     #[test]
