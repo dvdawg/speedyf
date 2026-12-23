@@ -745,6 +745,8 @@ pub fn is_math_font_name(name: &str) -> bool {
             "EUFM", "EUSM", "EUEX", "RSFS", "CMBSY", "STMARY", "ESINT", "MTEXTRA", "MT-EXTRA",
             // MathTime (Springer, and RMTMI in some LaTeX journals).
             "MTMI", "MTSY", "MTEX", "RMTMI",
+            // txfonts and newtxmath (rtxmi, rntxmi7, txsys, txmia, txexs).
+            "TXMI", "TXSY", "TXEX", "RTXMI", "RTXBMI", "RNTXMI", "NTXMI", "NTXSY", "NTXEX",
         ]
         .iter()
         .any(|family| upper.starts_with(family))
