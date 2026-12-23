@@ -180,6 +180,22 @@ describe('HoverSpanLayer', () => {
     expect(citationStore.enter).not.toHaveBeenCalled();
   });
 
+  it('hands over to a link inside the span without closing its preview', async () => {
+    const { space, citationStore } = mount();
+    await settle();
+    pointer(space, 'pointermove', ON_SPAN);
+    expect(citationStore.enter).toHaveBeenCalledTimes(1);
+    const link = document.createElement('button');
+    link.className = 'citation-hotspot';
+    space.appendChild(link);
+    pointer(link, 'pointermove', ON_SPAN);
+    expect(citationStore.leave).not.toHaveBeenCalled();
+    expect(space.classList.contains('is-over-hover-span')).toBe(false);
+    // Back off the link onto the span's words: the span previews again.
+    pointer(space, 'pointermove', ON_SPAN);
+    expect(citationStore.enter).toHaveBeenCalledTimes(2);
+  });
+
   it('keyboard focus previews at once', async () => {
     const { view, citationStore } = mount();
     await settle();

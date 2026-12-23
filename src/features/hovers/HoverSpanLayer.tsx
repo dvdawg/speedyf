@@ -102,6 +102,19 @@ export default function HoverSpanLayer(props: Props) {
     };
 
     const onMove = (event: PointerEvent) => {
+      // Onto a link inside the span ("Eq. (2)" linking only its number):
+      // the link's own enter has taken the preview over, and leaving here
+      // would close what it opened.
+      if (
+        current !== null &&
+        event.buttons === 0 &&
+        event.target instanceof Element &&
+        event.target.closest('.citation-hotspot') !== null
+      ) {
+        current = null;
+        space.classList.remove('is-over-hover-span');
+        return;
+      }
       // A drag is a selection, or a stroke: no previews while it lasts.
       if (event.buttons !== 0 || owned(event) || !spans()?.length) {
         setCurrent(null);
