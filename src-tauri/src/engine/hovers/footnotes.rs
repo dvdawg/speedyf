@@ -276,7 +276,10 @@ fn raised_runs(page: &Page, zone_lines: &[usize], title_bottom: Option<f32>) -> 
         if start == line.start {
             continue;
         }
-        if page.any_math(start, end) {
+        // Above the abstract a mark set in mathematics ($^{a,1,*}$) is an
+        // affiliation's or a note's; its target there is checked strictly.
+        let title = title_bottom.is_some_and(|bottom| line.bottom > bottom);
+        if !title && page.any_math(start, end) {
             continue;
         }
         // Attached to what it marks: a word, or the punctuation after one.
@@ -292,7 +295,7 @@ fn raised_runs(page: &Page, zone_lines: &[usize], title_bottom: Option<f32>) -> 
         if before == ' ' || (before.is_ascii_digit() && !letters_only) {
             continue;
         }
-        if page.glyph_at(start - 1).is_some_and(|g| g.math) {
+        if !title && page.glyph_at(start - 1).is_some_and(|g| g.math) {
             continue;
         }
         if before.is_alphabetic() {
@@ -324,7 +327,6 @@ fn raised_runs(page: &Page, zone_lines: &[usize], title_bottom: Option<f32>) -> 
         if !ok || elements.is_empty() {
             continue;
         }
-        let title = title_bottom.is_some_and(|bottom| line.bottom > bottom);
         out.push(Raised {
             elements,
             list,
@@ -776,6 +778,38 @@ mod tests {
         assert_eq!(marks.len(), 1);
         assert_eq!(marks[0].0, "1");
         assert!(marks[0].1 > 690.0);
+    }
+
+    #[test]
+    fn title_marks_set_in_mathematics_still_point_at_affiliations() {
+        // newtx and txfonts set $^{1,*}$ in math fonts.
+        let math_script = Style {
+            size: 7.0,
+            font: 4,
+            bold: false,
+            math: true,
+        };
+        let mut b = Builder::new();
+        b.line(740.0, BOLD, "A Title of the Paper");
+        let end = b.text(150.0, 720.0, BODY, "Alice Author");
+        b.text(end, 723.5, math_script, "1");
+        b.newline();
+        let after = b.text(150.0, 697.5, math_script, "1");
+        b.text(
+            after,
+            694.0,
+            SMALL,
+            "Department of Physics, University of A.",
+        );
+        b.newline();
+        b.line(660.0, BOLD, "Abstract");
+        let end = b.text(72.0, 640.0, BODY, "The energy E");
+        b.text(end, 643.5, math_script, "2");
+        b.newline();
+        let found = find_footnotes(&b.page(), None);
+        let marks: Vec<&str> = found.iter().map(|f| f.mark.as_str()).collect();
+        assert_eq!(marks, vec!["1"]);
+        assert!(found[0].jump.1 > 690.0);
     }
 
     #[test]
