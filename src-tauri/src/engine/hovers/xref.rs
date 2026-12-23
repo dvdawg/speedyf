@@ -1407,11 +1407,12 @@ fn display_content(page: &Page, line: usize, from: usize, to: usize) -> bool {
 
 /// A line holding nothing but a tag, level with a display line that ends
 /// well before it (right tag) or starts well after it (left tag): the tag of
-/// a multi-line display, centred between its lines.
+/// a multi-line display, centred between its lines. Or the tag of a display
+/// too wide to hold it, set on a line of its own just under it (amsmath).
 fn lone_tag_beside_display(page: &Page, line: usize, right: bool) -> bool {
     let tag = &page.lines[line];
     let em = tag.em();
-    page.lines.iter().enumerate().any(|(index, other)| {
+    let level = page.lines.iter().enumerate().any(|(index, other)| {
         index != line
             && other.is_display()
             && (other.baseline - tag.baseline).abs() <= 1.6 * em
@@ -1419,6 +1420,27 @@ fn lone_tag_beside_display(page: &Page, line: usize, right: bool) -> bool {
                 other.x1 <= tag.x0 - 1.2 * em
             } else {
                 other.x0 >= tag.x1 + 1.2 * em
+            }
+    });
+    level || display_over_dropped_tag(page, line, right).is_some()
+}
+
+/// The display line a tag on a line of its own was dropped from: just above
+/// it and reaching to it, the display too wide for the tag beside it.
+fn display_over_dropped_tag(page: &Page, line: usize, right: bool) -> Option<usize> {
+    let tag = &page.lines[line];
+    let em = tag.em();
+    page.lines.iter().position(|other| {
+        other != tag
+            && !other.flags.furniture
+            && other.is_display()
+            && other.bottom > tag.top - 0.6 * em
+            && other.bottom < tag.top + 0.5 * em
+            && other.bottom > tag.bottom
+            && if right {
+                other.x1 > tag.x0 - 1.2 * em && tag.x1 >= other.x1 - 0.5 * em
+            } else {
+                other.x0 < tag.x1 + 1.2 * em && tag.x0 <= other.x0 + 0.5 * em
             }
     })
 }
@@ -1938,6 +1960,17 @@ fn display_region(
             && centre <= tag_line.top + 0.5 * em
         {
             row = union(row, line_rect(other));
+        }
+    }
+    // A tag dropped under its display: the display is its row, whatever
+    // words ("max", "exp") the overfull line holds.
+    let lone_tag = parse_equation(&page.text, tag_line.start, false)
+        .is_some_and(|parsed| parsed.end == tag_line.end);
+    if lone_tag && row == line_rect(tag_line) {
+        let above = display_over_dropped_tag(page, line, true)
+            .or_else(|| display_over_dropped_tag(page, line, false));
+        if let Some(above) = above {
+            row = union(row, line_rect(&page.lines[above]));
         }
     }
     let mut region = row;
@@ -2463,6 +2496,28 @@ mod tests {
         });
         let found: Vec<&str> = defs.iter().map(|d| d.label.as_str()).collect();
         assert_eq!(found, vec!["12"]);
+    }
+
+    #[test]
+    fn a_tag_dropped_under_an_overfull_display() {
+        let (_, defs) = definitions(|b| {
+            b.line(700.0, BODY, "We have the relation");
+            // An overfull display: from x 90 to 520, past where the tag sits.
+            let wide = format!("x={}", "y+".repeat(42));
+            b.text(90.0, 680.0, MATH, &wide);
+            b.newline();
+            b.text(500.0, 669.0, BODY, "(14)");
+            b.newline();
+            b.line(655.0, BODY, "and so on, as running text continues here.");
+        });
+        let found: Vec<&str> = defs.iter().map(|d| d.label.as_str()).collect();
+        assert_eq!(found, vec!["14"]);
+        let region = defs[0].region;
+        assert!(
+            region[0] < 100.0,
+            "the preview misses the display: {region:?}"
+        );
+        assert!(region[1] + region[3] > 685.0, "{region:?}");
     }
 
     /// A two-column page (columns 54-290 and 306-560) under a full-width
