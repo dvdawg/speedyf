@@ -297,7 +297,7 @@ fn shared_text_fields_save_multiline_values_and_can_be_cleared() {
         let b = pdfium.bindings();
         let doc = b.FPDF_LoadDocument(output.to_str().unwrap(), None);
         assert!(!doc.is_null());
-        let mut info = Box::pin(form_fill_info());
+        let mut info = std::pin::pin!(form_fill_info());
         let form = b.FPDFDOC_InitFormFillEnvironment(doc, info.as_mut().get_mut());
         let mut states = Vec::new();
         for index in 0..2 {
@@ -370,7 +370,7 @@ fn button_states(pdfium: &Pdfium, path: &Path) -> Vec<bool> {
     let b = pdfium.bindings();
     let doc = b.FPDF_LoadDocument(path.to_str().expect("path"), None);
     assert!(!doc.is_null(), "reopen for verification");
-    let mut info = Box::pin(form_fill_info());
+    let mut info = std::pin::pin!(form_fill_info());
     let form = b.FPDFDOC_InitFormFillEnvironment(doc, info.as_mut().get_mut());
     assert!(!form.is_null(), "no form-fill environment");
     let page = b.FPDF_LoadPage(doc, 0);

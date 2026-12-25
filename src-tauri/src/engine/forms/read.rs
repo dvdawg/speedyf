@@ -65,7 +65,7 @@ pub fn read_form(
 
     // PDFium retains this pointer until ExitFormFillEnvironment(), so the
     // callback table must stay pinned for the complete scan.
-    let mut info = Box::pin(form_fill_info());
+    let mut info = std::pin::pin!(form_fill_info());
     let form = b.FPDFDOC_InitFormFillEnvironment(raw, info.as_mut().get_mut());
     if form.is_null() {
         return FormDto {
