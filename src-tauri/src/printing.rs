@@ -51,6 +51,34 @@ pub struct PrintJobDto {
     pub range: Option<String>,
     /// Chosen values for the options above, as (key, value).
     pub options: Vec<(String, String)>,
+    /// What the queue calls the job: the document's name, where the file
+    /// handed to `lp` is only a temp path.
+    #[serde(default)]
+    pub title: Option<String>,
+}
+
+/// Longest job title passed on, in bytes: CUPS keeps a job name to 255.
+const MAX_TITLE_BYTES: usize = 240;
+
+/// A job title as `lp` gets it: free text, since it is one argument and
+/// no shell sees it, but on one line and of a sane length. None when
+/// nothing printable is left.
+fn job_title(title: &str) -> Option<String> {
+    let words = title.split(char::is_control).collect::<Vec<_>>().join(" ");
+    let mut clean = String::new();
+    for c in words
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+    {
+        if clean.len() + c.len_utf8() > MAX_TITLE_BYTES {
+            break;
+        }
+        clean.push(c);
+    }
+    let clean = clean.trim_end().to_string();
+    (!clean.is_empty()).then_some(clean)
 }
 
 /// A CUPS name: letters, digits, and the three punctuation marks CUPS allows.
@@ -208,6 +236,11 @@ pub fn lp_arguments(job: &PrintJobDto, path: &Path) -> AppResult<Vec<String>> {
         "-n".to_string(),
         job.copies.to_string(),
     ];
+
+    if let Some(title) = job.title.as_deref().and_then(job_title) {
+        args.push("-t".to_string());
+        args.push(title);
+    }
 
     if let Some(range) = &job.range {
         if !is_page_range(range) {
@@ -384,6 +417,7 @@ mod tests {
             copies: 1,
             range: None,
             options: Vec::new(),
+            title: None,
         }
     }
 
@@ -478,6 +512,38 @@ mod tests {
                 path.to_string_lossy().into_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn names_the_job_after_the_document() {
+        let path = print_path();
+        let mut j = job("Office_Laser");
+        j.title = Some("freya_paper.pdf".into());
+        let args = lp_arguments(&j, &path).expect("valid job");
+        assert_eq!(args[4..6], ["-t".to_string(), "freya_paper.pdf".into()]);
+        assert_eq!(args.last(), Some(&path.to_string_lossy().into_owned()));
+    }
+
+    #[test]
+    fn keeps_a_job_title_on_one_line() {
+        assert_eq!(
+            job_title("  Draft\n2 - notes\t(v3).pdf "),
+            Some("Draft 2 - notes (v3).pdf".into())
+        );
+        assert_eq!(job_title("-o x=y"), Some("-o x=y".into()));
+        assert_eq!(job_title(" \n\t"), None);
+        assert_eq!(job_title(&"a".repeat(500)).map(|t| t.len()), Some(240));
+        // Cut on a character, never inside one.
+        assert_eq!(job_title(&"\u{e9}".repeat(200)).map(|t| t.len()), Some(240));
+    }
+
+    #[test]
+    fn leaves_an_untitled_job_unnamed() {
+        let path = print_path();
+        let mut j = job("Office_Laser");
+        j.title = Some("\n".into());
+        let args = lp_arguments(&j, &path).expect("valid job");
+        assert!(!args.contains(&"-t".to_string()), "{args:?}");
     }
 
     #[test]

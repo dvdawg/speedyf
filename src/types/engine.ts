@@ -70,6 +70,8 @@ export interface PrintJob {
   range: string | null;
   /** chosen values as [key, value] */
   options: [string, string][];
+  /** what the print queue calls the job: the document's name */
+  title: string;
 }
 
 /** A figure, table or algorithm, with a crop of the artwork above its caption. */

@@ -206,7 +206,10 @@ export async function submitPrint(
   if (!path || state.submitting) return;
   setState('submitting', true);
   try {
-    await engine.submitPrint({ printer, copies, range, options }, path);
+    // The file handed to the printer is a temp copy: name the job after
+    // the document, as the window does, or the queue shows the temp path.
+    const title = untrack(() => state.source?.documentStore.state.name) ?? '';
+    await engine.submitPrint({ printer, copies, range, options, title }, path);
     await closePrint();
   } catch (e) {
     setState('submitting', false);
