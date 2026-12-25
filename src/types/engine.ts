@@ -808,6 +808,9 @@ export interface Graph {
   external: number;
   /** nodes whose text is not indexed yet, so their citations are unknown */
   unindexed: number;
+  /** for a project with a folder: node id to the subfolder its main file
+   * is in (first level under the project's folder) */
+  folders?: Record<string, string>;
 }
 
 /** Records the engine suspects are one work. */

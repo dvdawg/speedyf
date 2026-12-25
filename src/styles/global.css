@@ -6827,6 +6827,15 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   stroke-opacity: 0.07;
 }
 
+/* A dot's own edge to its hub: fainter than the edges among hubs. */
+.graph-edge.is-stub {
+  stroke-opacity: 0.14;
+}
+
+.graph-canvas.has-focus .graph-edge.is-stub {
+  stroke-opacity: 0.05;
+}
+
 /* The selection's own edges: what it cites solid in the accent, what
    cites it dashed in the text colour. Dash and colour both differ, so
    neither alone carries the meaning. */
@@ -6872,6 +6881,12 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
   stroke: var(--ink);
 }
 
+/* An item beside its hub, at rest: a small filled dot, no outline. */
+.graph-node.is-satellite .graph-node-dot {
+  fill: color-mix(in srgb, var(--ink-muted) 45%, transparent);
+  stroke: none;
+}
+
 .graph-node.is-selected .graph-node-dot {
   fill: var(--accent);
   stroke: var(--accent);
@@ -6910,7 +6925,7 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 }
 
 /* With a selection, what is not part of it steps back. */
-.graph-canvas.has-focus .graph-node:not(.is-selected, .is-neighbour, .is-hover) {
+.graph-canvas.has-focus .graph-node:not(.is-selected, .is-neighbour, .is-hover, .is-fanned) {
   opacity: 0.32;
 }
 
@@ -7534,6 +7549,54 @@ body.is-dragging .projects-row.is-project:hover .projects-row-count {
 
 .graph-view-menu-label {
   white-space: nowrap;
+}
+
+/* Folders: one column of boxes, the count after each name. */
+.graph-folder-menu {
+  grid-template-columns: max-content;
+  gap: 2px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.graph-folder-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--control-md);
+  color: var(--ink);
+}
+
+.graph-folder-row input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.graph-folder-count {
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.graph-folder-all {
+  justify-self: start;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent-ink);
+  font: inherit;
+  cursor: default;
+}
+
+.graph-folder-all:disabled {
+  color: var(--ink-faint);
+}
+
+.graph-folder-all:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .graph-view-menu-row {

@@ -10,7 +10,7 @@
  * across scopes and is gone where there is no graph, and the "also in" tag
  * that tells a row in two projects from one in one.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from '@solidjs/testing-library';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@solidjs/testing-library';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LabelSide } from './graphLayout';
 
@@ -346,7 +346,55 @@ describe('GraphView', () => {
     fireEvent.click(nodeFor(container, 'n12'));
     // n12 cites n0, n1 and n2: it and all three are labelled.
     expect(labelled(container)).toEqual(expect.arrayContaining(['n12', 'n0', 'n1', 'n2']));
-    expect(labelled(container)).not.toContain('n13');
+    // Its hub's other dots fan out round the hub, labelled where there is room.
+    expect(nodeFor(container, 'n13').classList.contains('is-fanned')).toBe(true);
+    expect(nodeFor(container, 'n13').classList.contains('is-satellite')).toBe(false);
+  });
+
+  it('narrows to the ticked subfolders of a folder project, and back', async () => {
+    libraryGraph.mockResolvedValueOnce({
+      ...GRAPH,
+      folders: { a: 'ternary', b: 'ternary', g: 'fission', c: 'fission' },
+    });
+    const { container } = await drawn();
+    fireEvent.click(screen.getByRole('button', { name: 'Folders' }));
+    const menu = screen.getByRole('dialog', { name: 'Folders' });
+    const ternary = within(menu).getByRole('checkbox', { name: /ternary/ });
+    fireEvent.click(ternary);
+    await waitFor(() => expect(nodes(container)).toHaveLength(2));
+    expect(nodeFor(container, 'g')).toBeFalsy();
+    expect(await screen.findByText(/Only ternary/)).toBeTruthy();
+    // Both ticked: everything again, and the note names them.
+    fireEvent.click(within(menu).getByRole('checkbox', { name: /fission/ }));
+    await waitFor(() => expect(nodes(container)).toHaveLength(3));
+    expect(screen.getByText(/Only fission, ternary/)).toBeTruthy();
+    fireEvent.click(within(menu).getByRole('button', { name: 'Show all' }));
+    expect(screen.queryByText(/Only /)).toBeNull();
+  });
+
+  it('offers no Folders without subfolders', async () => {
+    await drawn();
+    expect(screen.queryByRole('button', { name: 'Folders' })).toBeNull();
+  });
+
+  it('past HUB_FROM linked items, draws the rest as dots beside their hubs', async () => {
+    libraryGraph.mockResolvedValueOnce(bigGraph(LABEL_ALL + 20));
+    const { container } = await drawn(LABEL_ALL + 20);
+    // n0..n2 are the hubs; every other item is a small dot by one.
+    expect(nodeFor(container, 'n0').classList.contains('is-satellite')).toBe(false);
+    expect(nodeFor(container, 'n20').classList.contains('is-satellite')).toBe(true);
+    const dot = nodeFor(container, 'n20').querySelector('.graph-node-dot')!;
+    expect(Number(dot.getAttribute('r'))).toBeLessThan(3);
+    // At rest only each dot's own edge to its hub is drawn among dots.
+    const stubs = container.querySelectorAll('.graph-edge.is-stub');
+    expect(stubs.length).toBe(LABEL_ALL + 20 - 3);
+    // A dot is not dragged: its hub carries it.
+    const before = nodeFor(container, 'n20').getAttribute('transform');
+    const node = nodeFor(container, 'n20');
+    fireEvent.pointerDown(node, { button: 0, pointerId: 1, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 160, clientY: 140 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 160, clientY: 140 });
+    expect(nodeFor(container, 'n20').getAttribute('transform')).toBe(before);
   });
 
   it('past the threshold, labels more than the few most cited when they are many', async () => {

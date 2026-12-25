@@ -123,6 +123,15 @@ import { DRAG_THRESHOLD } from './pointerDrag';
 import { projectsStore } from './projectsStore';
 import { citedWithLabel, citedWithText, withGhostId } from './CitedWith';
 import ViewMenu from './GraphViewMenu';
+import FolderMenu from './GraphFolderMenu';
+import {
+  HUB_FROM,
+  cloudRadius,
+  fanOffset,
+  layoutHubs,
+  planHubs,
+  satelliteOffset,
+} from './graphHubs';
 import {
   boundsOf,
   fitTransform as frame,
@@ -147,6 +156,10 @@ const RADIUS_MIN = 3.5;
 const RADIUS_MAX = 7.5;
 /** A missing work's dot: small, whoever cites it. */
 const GHOST_RADIUS = 4;
+/** An item drawn beside its hub, at rest: a small filled dot. */
+const SATELLITE_RADIUS = 2.2;
+/** From this zoom a hub's dots get labels too, room permitting. */
+const SATELLITE_LABEL_ZOOM = 1.6;
 /** Every node answers clicks within this radius, however small its dot is
  * drawn. Ghosts have no fill, and an unfilled circle only takes clicks on
  * its outline, which made missing works nearly impossible to hit. */
@@ -311,6 +324,8 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
   const [dismissed, setDismissed] = createSignal<string | null>(null);
   /** Where the user put a node, in layout space (pixels at zoom 1). */
   const [moved, setMoved] = createStore<Record<string, Point>>({});
+  /** The subfolders ticked in the Folders menu; none ticked shows all. */
+  const [folderPick, setFolderPick] = createSignal<ReadonlySet<string>>(new Set());
   /** Full records read for the hover card, for the life of the view. */
   const [papers, setPapers] = createSignal<ReadonlyMap<string, Paper | null>>(new Map());
   let canvas: HTMLDivElement | undefined;
@@ -372,6 +387,7 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
       stopSettle();
       arriving = true;
       setMoved(reconcile(loadPositions(key)));
+      setFolderPick(new Set<string>());
       setDismissed(null);
       dropCard();
       void load();
@@ -439,7 +455,21 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
   });
 
   /* ---- derived ---- */
-  const allNodes = () => graph()?.nodes ?? [];
+  const folderOf = () => graph()?.folders ?? {};
+  /** The project's subfolders with their item counts, by name. */
+  const folderCounts = createMemo(() => {
+    const counts = new Map<string, number>();
+    for (const name of Object.values(folderOf())) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return [...counts].sort((a, b) => a[0].localeCompare(b[0]));
+  });
+  /** The graph's items, narrowed to the ticked subfolders when any are. */
+  const allNodes = createMemo(() => {
+    const nodes = graph()?.nodes ?? [];
+    const pick = folderPick();
+    if (pick.size === 0) return nodes;
+    const of = folderOf();
+    return nodes.filter((n) => pick.has(of[n.id] ?? ''));
+  });
   const edges = createMemo<GraphEdge[]>(() => {
     const known = new Set(allNodes().map((n) => n.id));
     return (graph()?.edges ?? []).filter(
@@ -582,15 +612,71 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     return (e: GraphEdge) => set.has(`${e.to}\u0000${e.from}`);
   });
 
+  /* ---- hubs: a large graph drawn round its most cited items ---- */
+  /** Null for a graph small enough to draw whole, or around a focus. */
+  const plan = createMemo(() => {
+    if (focus() || shown().length < HUB_FROM) return null;
+    return planHubs(
+      shown().map((n) => n.id),
+      edges(),
+      degrees().into
+    );
+  });
+  const isSatellite = (id: string) => plan()?.anchor.has(id) ?? false;
+  /** The hub whose dots are fanned out: the emphasised hub, or the hub
+   * of an emphasised dot. */
+  const fanHub = (): string | null => {
+    const p = plan();
+    const f = focusId();
+    if (!p || !f) return null;
+    if (p.members.has(f)) return f;
+    return p.anchor.get(f) ?? null;
+  };
+  const isFanned = (id: string) => {
+    const hub = fanHub();
+    return hub !== null && plan()?.anchor.get(id) === hub;
+  };
+  /** A dot drawn full size: in hand, hovered, lit, fanned or found. */
+  const isProminent = (id: string) =>
+    store.state.selectedId === id ||
+    hot() === id ||
+    neighbourFlag[id] === true ||
+    isFanned(id) ||
+    findFlag[id] === 'match';
+  /** The radius drawn: a dot at rest is small, whatever it is cited. */
+  const dotRadius = (id: string) =>
+    isSatellite(id) && !isProminent(id) ? SATELLITE_RADIUS : radius(id);
+  const hubRadius = (id: string) => {
+    const max = maxIn();
+    if (max === 0) return RADIUS_MIN;
+    return RADIUS_MIN + (RADIUS_MAX - RADIUS_MIN) * Math.sqrt((degrees().into.get(id) ?? 0) / max);
+  };
+  /** How far a hub's dots reach, and room for its label beside them. */
+  const hubReach = (id: string) => cloudRadius(plan()?.members.get(id)?.length ?? 0, hubRadius(id));
+
   const radius = (id: string) => {
     if (isGhost(id)) return GHOST_RADIUS;
+    if (isSatellite(id)) return RADIUS_MIN;
     const max = maxIn();
     if (max === 0) return RADIUS_MIN;
     return RADIUS_MIN + (RADIUS_MAX - RADIUS_MIN) * Math.sqrt((degrees().into.get(id) ?? 0) / max);
   };
   /** What a node's drawing covers around its centre: the halo to the left,
    * the dot, the gap and the label to the right. */
-  const boxOf = (id: string): NodeBox => ({
+  const boxOf = (id: string): NodeBox => {
+    const p = plan();
+    if (p?.members.has(id)) {
+      const cloud = hubReach(id);
+      const label = radius(id) + LABEL_GAP + labelWidth(labelText().get(id) ?? '');
+      return {
+        left: cloud,
+        right: Math.max(cloud, label),
+        height: Math.max(LABEL_HEIGHT, 2 * cloud),
+      };
+    }
+    return plainBox(id);
+  };
+  const plainBox = (id: string): NodeBox => ({
     left: radius(id) + 4,
     // A ghost's label shows only on hover, over whatever is there; at rest
     // it is a dot, and the layout spaces it as one.
@@ -606,6 +692,32 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
   const roomAspect = () => Math.round((room().width / room().height) * 10) / 10;
   const layout = createMemo(() => {
     const centre = focus()?.paperId;
+    const p = plan();
+    if (p) {
+      const reach = new Map(p.hubs.map((hub) => [hub, hubReach(hub) + LABEL_HEIGHT] as const));
+      const freeNodes = p.free.map((id) => {
+        const row = rowOf().get(id);
+        return { id, year: row ? (row.year ?? row.yearFloor ?? null) : null, box: plainBox(id) };
+      });
+      const drawn = layoutHubs(
+        p,
+        shown().map((n) => n.id),
+        edges(),
+        reach,
+        freeNodes
+      );
+      const at = (id: string) => drawn.points.get(id) ?? drawn.points.get(p.anchor.get(id) ?? '');
+      const firstCiter = (w: MissingWork) => w.citedBy.map(at).find((q) => q !== undefined);
+      return {
+        points: [
+          ...shown().map((n) => at(n.id) ?? { x: 0, y: 0 }),
+          ...ghosts().map((w) => firstCiter(w) ?? { x: 0, y: 0 }),
+        ],
+        width: drawn.width,
+        height: drawn.height,
+        crossings: { before: 0, after: 0 },
+      };
+    }
     return layoutGraph(
       [
         ...shown().map((n) => ({
@@ -707,7 +819,8 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     let x = 0;
     let y = 0;
     for (const m of members) {
-      const p = basePosition(m);
+      // With hubs a dot is not in the layout: it sits by its hub.
+      const p = plan() ? positionOf(m) : basePosition(m);
       x += p.x;
       y += p.y;
     }
@@ -717,8 +830,33 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
       y: y / members.length + Math.sin(angle) * WITH_REACH,
     };
   };
+  /** A dot beside its hub: round it at rest, on a ring when fanned out.
+   * It follows its hub when the hub is dragged. */
+  const satellitePlace = (id: string): Point => {
+    const p = plan()!;
+    const hub = p.anchor.get(id)!;
+    const h = basePosition(hub);
+    const { width, height } = layout();
+    const s = spread();
+    const away = Math.atan2(h.y - (height / 2) * s.y, h.x - (width / 2) * s.x);
+    const list = p.members.get(hub)!;
+    const rank = list.indexOf(id);
+    if (fanHub() === hub) {
+      // A fan is sized on screen, whatever the zoom.
+      const o = fanOffset(rank, list.length, away);
+      const k = zoom();
+      return { x: h.x + o.x / k, y: h.y + o.y / k };
+    }
+    const o = satelliteOffset(rank, hubRadius(hub), away);
+    return { x: h.x + o.x, y: h.y + o.y };
+  };
   /** Where a node rests, spread, before zoom and pan. */
   const positionOf = (id: string): Point => {
+    if (plan()) {
+      if (isSatellite(id)) return satellitePlace(id);
+      const ghost = ghostOf().get(id);
+      if (ghost) return nearMembers(ghost.citedBy, ghosts().indexOf(ghost));
+    }
     if (moved[id]) return basePosition(id);
     if (withOf().has(id)) return withPlace(id);
     if (suggestedOf().has(id)) return suggestedPlace(id);
@@ -734,6 +872,9 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     const f = 0.3 + 0.7 * s;
     return { x: cx + (u.x - cx) * f, y: cy + (u.y - cy) * f };
   };
+  /** A memo of the zoom alone, so a pan (which changes only x and y)
+   * moves one group transform and recomputes nothing per node. */
+  const zoom = createMemo(() => view().k);
   /** Where each node rests, before zoom: what labels and Fit go by. */
   const rest = createMemo(() => {
     const map = new Map<string, Point>();
@@ -742,7 +883,7 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
   });
   /** A memo of the zoom alone, so a pan (which changes only x and y)
    * moves one group transform and recomputes nothing per node. */
-  const zoom = createMemo(() => view().k);
+
   /** Where each node is drawn, inside the panned group. */
   const screen = createMemo(() => {
     const s = settle();
@@ -778,8 +919,8 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
       const t = Math.hypot(tx, ty) || 1;
       return { x: from.x + (tx / t) * r, y: from.y + (ty / t) * r };
     };
-    const start = toward(a, radius(e.from) + 1);
-    const end = toward(b, radius(e.to) + (arrow ? ARROW + ARROW_GAP + 1 : 1.5));
+    const start = toward(a, dotRadius(e.from) + 1);
+    const end = toward(b, dotRadius(e.to) + (arrow ? ARROW + ARROW_GAP + 1 : 1.5));
     return `M${start.x} ${start.y}Q${cx} ${cy} ${end.x} ${end.y}`;
   };
 
@@ -893,7 +1034,22 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     if (ends.size === 0) return [];
     return list.filter((e) => ends.has(e.from) || ends.has(e.to));
   };
-  const restEdges = createMemo(() => touching(edges()));
+  /** With hubs, at rest: the edges among hubs and free items, and each
+   * dot's own edge to its hub; the rest wait for a selection. */
+  const restEdges = createMemo(() => {
+    const p = plan();
+    if (!p) return touching(edges());
+    const hub = (id: string) => p.anchor.get(id);
+    return touching(
+      edges().filter((e) => {
+        const a = hub(e.from);
+        const b = hub(e.to);
+        if (a === undefined && b === undefined) return true;
+        return a === e.to || b === e.from;
+      })
+    );
+  });
+  const isStub = (e: GraphEdge) => isSatellite(e.from) || isSatellite(e.to);
   const restGhostEdges = createMemo(() => touching(ghostEdges()));
   const restWithEdges = createMemo(() => touching(withEdges()));
   const restSuggestedEdges = createMemo(() => touching(suggestedEdges()));
@@ -921,7 +1077,7 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     for (const [id, p] of resting) {
       const x = p.x * k;
       const y = p.y * k;
-      dots.push({ id, x, y, r: radius(id) });
+      dots.push({ id, x, y, r: dotRadius(id) });
       minX = Math.min(minX, x);
       maxX = Math.max(maxX, x);
       minY = Math.min(minY, y);
@@ -968,7 +1124,7 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
         id,
         x: p.x * k,
         y: p.y * k,
-        r: radius(id),
+        r: dotRadius(id),
         width: labelWidth(isGhost(id) ? labelFor(id) : (texts.get(id) ?? '')),
         force,
         prefer: untrack(() => labelSide[id]) ?? (id === held ? 'right' : undefined),
@@ -996,7 +1152,21 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     }
     // Ghost neighbours stay unlabelled: only the hovered or picked one speaks.
     if (f) for (const id of neighbours().get(f) ?? []) if (!isGhost(id)) add(id, true);
+    // A fan's labels take what room there is, most cited first.
+    const fanned = fanHub();
+    if (fanned) for (const id of plan()?.members.get(fanned) ?? []) add(id, false);
     const mode = prefs().labels;
+    const p = plan();
+    if (p && mode === 'many') {
+      // The hubs and the free items first, most cited first; a hub's dots
+      // join once zoomed in far enough to have room.
+      for (const id of p.hubs) add(id, false);
+      for (const id of p.free) add(id, false);
+      if (k >= SATELLITE_LABEL_ZOOM) {
+        for (const hub of p.hubs) for (const id of p.members.get(hub)!) add(id, false);
+      }
+      return place();
+    }
     // Hover: nothing speaks until hovered or picked.
     if (mode === 'hover') return place();
     // Few: the most cited, whatever the zoom.
@@ -1281,8 +1451,15 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     const n = suggested().length;
     return n === 0 ? 'Nothing to suggest' : `${plural(n, 'suggested item')}, dashed`;
   };
+  const folderNote = () => {
+    const pick = [...folderPick()].sort((a, b) => a.localeCompare(b));
+    if (pick.length === 0) return null;
+    const names = pick.length <= 3 ? pick.join(', ') : `${pick.length} folders`;
+    return `Only ${names}`;
+  };
   const notes = createMemo(() =>
     [
+      folderNote(),
       emptyNote(),
       externalNote(),
       unindexedNote(),
@@ -1323,8 +1500,11 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     pointerFocusing = false;
     let lastX = e.clientX;
     let lastY = e.clientY;
+    // A dot goes where its hub goes: it is clicked, not dragged.
+    const pinnedDot = isSatellite(node.id);
     press(e, element, {
       move: (x, y) => {
+        if (pinnedDot) return;
         if (dragging() === null) {
           setDragging(node.id);
           setHover(null);
@@ -1344,7 +1524,7 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
         lastY = y;
       },
       end: (dragged) => {
-        if (!dragged) return;
+        if (!dragged || pinnedDot) return;
         markDragged();
         setDragging(null);
         persist();
@@ -1520,6 +1700,34 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
     window.addEventListener('pointerdown', onDown, true);
     onCleanup(() => window.removeEventListener('pointerdown', onDown, true));
   });
+
+  /* ---- the Folders popover ---- */
+  const [foldersOpen, setFoldersOpen] = createSignal(false);
+  let foldersButton: HTMLButtonElement | undefined;
+  let foldersEl: HTMLDivElement | undefined;
+  const closeFolders = (refocus = true) => {
+    setFoldersOpen(false);
+    if (refocus) foldersButton?.focus();
+  };
+  createEffect(() => {
+    if (!foldersOpen()) return;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (target && (foldersEl?.contains(target) || foldersButton?.contains(target))) return;
+      closeFolders(false);
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    onCleanup(() => window.removeEventListener('pointerdown', onDown, true));
+  });
+  /** Offered for a project whose items sit in more than one subfolder. */
+  const offerFolders = () => !focus() && folderCounts().length > 1;
+  const pickFolders = (next: ReadonlySet<string>) => {
+    stopViewTween();
+    setFolderPick(next);
+    setDismissed(null);
+    dropCard();
+    fit();
+  };
 
   /** Escape lets go of one thing at a time, the hover card with it: the
    * picked missing work or the selected item, then the focus. A node the
@@ -1709,7 +1917,7 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
                   {(edge) => (
                     <path
                       class="graph-edge"
-                      classList={{ 'is-faded': edgeFaded(edge) }}
+                      classList={{ 'is-faded': edgeFaded(edge), 'is-stub': isStub(edge) }}
                       d={edgePath(edge, false)}
                       data-from={edge.from}
                       data-to={edge.to}
@@ -1767,12 +1975,14 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
               <g class="graph-nodes">
                 <For each={drawnNodes()}>
                   {(node) => {
-                    const r = () => radius(node.id);
+                    const r = () => dotRadius(node.id);
                     const at = () => screen().get(node.id) ?? { x: 0, y: 0 };
                     return (
                       <g
                         class="graph-node"
                         classList={{
+                          'is-satellite': isSatellite(node.id) && !isProminent(node.id),
+                          'is-fanned': isFanned(node.id),
                           'is-selected': isSelected(node.id) && ghostPicked() === null,
                           'is-centre': isCentre(node.id),
                           'is-missing': node.missing,
@@ -2015,6 +2225,23 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
             >
               Reset layout
             </button>
+            <Show when={offerFolders()}>
+              <button
+                ref={foldersButton}
+                type="button"
+                class="graph-control is-text"
+                classList={{ 'is-on': foldersOpen() || folderPick().size > 0 }}
+                aria-haspopup="dialog"
+                aria-expanded={foldersOpen()}
+                title="Draw only the items in some of the project's folders"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setFoldersOpen(!foldersOpen());
+                }}
+              >
+                Folders
+              </button>
+            </Show>
             <button
               ref={viewButton}
               type="button"
@@ -2023,11 +2250,23 @@ export default function GraphView(props: { onMoveFocus?: (dir: -1 | 1) => void }
               aria-haspopup="dialog"
               aria-expanded={menuOpen()}
               title="What the graph shows"
-              onClick={() => setMenuOpen(!menuOpen())}
+              onClick={() => {
+                setFoldersOpen(false);
+                setMenuOpen(!menuOpen());
+              }}
             >
               View
             </button>
           </div>
+          <Show when={foldersOpen() && offerFolders()}>
+            <FolderMenu
+              ref={(el) => (foldersEl = el)}
+              folders={folderCounts()}
+              picked={folderPick()}
+              onPick={pickFolders}
+              onClose={closeFolders}
+            />
+          </Show>
           <Show when={menuOpen()}>
             <ViewMenu
               ref={(el) => (menuEl = el)}
