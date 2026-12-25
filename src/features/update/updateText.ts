@@ -1,4 +1,4 @@
-/** What Install Update says where: the menu item, the status bar item, the
+/** What Check for Updates says where: the menu item, the status bar item, the
  * popover (its commit list, the build's stages and time left), and the
  * word after a restart. Pure, so it is tested without a window. */
 import type {
@@ -30,7 +30,7 @@ export function menuTitle(status: UpdateStatus | null): string {
     case 'ready':
       return 'Restart to Update...';
     default:
-      return 'Install Update...';
+      return 'Check for Updates...';
   }
 }
 
@@ -39,7 +39,7 @@ export function menuTitle(status: UpdateStatus | null): string {
 export const CANT_UPDATE = "This copy of SpeedyF can't install updates.";
 
 /** The Updates row on the Settings page: why this copy can't update, or what
- * Install Update does and where the job stands. */
+ * Check for Updates does and where the job stands. */
 export function settingText(status: UpdateStatus | null): string {
   if (!status?.supported) return status?.unsupportedReason ?? CANT_UPDATE;
   switch (status.phase.kind) {
@@ -50,11 +50,11 @@ export function settingText(status: UpdateStatus | null): string {
     case 'upToDate':
       return 'SpeedyF is up to date.';
     case 'available':
-      return `${capital(newCommits(status.phase.newCommits))} on GitHub. Install Update pulls and builds them.`;
+      return `${capital(newCommits(status.phase.newCommits))} on GitHub. Check for Updates pulls and builds them.`;
     case 'failed':
-      return 'The last update failed. Details says why; Install Update tries again.';
+      return 'The last update failed. Details says why; Check for Updates tries again.';
     default:
-      return 'Pull the newest SpeedyF from GitHub, rebuild it, and restart into it. You can keep working while it builds.';
+      return 'Look for a newer SpeedyF on GitHub, build it in the background, and restart into it when it is ready. You can keep working while it builds.';
   }
 }
 
@@ -70,7 +70,8 @@ export function commitCount(n: number): string {
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** Said once, in the status bar, when the automatic check finds something. */
+/** Said once, in the status bar, when a check finds something it can't
+ * build on its own. */
 export function availableNotice(count: number): string {
   return `A SpeedyF update is available: ${newCommits(count)} on GitHub.`;
 }
@@ -182,6 +183,21 @@ export function secondsLeft(status: UpdateStatus, now: number): number | null {
   const after = p.stages.slice(p.at + 1).reduce((sum, s) => sum + p.est[s], 0);
   return p.est[stage] - p.elapsed + after;
 }
+
+/** How far a running job has got, 0 to 1, by what each stage took last
+ * time: for the status bar's ring. Null when none runs. */
+export function overallProgress(status: UpdateStatus, now: number): number | null {
+  const p = progress(status, now);
+  if (!p) return null;
+  const total = p.stages.reduce((sum, s) => sum + p.est[s], 0);
+  const done = p.stages.slice(0, p.at).reduce((sum, s) => sum + p.est[s], 0);
+  const stage = p.stages[p.at]!;
+  return Math.min(0.99, (done + p.est[stage] * p.fraction) / total);
+}
+
+/** Said once, in the status bar, when an update has been built and waits
+ * for a restart. */
+export const READY_NOTICE = 'A SpeedyF update is ready. Restart to update.';
 
 /** Whether the stage under way is taking longer than it did last time. */
 export function runningLong(status: UpdateStatus, now: number): boolean {
@@ -416,8 +432,11 @@ export function readyLine(status: UpdateStatus): string {
 
 export interface StatusItem {
   label: string;
-  /** A turning ring while it works; the accent dot when it waits on you. */
+  /** A ring while it works, filling as it goes; the accent dot when it
+   * waits on you. */
   mark: 'spinner' | 'dot' | null;
+  /** How full the ring is, 0 to 1; null turns it instead (no job yet). */
+  progress: number | null;
   warn: boolean;
 }
 
@@ -434,26 +453,28 @@ export function statusItem(
       return {
         label: left === null ? 'Updating' : `Updating - ${leftText(left).toLowerCase()}`,
         mark: 'spinner',
+        progress: overallProgress(status, now),
         warn: false,
       };
     }
     case 'available':
-      return { label: 'Update available', mark: 'dot', warn: false };
+      return { label: 'Update available', mark: 'dot', progress: null, warn: false };
     case 'ready':
-      return { label: 'Restart to update', mark: 'dot', warn: false };
+      return { label: 'Restart to update', mark: 'dot', progress: null, warn: false };
     case 'failed':
       return {
         label: failureOf(status).refused ? "Update didn't start" : 'Update failed',
         mark: 'dot',
+        progress: null,
         warn: true,
       };
     case 'upToDate':
-      return open ? { label: 'Up to date', mark: null, warn: false } : null;
+      return open ? { label: 'Up to date', mark: null, progress: null, warn: false } : null;
     case 'cancelled':
-      return open ? { label: 'Update cancelled', mark: null, warn: false } : null;
+      return open ? { label: 'Update cancelled', mark: null, progress: null, warn: false } : null;
     case 'idle':
-      // Between Install and the job's first word.
-      return open ? { label: 'Updating', mark: 'spinner', warn: false } : null;
+      // Between Check for Updates and the job's first word.
+      return open ? { label: 'Updating', mark: 'spinner', progress: null, warn: false } : null;
     default:
       return null;
   }

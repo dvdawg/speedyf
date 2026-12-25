@@ -20,6 +20,7 @@ import {
   segments,
   settingText,
   stageEstimates,
+  overallProgress,
   statusItem,
 } from './updateText';
 
@@ -75,12 +76,12 @@ function compiling(secs: number, extra: Partial<UpdateStatus> = {}): UpdateStatu
 }
 
 describe('the update menu item', () => {
-  it('reads Install Update until something is under way', () => {
-    expect(menuTitle(null)).toBe('Install Update...');
-    expect(menuTitle(status({ kind: 'idle' }))).toBe('Install Update...');
-    expect(menuTitle(status({ kind: 'upToDate' }))).toBe('Install Update...');
+  it('reads Check for Updates until something is under way', () => {
+    expect(menuTitle(null)).toBe('Check for Updates...');
+    expect(menuTitle(status({ kind: 'idle' }))).toBe('Check for Updates...');
+    expect(menuTitle(status({ kind: 'upToDate' }))).toBe('Check for Updates...');
     expect(menuTitle(status({ kind: 'failed', step: 'build', message: 'x' }))).toBe(
-      'Install Update...'
+      'Check for Updates...'
     );
   });
 
@@ -99,9 +100,9 @@ describe('the Updates row in Settings', () => {
     expect(settingText(null)).toBe("This copy of SpeedyF can't install updates.");
   });
 
-  it('says what Install Update does, and where a job stands', () => {
+  it('says what Check for Updates does, and where a job stands', () => {
     expect(settingText(status({ kind: 'idle' }))).toBe(
-      'Pull the newest SpeedyF from GitHub, rebuild it, and restart into it. You can keep working while it builds.'
+      'Look for a newer SpeedyF on GitHub, build it in the background, and restart into it when it is ready. You can keep working while it builds.'
     );
     expect(settingText(status({ kind: 'cancelled' }))).toBe(settingText(status({ kind: 'idle' })));
     expect(settingText(status({ kind: 'running', step: 'build' }))).toBe(
@@ -112,7 +113,7 @@ describe('the Updates row in Settings', () => {
     );
     expect(settingText(status({ kind: 'upToDate' }))).toBe('SpeedyF is up to date.');
     expect(settingText(status({ kind: 'failed', step: 'build', message: 'x' }))).toBe(
-      'The last update failed. Details says why; Install Update tries again.'
+      'The last update failed. Details says why; Check for Updates tries again.'
     );
   });
 });
@@ -126,18 +127,28 @@ describe('the status bar item', () => {
   });
 
   it('turns while it works, with the time left', () => {
-    expect(statusItem(compiling(250), t0)).toEqual({
-      label: 'Updating - 5 min left',
-      mark: 'spinner',
-      warn: false,
-    });
+    const item = statusItem(compiling(250), t0);
+    expect(item).toMatchObject({ label: 'Updating - 5 min left', mark: 'spinner', warn: false });
+    // 70 s of finished stages and 250 of the compile, of 635 in all
+    expect(item?.progress).toBeCloseTo(320 / 635, 3);
     expect(statusItem(status({ kind: 'running', step: 'check' }), t0)?.label).toBe('Updating');
+  });
+
+  it('fills its ring from start to finish, never quite full while it runs', () => {
+    const at = (secs: number) => overallProgress(compiling(secs), t0)!;
+    expect(at(0)).toBeCloseTo(70 / 635, 3);
+    expect(at(400)).toBeGreaterThan(at(100));
+    // past what the compile took last time, it holds short of the end
+    expect(at(5000)).toBeLessThan(1);
+    expect(overallProgress(status({ kind: 'ready', commit: 'abc' }), t0)).toBeNull();
+    expect(statusItem(status({ kind: 'idle' }), t0, true)?.progress).toBeNull();
   });
 
   it('dots what waits on you, and warns of a failure', () => {
     expect(statusItem(status({ kind: 'available', newCommits: 2 }), t0)).toEqual({
       label: 'Update available',
       mark: 'dot',
+      progress: null,
       warn: false,
     });
     expect(statusItem(status({ kind: 'ready', commit: 'abc' }), t0)?.label).toBe(
@@ -146,6 +157,7 @@ describe('the status bar item', () => {
     expect(statusItem(status({ kind: 'failed', step: null, message: 'x' }), t0)).toEqual({
       label: "Update didn't start",
       mark: 'dot',
+      progress: null,
       warn: true,
     });
     expect(
@@ -401,13 +413,13 @@ describe('the word after a restart', () => {
 describe('an update the automatic check found', () => {
   const found = (n: number) => status({ kind: 'available', newCommits: n });
 
-  it('keeps the menu item on Install Update', () => {
-    expect(menuTitle(found(3))).toBe('Install Update...');
+  it('keeps the menu item on Check for Updates', () => {
+    expect(menuTitle(found(3))).toBe('Check for Updates...');
   });
 
   it('shows on the Settings row', () => {
     expect(settingText(found(1))).toBe(
-      '1 new commit on GitHub. Install Update pulls and builds them.'
+      '1 new commit on GitHub. Check for Updates pulls and builds them.'
     );
   });
 

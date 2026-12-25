@@ -28,7 +28,8 @@ vi.mock('../../lib/transport/update', () => ({
 }));
 
 const { default: UpdateItem } = await import('./UpdateItem');
-const { initUpdates, updateState, closeUpdatePanel, installUpdate } = await import('./updateStore');
+const { initUpdates, updateState, closeUpdatePanel, checkForUpdates } =
+  await import('./updateStore');
 
 function status(over: Partial<UpdateStatus>): UpdateStatus {
   return {
@@ -115,13 +116,33 @@ describe('the update item', () => {
     expect(dismiss).not.toHaveBeenCalled();
   });
 
-  it('starts from the popover, not from the menu, when the check found an update', async () => {
+  it('checks and builds from the menu, even when a check found an update', async () => {
     await given(status({ phase: { kind: 'available', newCommits: 2 }, newCommits: 2 }));
     render(() => <UpdateItem />);
-    installUpdate();
-    expect(start).not.toHaveBeenCalled();
+    checkForUpdates();
+    expect(start).toHaveBeenCalledOnce();
+  });
+
+  it('builds what the popover offers', async () => {
+    await given(status({ phase: { kind: 'available', newCommits: 2 }, newCommits: 2 }));
+    render(() => <UpdateItem />);
+    fireEvent.click(screen.getByRole('button', { name: 'Update available' }));
     fireEvent.click(screen.getByRole('button', { name: 'Install' }));
     expect(start).toHaveBeenCalledOnce();
+  });
+
+  it('fills its ring with the build', async () => {
+    await given(
+      status({
+        phase: { kind: 'running', step: 'build' },
+        stage: 'rust',
+        stageStartedAt: Date.now(),
+      })
+    );
+    const { container } = render(() => <UpdateItem />);
+    const fill = container.querySelector('.update-progress-fill');
+    expect(fill?.getAttribute('stroke-dasharray')).toMatch(/^\d+ 100$/);
+    expect(container.querySelector('.update-ring')).toBeNull();
   });
 
   it('offers the restart with what it brings and what the build took', async () => {

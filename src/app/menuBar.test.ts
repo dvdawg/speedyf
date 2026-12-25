@@ -44,7 +44,7 @@ describe('the menu bar', () => {
     expect(missing).toEqual([]);
   });
 
-  it('puts Install Update under About, and Settings in the app menu', () => {
+  it('puts Check for Updates under About, and Settings in the app menu', () => {
     const first = menuBar()[0];
     const items = first?.kind === 'submenu' ? first.items : [];
     const about = items.findIndex((n) => n.kind === 'about');

@@ -1,5 +1,5 @@
-/** Install Update in the status bar: an item while there is something to
- * deal with (a ring and the time left while it builds, the accent dot when
+/** The update in the status bar: an item while there is something to
+ * deal with (a ring filling as it builds, and the time left; the accent dot when
  * it waits on you), and the popover above it. The popover is not modal:
  * clicking away or Escape closes it and the job carries on. A failed job
  * says what went wrong there too. */
@@ -53,7 +53,22 @@ export default function UpdateItem() {
             onClick={() => toggleUpdatePanel()}
           >
             <Show when={it().mark === 'spinner'}>
-              <span class="update-ring" aria-hidden="true" />
+              <Show
+                when={it().progress !== null}
+                fallback={<span class="update-ring" aria-hidden="true" />}
+              >
+                <svg class="update-progress" viewBox="0 0 10 10" aria-hidden="true">
+                  <circle class="update-progress-track" cx="5" cy="5" r="4.25" />
+                  <circle
+                    class="update-progress-fill"
+                    cx="5"
+                    cy="5"
+                    r="4.25"
+                    pathLength="100"
+                    stroke-dasharray={`${Math.round((it().progress ?? 0) * 100)} 100`}
+                  />
+                </svg>
+              </Show>
             </Show>
             <Show when={it().mark === 'dot'}>
               <span class="update-dot" aria-hidden="true" />

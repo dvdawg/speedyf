@@ -70,7 +70,7 @@ describe('the Updates row', () => {
   it('installs an update from the Settings page', async () => {
     await given(status({}));
     render(() => <UpdateSetting />);
-    const button = screen.getByRole('button', { name: 'Install Update...' });
+    const button = screen.getByRole('button', { name: 'Check for Updates...' });
     expect((button as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(button);
     expect(start).toHaveBeenCalledOnce();
@@ -81,7 +81,7 @@ describe('the Updates row', () => {
     const why = 'This is a development build. Pull and rebuild it the usual way.';
     await given(status({ supported: false, unsupportedReason: why }));
     render(() => <UpdateSetting />);
-    const button = screen.getByRole('button', { name: 'Install Update...' });
+    const button = screen.getByRole('button', { name: 'Check for Updates...' });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(why)).toBeTruthy();
   });
@@ -105,15 +105,17 @@ describe('the Updates row', () => {
   it('keeps its button quiet until there is something to act on', async () => {
     await given(status({}));
     render(() => <UpdateSetting />);
-    expect(screen.getByRole('button', { name: 'Install Update...' }).className).toBe(
+    expect(screen.getByRole('button', { name: 'Check for Updates...' }).className).toBe(
       'secondary-btn'
     );
     cleanup();
     await given(status({ phase: { kind: 'available', newCommits: 2 } }));
     render(() => <UpdateSetting />);
-    expect(screen.getByRole('button', { name: 'Install Update...' }).className).toBe('primary-btn');
+    expect(screen.getByRole('button', { name: 'Check for Updates...' }).className).toBe(
+      'primary-btn'
+    );
     expect(
-      screen.getByText('2 new commits on GitHub. Install Update pulls and builds them.')
+      screen.getByText('2 new commits on GitHub. Check for Updates pulls and builds them.')
     ).toBeTruthy();
   });
 

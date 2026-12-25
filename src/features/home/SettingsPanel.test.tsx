@@ -65,11 +65,11 @@ afterEach(() => {
 });
 
 describe('SettingsPanel updates', () => {
-  it('leads the page with Install Update', () => {
+  it('leads the page with Check for Updates', () => {
     const { container } = render(() => <SettingsPanel />);
     const first = container.querySelector('.home-panel-body > .home-setting');
     expect(first?.textContent).toContain('Updates');
-    expect(first?.querySelector('button')?.textContent).toBe('Install Update...');
+    expect(first?.querySelector('button')?.textContent).toBe('Check for Updates...');
   });
 });
 

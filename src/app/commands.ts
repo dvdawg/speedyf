@@ -84,7 +84,7 @@ import type { Paper } from '../types/engine';
 import { canGoBack, canGoForward, goBack, goForward } from '../features/viewer/navHistory';
 import { toggleShortcutSheet } from '../features/shortcuts/shortcutSheetStore';
 import { startPresenting } from '../features/present/presentStore';
-import { installUpdate, updateState } from '../features/update/updateStore';
+import { checkForUpdates, updateState } from '../features/update/updateStore';
 import { CANT_UPDATE, menuTitle } from '../features/update/updateText';
 import { hasRecognizedText } from '../features/ocr/ocrStore';
 
@@ -852,7 +852,7 @@ const ALL_COMMANDS: readonly Command[] = [
   },
   {
     id: 'app.installUpdate',
-    // Install Update..., Update in Progress... or Restart to Update...: the
+    // Check for Updates..., Update in Progress... or Restart to Update...: the
     // menu bar reads this inside an effect, so it follows the job.
     get title() {
       return menuTitle(updateState.status);
@@ -863,7 +863,7 @@ const ALL_COMMANDS: readonly Command[] = [
     get disabledReason() {
       return updateState.status?.unsupportedReason ?? CANT_UPDATE;
     },
-    run: () => installUpdate(),
+    run: () => checkForUpdates(),
   },
   {
     id: 'settings.themeLight',

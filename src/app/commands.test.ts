@@ -161,9 +161,9 @@ describe('command registry', () => {
     }
   });
 
-  it('keeps Install Update disabled until the app says it can update', () => {
+  it('keeps Check for Updates disabled until the app says it can update', () => {
     const update = commandById('app.installUpdate');
-    expect(update?.title).toBe('Install Update...');
+    expect(update?.title).toBe('Check for Updates...');
     expect(update?.enabled(empty)).toBe(false);
   });
 

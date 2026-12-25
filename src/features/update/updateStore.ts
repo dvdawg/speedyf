@@ -7,7 +7,7 @@ import { updateApi, type UpdateStatus } from '../../lib/transport/update';
 import { showError } from '../../stores/modalStore';
 import { settings } from '../../stores/settings';
 import { flashStatus } from '../../stores/statusMessage';
-import { availableNotice, resultNotice } from './updateText';
+import { availableNotice, READY_NOTICE, resultNotice } from './updateText';
 
 /** As many lines as the job keeps. */
 const LOG_LINES = 4000;
@@ -40,8 +40,9 @@ async function reportResult(): Promise<void> {
   else showError(notice.text);
 }
 
-/** A new status. When the automatic check has just found an update, the
- * status bar says so for a while; the "Update available" entry stays. */
+/** A new status. When a check has just found an update it couldn't build,
+ * or a build has just finished, the status bar says so for a while; the
+ * "Update available" or "Restart to update" entry stays. */
 function receive(status: UpdateStatus): void {
   const before = updateState.status?.phase;
   setUpdateState('status', status);
@@ -52,10 +53,14 @@ function receive(status: UpdateStatus): void {
   ) {
     flashStatus(availableNotice(phase.newCommits), { ms: 8_000 });
   }
+  if (phase.kind === 'ready' && before?.kind === 'running') {
+    flashStatus(READY_NOTICE, { ms: 10_000 });
+  }
 }
 
-/** The Settings page's "Check for updates automatically": the check runs in
- * Rust, for every window at once. Off unless the user turned it on. */
+/** The Settings page's "Check for updates automatically": the check (and
+ * the build of what it finds) runs in Rust, for every window at once. Off
+ * unless the user turned it on. */
 export function setAutoCheck(enabled: boolean): void {
   void updateApi.setAuto(enabled).catch(() => undefined);
 }
@@ -88,13 +93,12 @@ export async function initUpdates(): Promise<() => void> {
   return () => stops.forEach((stop) => stop());
 }
 
-/** The menu command: show the popover, and start an update unless one is
- * running or built already, or the automatic check found one (then the
- * popover lists it and its Install starts it). */
-export function installUpdate(): void {
+/** Check for Updates: show the popover, and check GitHub and build what
+ * it finds, unless an update is running or built already. */
+export function checkForUpdates(): void {
   setUpdateState('panelOpen', true);
   const kind = updateState.status?.phase.kind;
-  if (kind === 'running' || kind === 'ready' || kind === 'available') return;
+  if (kind === 'running' || kind === 'ready') return;
   startUpdate();
 }
 

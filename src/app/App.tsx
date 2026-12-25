@@ -147,7 +147,7 @@ export default function App() {
       stopTracking = trackBounds(label);
     })();
 
-    // Install Update: follow the app-wide job, and say how the last install
+    // Check for Updates: follow the app-wide job, and say how the last install
     // went if this launch is the one it reopened.
     let stopUpdates: (() => void) | undefined;
     void initUpdates().then((stop) => {

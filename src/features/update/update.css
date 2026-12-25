@@ -58,6 +58,33 @@
   }
 }
 
+/* A job under way: a ring that fills with its progress, from the top. */
+.update-progress {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  transform: rotate(-90deg);
+}
+
+.update-progress circle {
+  fill: none;
+  stroke-width: 1.5px;
+}
+
+.update-progress-track {
+  stroke: var(--line);
+}
+
+.update-progress-fill {
+  stroke: var(--accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .update-progress-fill {
+    transition: stroke-dasharray 0.9s linear;
+  }
+}
+
 /* Waiting on you: the accent dot, as a selected node in the graph. */
 .update-dot {
   flex: none;
