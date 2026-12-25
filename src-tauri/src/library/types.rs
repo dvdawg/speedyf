@@ -529,6 +529,12 @@ pub struct GraphDto {
     /// citations are not known. The view says so rather than drawing them
     /// as uncited.
     pub unindexed: u32,
+    /// For a project with a folder: each node whose main file sits in a
+    /// subfolder of it, by id, to that subfolder's name (the first level
+    /// under the project's folder). Nodes at the top, or elsewhere, are
+    /// left out.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub folders: std::collections::BTreeMap<String, String>,
 }
 
 /// Records the engine suspects are one work: a preprint and its journal

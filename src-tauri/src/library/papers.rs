@@ -2304,7 +2304,26 @@ impl PaperStore {
             Some(project_id) => self.project_members(project_id)?,
             None => self.in_list_order(self.papers.iter().filter(|p| p.is_paper()).collect()),
         };
-        Ok(self.graph_over(nodes, entries, refs, network).0)
+        let root = match project_id {
+            Some(project_id) => self.projects[self.project_index(project_id)?]
+                .folder
+                .clone(),
+            None => None,
+        };
+        let folders = root
+            .map(|root| {
+                nodes
+                    .iter()
+                    .filter_map(|paper| {
+                        let file = paper.files.first()?;
+                        Some((paper.id.clone(), subfolder_of(&root, &file.path)?))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut graph = self.graph_over(nodes, entries, refs, network).0;
+        graph.folders = folders;
+        Ok(graph)
     }
 
     /// The graph around one paper: it and every item (`is_paper`) within
@@ -2495,6 +2514,7 @@ impl PaperStore {
             external: cap(external),
             unindexed: cap(indexed.iter().filter(|known| !**known).count()),
             nodes: self.rows_in_list_order(nodes),
+            folders: Default::default(),
         };
         (graph, edges)
     }
@@ -2971,6 +2991,17 @@ impl SortKey {
             title: fold(&paper.display_title()),
         }
     }
+}
+
+/// The first-level subfolder of `root` that `file` sits in: "ternary" for
+/// `root/ternary/a.pdf` and `root/ternary/old/b.pdf`; none for a file at
+/// the top of `root` or outside it.
+fn subfolder_of(root: &str, file: &str) -> Option<String> {
+    let rest = std::path::Path::new(file).strip_prefix(root).ok()?;
+    let mut parts = rest.components();
+    let first = parts.next()?;
+    parts.next()?;
+    Some(first.as_os_str().to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
@@ -4656,6 +4687,38 @@ mod tests {
         provider.set_active(Some("dev.speedyf.references@4.0.0".into()));
         let on = cache.load(dir.path(), &entries, provider.active());
         assert_eq!(edges(&on), 4, "and the title, with the provider back");
+    }
+
+    #[test]
+    fn a_folder_project_graph_names_each_items_subfolder() {
+        let mut store = new_store();
+        for path in [
+            "/l/ternary/a.pdf",
+            "/l/ternary/old/b.pdf",
+            "/l/c.pdf",
+            "/elsewhere/d.pdf",
+        ] {
+            store.reconcile_file(&entry(path, None));
+        }
+        let project = store.create_project("P").unwrap();
+        store
+            .set_project_folder(&project.id, Some("/l".into()))
+            .unwrap();
+        let graph = store
+            .citation_graph(
+                Some(&project.id),
+                &[],
+                &DocRefs::default(),
+                &NetworkEdges::default(),
+            )
+            .unwrap();
+        let named: Vec<&str> = graph.folders.values().map(String::as_str).collect();
+        assert_eq!(named, ["ternary", "ternary"]);
+        // The library's graph has no folder to go by.
+        let all = store
+            .citation_graph(None, &[], &DocRefs::default(), &NetworkEdges::default())
+            .unwrap();
+        assert!(all.folders.is_empty());
     }
 
     #[test]
