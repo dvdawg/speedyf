@@ -86,6 +86,35 @@ fn line_text(runs: &[TextRun], first: usize, limit: usize) -> String {
     text
 }
 
+/// Whether `row`, short and at a caption's edge, `gap` under the line
+/// before it, is a line of the caption and not a table's first cell
+/// there. A line alone on its row ends the caption; one with more of its
+/// row beside it (a justified line broken at wide word spaces) is set as
+/// close as the caption's lines before it, `spacing` (the first line
+/// under the head has none to go by). A table's first row sits a caption
+/// skip and a rule below, its cells beside each other.
+fn line_of_its_own(
+    rows: &[TextRun],
+    row: &TextRun,
+    (x0, x1): (f32, f32),
+    h: f32,
+    gap: f32,
+    spacing: Option<f32>,
+) -> bool {
+    let close = match spacing {
+        Some(spacing) => gap <= 1.5 * spacing + 0.15 * h,
+        None => true,
+    };
+    close
+        || !rows.iter().any(|other| {
+            !std::ptr::eq(other, row)
+                && same_row(other, row)
+                && other.x < x1
+                && other.x + other.w > x0
+                && (other.h - h).abs() <= 0.5 * h
+        })
+}
+
 /// Every caption on a page, read from its runs.
 pub fn caption_blocks(runs: &[TextRun]) -> Vec<CaptionBlock> {
     let rows = segments(runs);
@@ -167,6 +196,8 @@ pub fn caption_blocks(runs: &[TextRun]) -> Vec<CaptionBlock> {
         };
         let span_end = head.x + head.w;
         let mut previous = head;
+        // The widest gap between the caption's lines so far.
+        let mut spacing: Option<f32> = None;
         for _ in 0..20 {
             let next = rows
                 .iter()
@@ -183,13 +214,26 @@ pub fn caption_blocks(runs: &[TextRun]) -> Vec<CaptionBlock> {
                         && !is_head(row)
                         // A line of the caption runs most of its width, or
                         // starts at its left edge, or is centred under it;
-                        // a table's first cells under its caption do none.
+                        // a table's first cells under its caption do none,
+                        // or start at its edge with the row's other cells.
                         && (row.w >= 0.5 * head.w
-                            || (row.x - run.x).abs() <= 2.0 * h
-                            || (row.x + row.w / 2.0 - (head.x + head.w / 2.0)).abs() <= 2.0 * h)
+                            || (((row.x - run.x).abs() <= 2.0 * h
+                                || (row.x + row.w / 2.0 - (head.x + head.w / 2.0)).abs()
+                                    <= 2.0 * h)
+                                && (!block.table_like
+                                    || line_of_its_own(
+                                    &rows,
+                                    row,
+                                    (block.x0, span_end),
+                                    h,
+                                    previous.y - top,
+                                    spacing,
+                                ))))
                 })
                 .max_by(|a, b| (a.y + a.h).total_cmp(&(b.y + b.h)));
             let Some(next) = next else { break };
+            let gap = (previous.y - (next.y + next.h)).max(0.0);
+            spacing = Some(spacing.map_or(gap, |s: f32| s.max(gap)));
             block.x0 = block.x0.min(next.x);
             block.x1 = block.x1.max(next.x + next.w);
             block.bottom = block.bottom.min(next.y);
@@ -404,7 +448,7 @@ impl Page<'_> {
                 (1.6 * h).max(10.0)
             };
             if gap > allowed
-                || self.in_other_caption(block, row)
+                || self.in_other_float_caption(block, row, area)
                 || self.is_prose(row, area, 0.7, 8)
             {
                 break;
@@ -422,6 +466,24 @@ impl Page<'_> {
     fn rows_in<'s>(&'s self, area: Interval) -> impl Iterator<Item = &'s TextRun> + 's {
         self.rows.iter().filter(move |r| {
             r.w > 0.0 && r.h > 0.0 && r.x + r.w > area.start + 1.0 && r.x < area.end - 1.0
+        })
+    }
+
+    /// `in_other_caption`, but for a caption that is one of the table's
+    /// cells: a table citing "Fig. 6" in a column sets it after the row's
+    /// first cells, where no float's caption ever starts its line.
+    fn in_other_float_caption(&self, block: &CaptionBlock, row: &TextRun, area: Interval) -> bool {
+        self.blocks.iter().any(|other| {
+            other != block
+                && other.overlaps(row)
+                && !self.runs.iter().any(|r| {
+                    let first_line = (r.y + r.h).min(other.top) - r.y.max(other.top - other.line_h)
+                        > 0.3 * r.h.min(other.line_h);
+                    first_line
+                        && r.x + r.w < other.x - JOIN_GAP_PT
+                        && r.x + r.w > area.start
+                        && !r.text.trim().is_empty()
+                })
         })
     }
 
@@ -860,6 +922,57 @@ mod tests {
                 runs.push(run(cell, x0 + 90.0 + 50.0 * i as f32, y, 18.0, 7.0));
             }
         }
+    }
+
+    /// A full-width table under a two-line caption: its first column at
+    /// the caption's left edge, a column citing figures ("Fig. 6") in the
+    /// middle, a rule's gap halfway down, then prose.
+    fn results_table() -> Vec<TextRun> {
+        let mut runs = Vec::new();
+        caption(&mut runs, "Table 4:", 83.0, 529.0, 697.0, 2);
+        let mut y = 660.0;
+        for row in 0..12 {
+            if row == 6 {
+                // the rule between groups opens a wider gap
+                y -= 6.0;
+            }
+            runs.push(run("D2", 85.0, y, 20.0, 8.0));
+            runs.push(run("thermal", 222.0, y, 34.0, 8.0));
+            runs.push(run(
+                if row >= 6 { "Fig. 6" } else { "[146]" },
+                319.0,
+                y,
+                23.0,
+                8.0,
+            ));
+            runs.push(run("0.38", 394.0, y, 16.0, 8.0));
+            runs.push(run("0.77", 432.0, y, 17.0, 8.0));
+            y -= 12.0;
+        }
+        for line in 0..6 {
+            prose(&mut runs, 83.0, 529.0, 480.0 - 12.0 * line as f32);
+        }
+        runs
+    }
+
+    #[test]
+    fn a_table_runs_on_past_the_figures_its_cells_cite() {
+        let rect = float_for_anchor(&results_table(), &[], 612.0, 792.0, Some(83.0), 715.0)
+            .expect("a float");
+        // the last row sits at 660 - 11 * 12 - 6 = 522
+        assert!(rect[1] <= 522.0, "every row: {rect:?}");
+        assert!(rect[1] > 480.0 + 8.0 - 0.5, "the prose under it: {rect:?}");
+    }
+
+    #[test]
+    fn a_first_column_at_the_captions_edge_is_no_line_of_it() {
+        let runs = results_table();
+        let blocks: Vec<CaptionBlock> = caption_blocks(&runs)
+            .into_iter()
+            .filter(|b| b.label == "Table 4")
+            .collect();
+        assert_eq!(blocks.len(), 1);
+        assert!(blocks[0].bottom > 670.0, "{:?}", blocks[0]);
     }
 
     #[test]
