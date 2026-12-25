@@ -1,4 +1,4 @@
-//! Install Update: pull this app's own checkout, rebuild it in the
+//! Check for Updates: pull this app's own checkout, rebuild it in the
 //! background, and swap the new build in after a restart
 //! (docs/superpowers/specs/2026-12-07-install-update-design.md).
 
@@ -288,6 +288,14 @@ impl Inner {
         self.stage_started_at = None;
     }
 
+    /// An automatic update the checkout refused: back to what the check
+    /// found, with nothing to read.
+    fn refused_quietly(&mut self, found: Option<u32>) {
+        let new_commits = found.or(self.new_commits).unwrap_or(1).max(1);
+        self.finish(Phase::Available { new_commits });
+        self.new_commits = Some(new_commits);
+    }
+
     /// Restart to Update: answers whether there is a build to install.
     fn request_install(&mut self) -> bool {
         self.install_on_exit = matches!(self.phase, Phase::Ready { .. });
@@ -331,7 +339,7 @@ impl Inner {
         true
     }
 
-    /// The panel was closed on a finished job: back to Install Update...
+    /// The panel was closed on a finished job: back to Check for Updates...
     fn dismiss(&mut self) {
         if matches!(
             self.phase,
@@ -464,6 +472,15 @@ pub fn update_status(app: tauri::AppHandle, updater: tauri::State<'_, Updater>) 
 /// panel explains.
 #[tauri::command]
 pub fn update_start(app: tauri::AppHandle, updater: tauri::State<'_, Updater>) -> UpdateStatus {
+    start_job(&app, &updater, false)
+}
+
+/// Starts an update: Check for Updates, or the automatic check that found
+/// new commits (`auto`). An automatic one the checkout refuses (changes
+/// not yet committed, no branch to follow) goes back to saying the update
+/// is available, rather than raising a failure nobody asked for.
+fn start_job(app: &tauri::AppHandle, updater: &Updater, auto: bool) -> UpdateStatus {
+    let app = app.clone();
     let support = support();
     let mut inner = updater.0.lock();
     load_history(&app, &mut inner);
@@ -498,6 +515,7 @@ pub fn update_start(app: tauri::AppHandle, updater: tauri::State<'_, Updater>) -
     };
     let cancel = Cancel::new();
     let staged = dir.join("staged").join("SpeedyF.app");
+    let found = inner.new_commits;
     inner.begin(cancel.clone(), target.clone(), staged);
     let status = inner.status(&support);
     drop(inner);
@@ -538,7 +556,10 @@ pub fn update_start(app: tauri::AppHandle, updater: tauri::State<'_, Updater>) -
         });
         let (status, record) = {
             let mut inner = updater.0.lock();
-            inner.finish(phase);
+            match (auto, phase) {
+                (true, Phase::Failed { step: None, .. }) => inner.refused_quietly(found),
+                (_, phase) => inner.finish(phase),
+            }
             (inner.status(&support), inner.timed_record.take())
         };
         if let Some(record) = record {
@@ -607,6 +628,12 @@ fn auto_check(app: &tauri::AppHandle, updater: &Updater) {
         }
         inner.status(&support)
     };
+    if matches!(status.phase, Phase::Available { .. }) {
+        // Pull and build it now, in the background: the status bar says
+        // when it is ready to restart into.
+        start_job(app, updater, true);
+        return;
+    }
     emit_status(app, &status);
 }
 
@@ -740,6 +767,19 @@ mod tests {
             message: "no".into(),
         });
         assert!(!inner.checked(2, Vec::new()));
+    }
+
+    #[test]
+    fn an_automatic_update_the_checkout_refuses_stays_available() {
+        let mut inner = Inner::default();
+        inner.checked(2, Vec::new());
+        let found = inner.new_commits;
+        inner.begin(Cancel::new(), PathBuf::from("/a"), PathBuf::from("/b"));
+        inner.refused_quietly(found);
+        assert_eq!(inner.phase, Phase::Available { new_commits: 2 });
+        assert!(inner.cancel.is_none());
+        // and the next check may look again
+        assert!(inner.checkable());
     }
 
     #[test]
