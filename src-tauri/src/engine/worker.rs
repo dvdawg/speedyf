@@ -4295,15 +4295,28 @@ fn do_figures(state: &mut WorkerState, doc: DocId) -> AppResult<Vec<FigureDto>> 
         );
         let figures = floats::drawn_figures(&extracted.runs, &drawn, page_w, page_h);
         for caption in captions {
-            let rect = picture_of(&figures, &caption, [page_w, page_h]).unwrap_or_else(|| {
-                figure_crop_rect(&FigureCropInput {
-                    page_w_pt: page_w,
-                    page_h_pt: page_h,
-                    caption_y: caption.y,
-                    caption_x: Some(caption.x),
-                    runs: &extracted.runs,
+            // A table's body runs on under its caption, where the crop
+            // over a figure's caption would find only the margin.
+            let rect = picture_of(&figures, &caption, [page_w, page_h])
+                .or_else(|| {
+                    floats::table_body(
+                        &extracted.runs,
+                        &drawn,
+                        page_w,
+                        page_h,
+                        caption.x,
+                        caption.y,
+                    )
                 })
-            });
+                .unwrap_or_else(|| {
+                    figure_crop_rect(&FigureCropInput {
+                        page_w_pt: page_w,
+                        page_h_pt: page_h,
+                        caption_y: caption.y,
+                        caption_x: Some(caption.x),
+                        runs: &extracted.runs,
+                    })
+                });
             out.push(FigureDto {
                 label: caption.label,
                 title: caption.title,

@@ -722,6 +722,36 @@ pub fn float_for_caption(
     Some(page.float(block, None))
 }
 
+/// A table's body without its caption, `[x, y, w, h]` y-up: what the
+/// figures panel shows of a table whose caption's first line starts at
+/// (`x`, `baseline`). The body runs on under a caption that heads it, or
+/// over one set beneath. None for a figure, or a table with no body found.
+pub fn table_body(
+    runs: &[TextRun],
+    drawn: &[Drawing],
+    page_w_pt: f32,
+    page_h_pt: f32,
+    x: f32,
+    baseline: f32,
+) -> Option<[f32; 4]> {
+    let page = Page::new(runs, drawn, page_w_pt, page_h_pt);
+    let block = page.blocks.iter().find(|b| {
+        b.table_like
+            && (b.x - x).abs() <= 3.0
+            && baseline >= b.top - b.line_h - 2.0
+            && baseline <= b.top + 1.0
+    })?;
+    let [x0, y0, w, h] = page.float(block, None);
+    let y1 = y0 + h;
+    if block.bottom - y0 >= MIN_ARTWORK_PT {
+        Some([x0, y0, w, block.bottom - 1.0 - y0])
+    } else if y1 - block.top >= MIN_ARTWORK_PT {
+        Some([x0, block.top + 1.0, w, y1 - block.top - 1.0])
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -973,6 +1003,17 @@ mod tests {
             .collect();
         assert_eq!(blocks.len(), 1);
         assert!(blocks[0].bottom > 670.0, "{:?}", blocks[0]);
+        let body = table_body(&runs, &[], 612.0, 792.0, 83.0, 697.0).expect("a body");
+        assert!(body[1] <= 522.0, "every row: {body:?}");
+        assert!(body[1] + body[3] < 690.0, "not the caption: {body:?}");
+    }
+
+    #[test]
+    fn a_figure_has_no_table_body() {
+        assert_eq!(
+            table_body(&figure_page(), &[], 612.0, 792.0, 58.6, 386.8),
+            None
+        );
     }
 
     #[test]
