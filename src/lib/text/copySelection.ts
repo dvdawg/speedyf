@@ -95,8 +95,13 @@ export function selectedRunRects(
       displays.add(display);
       continue;
     }
-    const left = run.x + (run.w * from) / run.text.length;
-    const right = run.x + (run.w * to) / run.text.length;
+    // Where the glyphs really are: a proportional font's characters are not
+    // all one width, so spreading the run evenly misplaces a word inside it.
+    const n = run.text.length;
+    const at = (k: number) =>
+      run.edges && run.edges.length === n + 1 ? run.x + run.edges[k]! : run.x + (run.w * k) / n;
+    const left = at(from);
+    const right = at(to);
     out.push({ page: run.page, rect: [left, run.y, right - left, run.h] });
   }
   return out;
